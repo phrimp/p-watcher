@@ -1,0 +1,672 @@
+fixture: rss-sggp-20261106
+labelled_at: '2026-11-06'
+items:
+- item:
+    link: https://www.sggp.org.vn/bat-2-doi-tuong-trong-vu-dam-chet-nguoi-sau-mau-thuan-an-nhau-post880242.html
+  title: Bắt 2 đối tượng trong vụ đâm chết người sau mâu thuẫn ăn nhậu
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Bắt 2 đối tượng vụ đâm chết người sau ăn nhậu ở xã Nhà Bè
+    mentions:
+    - place: xã Nhà Bè
+      role: area
+      district: Nhà Bè
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/xu-ly-cac-truong-hop-lang-lach-danh-vong-tren-duong-o-khanh-hoa-dong-nai-post880222.html
+  title: Xử lý các trường hợp lạng lách, đánh võng trên đường ở Khánh Hòa, Đồng Nai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Xử lý lạng lách, đánh võng ở Khánh Hòa, Đồng Nai
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-bat-tam-giam-giam-doc-cong-ty-hien-tai-ve-toi-tron-thue-post880106.html
+  title: Khởi tố, bắt tạm giam Giám đốc Công ty Hiến Tài về tội trốn thuế
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khởi tố Giám đốc Công ty Hiến Tài tội trốn thuế
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/thong-tin-sai-chu-tai-khoan-thanh-that-tha-bi-bat-post880102.html
+  title: Thông tin sai, chủ tài khoản "Thanh Thật Thà" bị bắt
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Bắt chủ tài khoản "Thanh Thật Thà" đăng tin sai sự thật
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/thong-tin-moi-ve-vu-clip-lan-truyen-tren-mang-xa-hoi-post879928.html
+  title: Thông tin mới về vụ clip lan truyền trên mạng xã hội
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Công an xã Củ Chi xác minh clip lan truyền trên mạng
+    mentions:
+    - place: xã Củ Chi
+      role: area
+      district: Củ Chi
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/lam-ro-duong-day-lua-dao-truc-tuyen-lien-quan-113-nguoi-nuoc-ngoai-post879999.html
+  title: Làm rõ đường dây lừa đảo trực tuyến liên quan 113 người nước ngoài
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thông tin đường dây lừa đảo liên quan 113 người nước ngoài
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/triet-pha-duong-day-lua-dao-chiem-doat-hon-100-ty-dong-post879948.html
+  title: Triệt phá đường dây lừa đảo chiếm đoạt hơn 100 tỷ đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đà Nẵng triệt phá đường dây lừa đảo hơn 100 tỷ đồng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/xac-dinh-nguoi-phu-nu-nem-do-vao-xe-tren-cao-toc-lien-khuong-prenn-post879959.html
+  title: Xác định người phụ nữ ném đồ vào xe trên cao tốc Liên Khương - Prenn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Xác định người phụ nữ ném đồ vào xe trên cao tốc Liên Khương - Prenn
+    mentions:
+    - place: cao tốc Liên Khương - Prenn
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-7-bi-can-trong-vu-dung-xuong-may-trom-cuop-tai-san-tren-song-dong-nai-post879769.html
+  title: Khởi tố 7 bị can trong vụ dùng xuồng máy trộm, cướp tài sản trên sông Đồng Nai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Khởi tố 7 bị can dùng xuồng máy trộm, cướp tài sản ven sông Đồng Nai
+    mentions:
+    - place: sông Đồng Nai
+      role: area
+      district: ''
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/cong-an-xu-ly-ke-trom-tien-minh-oan-cho-1-nam-thanh-nien-post879699.html
+  title: Công an xử lý kẻ trộm tiền, minh oan cho 1 nam thanh niên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Công an TPHCM xử lý kẻ trộm tiền du khách, minh oan cho thanh niên bị khống chế nhầm
+    mentions: []
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/nguoi-dan-ong-xit-son-do-keo-vao-o-khoa-nha-dan-de-doi-no-post879683.html
+  title: Người đàn ông xịt sơn, đổ keo vào ổ khóa nhà dân để đòi nợ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Người đàn ông xịt sơn, đổ keo vào ổ khóa nhà dân ở phường Bàn Cờ để đòi nợ
+    mentions:
+    - place: phường Bàn Cờ
+      role: area
+      district: Bàn Cờ
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/cong-an-pha-duong-day-san-xuat-buon-ban-phan-bon-gia-thu-giu-hon-2000-tan-bat-11-nguoi-post879638.html
+  title: Công an phá đường dây sản xuất, buôn bán phân bón giả, thu giữ hơn 2000 tấn, bắt 11 người
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Công an TPHCM phá đường dây phân bón giả, thu hơn 2.000 tấn
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/to-chuc-su-dung-ma-tuy-o-chung-cu-23-nguoi-bi-bat-tam-giam-post879534.html
+  title: Tổ chức sử dụng ma túy ở chung cư, 23 người bị bắt tạm giam
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Khởi tố 23 người tổ chức sử dụng ma túy ở chung cư phường Vũng Tàu
+    mentions:
+    - place: phường Vũng Tàu
+      role: area
+      district: Vũng Tàu
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/nan-nhan-cay-ket-sat-chuyen-gan-2-ty-dong-cho-nhom-bat-coc-online-post879523.html
+  title: Nạn nhân cạy két sắt, chuyển gần 2 tỷ đồng cho nhóm "bắt cóc online"
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nạn nhân chuyển gần 2 tỷ đồng cho nhóm bắt cóc online
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/triet-pha-duong-day-lam-gia-so-luong-lon-tai-lieu-bang-cap-chung-chi-post879476.html
+  title: Triệt phá đường dây làm giả số lượng lớn tài liệu, bằng cấp, chứng chỉ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Công an TPHCM triệt phá đường dây làm giả bằng cấp, chứng chỉ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/vu-an-lua-dao-lien-quan-phan-cong-khanh-doi-tuong-bi-truy-na-ve-nuoc-dau-thu-post879404.html
+  title: 'Vụ án lừa đảo liên quan Phan Công Khanh: Đối tượng bị truy nã về nước đầu thú'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Đối tượng truy nã vụ Phan Công Khanh về nước đầu thú
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khanh-hoa-lam-viec-voi-nguoi-dang-tin-sai-su-that-ve-pham-nhan-tron-trai-giam-a2-post879124.html
+  title: Khánh Hòa làm việc với người đăng tin sai sự thật về phạm nhân trốn Trại giam A2
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khánh Hòa làm việc với người đăng tin sai về phạm nhân trốn trại
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khanh-hoa-bat-them-mot-pham-nhan-tron-khoi-trai-giam-a2-post878945.html
+  title: 'Khánh Hòa: Bắt thêm một phạm nhân trốn khỏi Trại giam A2'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Bắt thêm một phạm nhân trốn khỏi Trại giam A2
+    mentions:
+    - place: Trại giam A2
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/lang-son-khoi-to-truong-chi-nhanh-phat-trien-quy-dat-va-2-ke-toan-lien-quan-vu-chiem-doat-hon-18-ty-dong-post878833.html
+  title: 'Lạng Sơn: Khởi tố trưởng chi nhánh phát triển quỹ đất và 2 kế toán liên quan vụ chiếm đoạt hơn 18 tỷ đồng'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Lạng Sơn khởi tố 3 bị can tham ô hơn 18 tỷ đồng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-vu-an-giet-nguoi-trong-vu-chay-khien-2-cha-con-tu-vong-post878770.html
+  title: Khởi tố vụ án giết người trong vụ cháy khiến 2 cha con tử vong
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Khởi tố vụ giết người trong vụ cháy làm 2 cha con chết ở Gia Lai
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/dieu-tra-vu-chay-nha-khien-hai-cha-con-o-gia-lai-tu-vong-post878479.html
+  title: Điều tra vụ cháy nhà khiến hai cha con ở Gia Lai tử vong
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Cháy nhà làm hai cha con tử vong ở xã Vĩnh Thịnh, Gia Lai
+    mentions:
+    - place: xã Vĩnh Thịnh
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/cong-an-truy-bat-nghi-pham-ruot-chem-nguoi-gay-nao-loan-post878250.html
+  title: Công an truy bắt nghi phạm rượt chém người gây náo loạn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Truy bắt người rượt chém người dân ở xã Hóc Môn
+    mentions:
+    - place: xã Hóc Môn
+      role: area
+      district: Hóc Môn
+    status: ongoing
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/triet-pha-nhom-cho-vay-lai-nang-nup-bong-cho-thue-vang-post877931.html
+  title: Triệt phá nhóm cho vay lãi nặng núp bóng cho thuê vàng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Triệt phá nhóm cho vay lãi nặng núp bóng cho thuê vàng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khen-thuong-tap-the-ca-nhan-trong-vu-bat-151-doi-tuong-thu-giu-hon-176kg-can-sa-post877852.html
+  title: Khen thưởng tập thể, cá nhân trong vụ bắt 151 đối tượng, thu giữ hơn 176kg cần sa
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Công an TPHCM khen thưởng chuyên án thu giữ 176kg cần sa
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-bat-tam-giam-nguoi-cam-gay-dap-pha-xe-tai-post877857.html
+  title: Khởi tố, bắt tạm giam người cầm gậy đập phá xe tải
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Bắt tạm giam người dùng gậy đập phá xe tải ở xã Vĩnh Lộc
+    mentions:
+    - place: xã Vĩnh Lộc
+      role: area
+      district: Vĩnh Lộc
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/khan-truong-truy-bat-4-pham-nhan-tron-khoi-trai-giam-a2-post877805.html
+  title: Khẩn trương truy bắt 4 phạm nhân trốn khỏi Trại giam A2
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Truy bắt 4 phạm nhân trốn khỏi Trại giam A2
+    mentions:
+    - place: Trại giam A2
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/cong-nhan-xay-mo-bi-dong-nghiep-dam-tu-vong-post877718.html
+  title: Công nhân xây mộ bị đồng nghiệp đâm tử vong
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Công nhân xây mộ bị đồng nghiệp đâm tử vong tại Trung tâm hỏa táng Long Hương
+    mentions:
+    - place: Trung tâm hỏa táng Long Hương
+      role: site
+      district: Long Hương
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/tin-sap-cau-ong-com-o-vinh-long-la-that-thiet-post877715.html
+  title: Tin sập cầu Ông Cốm ở Vĩnh Long là thất thiệt
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Tin sập cầu Ông Cốm ở Vĩnh Long là thất thiệt
+    mentions:
+    - place: cầu Ông Cốm
+      role: site
+      district: xã Phước Mỹ Trung
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/bat-khan-cap-nam-sinh-hanh-hung-co-giao-post877631.html
+  title: Bắt khẩn cấp nam sinh hành hung cô giáo
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Bắt nam sinh hành hung cô giáo ở xã Nội Bài
+    mentions:
+    - place: Trường THPT Mạc Đĩnh Chi
+      role: site
+      district: xã Nội Bài
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khanh-hoa-bat-doi-tuong-giet-nguoi-sau-gan-7-nam-truy-na-post877627.html
+  title: Khánh Hòa bắt đối tượng giết người sau gần 7 năm truy nã
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khánh Hòa bắt đối tượng giết người sau gần 7 năm truy nã
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/dot-kich-nhieu-kho-hang-o-bien-gioi-viet-lao-thu-giu-30-tan-phao-lau-post877599.html
+  title: Đột kích nhiều kho hàng ở biên giới Việt - Lào, thu giữ 30 tấn pháo lậu
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thu giữ 30 tấn pháo lậu ở biên giới Việt - Lào
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/bat-nghi-pham-dam-tai-xe-o-to-tu-vong-o-ha-noi-post877577.html
+  title: Bắt nghi phạm đâm tài xế ô tô tử vong ở Hà Nội
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Bắt nghi phạm đâm tài xế ô tô tử vong trên phố Bắc Cầu, Hà Nội
+    mentions:
+    - place: phố Bắc Cầu
+      role: site
+      district: phường Bồ Đề
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/bat-nhom-doi-tuong-dap-kinh-nhieu-o-to-tai-nghe-an-post877515.html
+  title: Bắt nhóm đối tượng đập kính nhiều ô tô tại Nghệ An
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Bắt nhóm đập kính nhiều ô tô ở Nghệ An
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/can-tho-au-da-trong-quan-karaoke-1-nguoi-tu-vong-post877451.html
+  title: 'Cần Thơ: Ẩu đả trong quán karaoke, 1 người tử vong'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Ẩu đả trong quán karaoke ở Cần Thơ, 1 người tử vong
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/trieu-tap-nguoi-dan-ong-dung-gay-dap-kinh-xe-tai-o-tphcm-post877266.html
+  title: Triệu tập người đàn ông dùng gậy đập kính xe tải ở TPHCM
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Triệu tập người dùng gậy đập kính xe tải trên đường Quách Điêu
+    mentions:
+    - place: đường Quách Điêu
+      role: site
+      district: Vĩnh Lộc
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/ha-noi-dieu-tra-nguyen-nhan-vu-2-nguoi-tu-vong-tai-ho-dieu-hoa-dinh-cong-post877246.html
+  title: 'Hà Nội: Điều tra nguyên nhân vụ 2 người tử vong tại hồ điều hòa Định Công'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Điều tra vụ 2 người tử vong tại hồ điều hòa Định Công
+    mentions:
+    - place: hồ điều hòa Định Công
+      role: site
+      district: phường Định Công
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/tam-giu-khan-cap-hai-tai-xe-xe-dau-keo-danh-nhau-giua-quoc-lo-51-post877080.html
+  title: Tạm giữ khẩn cấp hai tài xế xe đầu kéo đánh nhau giữa Quốc lộ 51
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: traffic
+    summary: Hai tài xế xe đầu kéo ẩu đả giữa Quốc lộ 51, giao thông ùn tắc cục bộ
+    mentions:
+    - place: Quốc lộ 51
+      role: site
+      district: Phú Mỹ
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/xac-minh-hinh-anh-2-tre-em-ngoi-tren-dai-phan-cach-duong-cao-toc-bien-hoa-vung-tau-post877074.html
+  title: Xác minh hình ảnh 2 trẻ em ngồi trên dải phân cách đường cao tốc Biên Hòa – Vũng Tàu
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Xác minh hình ảnh 2 trẻ ngồi trên dải phân cách cao tốc Biên Hòa - Vũng Tàu
+    mentions:
+    - place: cao tốc Biên Hòa - Vũng Tàu
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/nam-sinh-dieu-khien-xe-dien-bang-chan-bi-tich-thu-phuong-tien-post876950.html
+  title: Nam sinh điều khiển xe điện bằng chân bị tịch thu phương tiện
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: traffic
+    summary: Tịch thu xe điện của nam sinh điều khiển bằng chân ở xã Hồ Tràm
+    mentions:
+    - place: xã Hồ Tràm
+      role: area
+      district: Hồ Tràm
+    status: resolved
+    needs_location: true
+- item:
+    link: https://www.sggp.org.vn/cong-an-tphcm-tim-them-bi-hai-trong-vu-an-xam-hai-tre-em-post876894.html
+  title: Công an TPHCM tìm thêm bị hại trong vụ án xâm hại trẻ em
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Công an TPHCM tìm thêm bị hại vụ xâm hại trẻ em
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/tiec-tien-phat-tai-xe-dang-tin-sai-ve-canh-sat-giao-thong-post876881.html
+  title: Tiếc tiền phạt, tài xế đăng tin sai về cảnh sát giao thông
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Tài xế đăng tin sai về CSGT Rạch Chiếc bị mời làm việc
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/xe-giuong-nam-mat-phanh-tong-lien-hoan-truoc-cho-dau-moi-thu-duc-post876766.html
+  title: Xe giường nằm mất phanh tông liên hoàn trước chợ đầu mối Thủ Đức
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: traffic
+    summary: Xe giường nằm mất phanh tông liên hoàn trên đường Đỗ Mười trước chợ đầu mối Thủ Đức
+    mentions:
+    - place: đường Đỗ Mười
+      role: site
+      district: Thủ Đức
+    - place: chợ đầu mối Thủ Đức
+      role: reference
+      district: Thủ Đức
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/tai-xe-gay-tai-nan-lam-nu-sinh-o-vinh-long-tu-vong-lanh-30-thang-tu-post876634.html
+  title: Tài xế gây tai nạn làm nữ sinh ở Vĩnh Long tử vong lãnh 30 tháng tù
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Tài xế gây tai nạn làm nữ sinh ở Vĩnh Long tử vong lãnh 30 tháng tù
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-ngoc-rambo-cung-5-nguoi-ve-hanh-vi-danh-bac-post876625.html
+  title: Khởi tố Ngọc “Rambo” cùng 5 người về hành vi đánh bạc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khởi tố Ngọc "Rambo" cùng 5 người về tội đánh bạc
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/thanh-nien-vi-pham-nong-do-con-con-dung-dao-dam-csgt-post876110.html
+  title: Thanh niên vi phạm nồng độ cồn còn dùng dao đâm CSGT
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Thanh niên vi phạm nồng độ cồn dùng dao đâm CSGT
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/cong-an-tinh-ninh-binh-khoi-to-thang-at-ve-toi-gay-roi-post876069.html
+  title: Công an tỉnh Ninh Bình khởi tố Thắng “Ật” về tội gây rối
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Ninh Bình khởi tố Thắng "Ật" tội gây rối
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/dang-tin-xuyen-tac-tren-facebook-mot-nguoi-bi-phat-125-trieu-dong-post875947.html
+  title: Đăng tin xuyên tạc trên Facebook, một người bị phạt 12,5 triệu đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Phường Tam Long phạt người đăng tin xuyên tạc 12,5 triệu đồng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/khoi-to-5-vu-an-bat-21-nguoi-lam-gia-ket-qua-quan-trac-post875955.html
+  title: Khởi tố 5 vụ án, bắt 21 người làm giả kết quả quan trắc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Khởi tố 5 vụ án làm giả kết quả quan trắc môi trường
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/xu-phat-chu-xe-ban-tai-lap-den-tren-noc-gay-loa-mat-nguoi-di-duong-post875908.html
+  title: Xử phạt chủ xe bán tải lắp đèn trên nóc gây lóa mắt người đi đường
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Đà Nẵng phạt chủ xe bán tải lắp đèn trên nóc
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://www.sggp.org.vn/dong-nai-kiem-tra-717-phuong-tien-phat-hien-gan-500-truong-hop-vi-pham-post875577.html
+  title: 'Đồng Nai: Kiểm tra 717 phương tiện, phát hiện gần 500 trường hợp vi phạm'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Đồng Nai kiểm tra 717 phương tiện trên quốc lộ 1, gần 500 vi phạm
+    mentions:
+    - place: quốc lộ 1
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false

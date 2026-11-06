@@ -1,0 +1,657 @@
+fixture: rss-nld-20261106
+labelled_at: '2026-11-06'
+items:
+- item:
+    link: https://tuoitre.vn/nld/cuu-can-bo-xa-xot-xa-khi-mo-con-bi-di-doi-da-nang-giao-thanh-tra-vao-cuoc-196260630210851313.htm
+  title: 'Cựu cán bộ xã xót xa khi mộ con bị di dời: Đà Nẵng giao thanh tra vào cuộc'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đà Nẵng giao thanh tra kiểm tra vụ di dời mộ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/phat-hien-thi-the-nguoi-dan-ong-sau-khi-khong-che-vu-chay-rung-196260630172934289.htm
+  title: Phát hiện thi thể người đàn ông sau khi khống chế vụ cháy rừng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Phát hiện thi thể người đàn ông sau vụ cháy rừng ở Đà Nẵng
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tron-tranh-phat-nguoi-nguoi-vi-pham-co-the-chiu-nhieu-che-tai-196260630170911127.htm
+  title: Trốn tránh phạt nguội, người vi phạm có thể chịu nhiều chế tài
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Chế tài với người trốn tránh phạt nguội
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/mien-phi-ve-134-tuyen-xe-buyt-tu-1-7-hoi-dap-day-du-196260630161851962.htm
+  title: 'Miễn phí vé 134 tuyến xe buýt từ 1-7: Hỏi đáp đầy đủ'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: TPHCM miễn phí vé 134 tuyến xe buýt từ 1-7
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tu-1-7-tam-dung-don-khach-tham-quan-mom-da-song-ao-o-ma-pi-leng-196260630153659743.htm
+  title: Từ 1-7, tạm dừng đón khách tham quan "Mỏm đá sống ảo" ở Mã Pì Lèng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Tạm dừng đón khách tham quan "Mỏm đá sống ảo" ở Mã Pì Lèng từ 1-7
+    mentions:
+    - place: Mỏm đá sống ảo
+      role: site
+      district: xã Đồng Văn
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/xe-bon-cho-xang-boc-chay-tren-cao-toc-da-nang-quang-ngai-196260630145624952.htm
+  title: Xe bồn chở xăng bốc cháy trên cao tốc Đà Nẵng – Quảng Ngãi
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Xe bồn chở xăng bốc cháy trên cao tốc Đà Nẵng - Quảng Ngãi
+    mentions:
+    - place: cao tốc Đà Nẵng - Quảng Ngãi
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/citenco-lan-toa-nghia-cu-hien-mau-tinh-nguyen-196260630121838804.htm
+  title: CITENCO lan tỏa nghĩa cử hiến máu tình nguyện
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: CITENCO tổ chức hiến máu, tiếp nhận 140 đơn vị máu
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/phuong-hoa-hung-quyet-tam-xay-ngoi-nha-sau-nam-dau-tien-dat-nen-mong-196260630101518923.htm
+  title: Phường Hòa Hưng quyết tâm "xây ngôi nhà" sau năm đầu tiên đặt nền móng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Phường Hòa Hưng tổng kết năm đầu hoạt động
+    mentions:
+    - place: phường Hòa Hưng
+      role: area
+      district: Hòa Hưng
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tong-bi-thu-chu-tich-nuoc-to-lam-thu-hut-dau-tu-nuoc-ngoai-de-lam-manh-noi-luc-nang-cao-tu-chu-196260630114707367.htm
+  title: 'Tổng Bí thư, Chủ tịch nước Tô Lâm: Thu hút đầu tư nước ngoài để làm mạnh nội lực, nâng cao tự chủ'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Tổng Bí thư: thu hút đầu tư nước ngoài để làm mạnh nội lực'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/chay-nha-o-tphcm-sang-nay-canh-sat-nhanh-chong-dap-lua-19626063010352564.htm
+  title: Cháy nhà ở TPHCM sáng nay, cảnh sát nhanh chóng dập lửa
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Cháy nhà ở phường Hiệp Bình, cảnh sát nhanh chóng dập lửa
+    mentions:
+    - place: phường Hiệp Bình
+      role: area
+      district: Hiệp Bình
+    status: resolved
+    needs_location: true
+- item:
+    link: https://tuoitre.vn/nld/phuong-dien-hong-tphcm-khoi-cong-sua-chua-cai-tao-cung-luc-6-truong-hoc-196260630090618167.htm
+  title: Phường Diên Hồng, TPHCM khởi công sửa chữa, cải tạo cùng lúc 6 trường học
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Phường Diên Hồng khởi công cải tạo 6 trường học
+    mentions:
+    - place: phường Diên Hồng
+      role: area
+      district: Diên Hồng
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/chuyen-bay-dac-biet-thu-hai-tu-viet-nam-toi-venezuela-196260630091720827.htm
+  title: Chuyến bay đặc biệt thứ hai từ Việt Nam tới Venezuela
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Chuyến bay đặc biệt thứ hai chở hàng hỗ trợ tới Venezuela
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tu-khoa-cua-cuoc-doi-196260629183651395.htm
+  title: Từ khóa của cuộc đời
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/noi-nuoi-duong-uoc-mo-trui-ren-ban-linh-196260629183832712.htm
+  title: Nơi nuôi dưỡng ước mơ, trui rèn bản lĩnh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/nang-long-voi-ban-doc-196260629185442699.htm
+  title: Nặng lòng với bạn đọc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/thu-dang-uy-ban-bien-tap-gui-ban-doc-nhung-loi-gui-lai-196260629212047062.htm
+  title: 'THƯ ĐẢNG ỦY - BAN BIÊN TẬP GỬI BẠN ĐỌC: Những lời gửi lại'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thư Ban Biên tập Báo Người Lao Động gửi bạn đọc
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/ban-thao-khong-the-nao-quen-196260629204136125.htm
+  title: Bản thảo không thể nào quên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/khep-lai-mot-ten-bao-tiep-noi-mot-niem-tin-196260629203220227.htm
+  title: Khép lại một tên báo, tiếp nối một niềm tin
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Báo Người Lao Động khép lại tên báo
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/phong-su-anh-lan-toa-yeu-thuong-ben-bi-phung-su-196260629210004958.htm
+  title: 'PHÓNG SỰ ẢNH: Lan tỏa yêu thương, bền bỉ phụng sự'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Phóng sự ảnh về hoạt động của Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/di-san-con-mai-196260629203603836.htm
+  title: Di sản còn mãi
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/dau-an-kho-phai-196260629211003196.htm
+  title: Dấu ấn khó phai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/nhung-dieu-con-lai-sau-mot-to-bao-196260629213237581.htm
+  title: Những điều còn lại sau một tờ báo
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/sat-canh-voi-cong-nhan-lao-dong-196260629192929755.htm
+  title: Sát cánh với công nhân - lao động
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/gan-30-nam-day-ap-an-tinh-196260629173237375.htm
+  title: Gần 30 năm đầy ắp ân tình
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/gui-tron-dam-me-cho-nghe-nay-va-noi-nay-196260629191952994.htm
+  title: Gửi trọn đam mê cho nghề này và nơi này
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/ket-noi-lan-toa-yeu-thuong-196260629193759438.htm
+  title: Kết nối, lan tỏa yêu thương
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết chia tay Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/moi-doc-gia-don-doc-mega-story-dieu-con-lai-51-nam-bao-nguoi-lao-dong-196260629215216426.htm
+  title: Mời độc giả đón đọc Mega story "ĐIỀU CÒN LẠI - 51 năm Báo Người Lao Động"
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Giới thiệu Mega story về 51 năm Báo Người Lao Động
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/phuong-dien-hong-vao-cao-diem-kham-suc-khoe-cho-nguoi-dan-196260629171328631.htm
+  title: Phường Diên Hồng vào cao điểm khám sức khỏe cho người dân
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Phường Diên Hồng khám sức khỏe định kỳ miễn phí cho người dân
+    mentions:
+    - place: phường Diên Hồng
+      role: area
+      district: Diên Hồng
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/thao-cam-vien-lan-toa-yeu-thuong-nhan-ngay-gia-dinh-viet-nam-196260629154042584.htm
+  title: Thảo Cầm Viên lan tỏa yêu thương nhân Ngày Gia đình Việt Nam
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Thảo Cầm Viên tổ chức chương trình "Gia đình yêu thương"
+    mentions:
+    - place: Thảo Cầm Viên
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/cong-an-thong-tin-dien-bien-vu-trinh-bao-mat-o-to-tai-cong-vien-o-tay-ninh-196260629164847642.htm
+  title: Công an thông tin diễn biến vụ trình báo mất ô tô tại Công viên ở Tây Ninh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Công an Tây Ninh xác minh vụ trình báo mất ô tô ở phường Tân Ninh
+    mentions:
+    - place: phường Tân Ninh
+      role: area
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/ha-noi-cong-bo-quy-hoach-tong-the-thu-do-tam-nhin-100-nam-196260629150457054.htm
+  title: Hà Nội công bố Quy hoạch tổng thể Thủ đô tầm nhìn 100 năm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Hà Nội công bố Quy hoạch tổng thể Thủ đô tầm nhìn 100 năm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/bo-chinh-tri-yeu-cau-sua-doi-chinh-sach-hinh-su-trong-linh-vuc-kinh-te-cong-nghe-19626062910475237.htm
+  title: Bộ Chính trị yêu cầu sửa đổi chính sách hình sự trong lĩnh vực kinh tế, công nghệ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Chính trị yêu cầu sửa đổi chính sách hình sự trong lĩnh vực kinh tế
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/xe-buyt-2-tang-mau-hong-sap-lan-banh-o-tp-hcm-196260626010207289.htm
+  title: Xe buýt 2 tầng màu hồng sắp lăn bánh ở TP HCM
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: Tuyến xe buýt 2 tầng DL06 khai thác từ 4-7, nối trung tâm với Bình Trưng
+    mentions:
+    - place: Bình Trưng
+      role: area
+      district: Bình Trưng
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/bien-phong-trao-thanh-hoi-tho-cuoc-song-196260629113004699.htm
+  title: Biến phong trào thành hơi thở cuộc sống
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bài viết về phong trào học tập theo Bác
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/chu-tich-ubnd-tinh-tay-ninh-chi-dao-kiem-tra-vu-tuong-nu-than-khai-phong-196260629095639208.htm
+  title: Chủ tịch UBND tỉnh Tây Ninh chỉ đạo kiểm tra vụ tượng "Nữ thần khai phóng"
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Tây Ninh kiểm tra vụ tượng "Nữ thần khai phóng"
+    mentions:
+    - place: E.City Tân Đức
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/chuyen-bay-dac-biet-dua-luc-luong-ho-tro-va-hang-hoa-toi-venezuela-196260629094345546.htm
+  title: Chuyến bay đặc biệt đưa lực lượng hỗ trợ và hàng hóa tới Venezuela
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Chuyến bay đưa lực lượng hỗ trợ tới Venezuela
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/du-an-vanh-dai-4-tphcmngay-1-7-bat-dau-chi-tien-boi-thuong-tai-tan-an-hoi-hiep-phuoc-196260629085909725.htm
+  title: 'Dự án Vành đai 4 TPHCM: Ngày 1-7 bắt đầu chi tiền bồi thường tại Tân An Hội, Hiệp Phước'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: 'Vành đai 4: chi tiền bồi thường ở Tân An Hội, Hiệp Phước từ 1-7'
+    mentions:
+    - place: đường Vành đai 4
+      role: reference
+      district: ''
+    - place: xã Tân An Hội
+      role: area
+      district: Tân An Hội
+    - place: xã Hiệp Phước
+      role: area
+      district: Hiệp Phước
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tu-ngay-1-7-nhieu-chinh-sach-moi-mang-tinh-dot-pha-196260629081059073.htm
+  title: 'Từ ngày 1-7: Nhiều chính sách mới mang tính đột phá'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nhiều chính sách mới có hiệu lực từ 1-7
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/doan-cong-tac-qdnd-va-cand-len-duong-tham-gia-khac-phuc-hau-qua-dong-dat-tai-venezuela-196260629084032786.htm
+  title: Đoàn công tác QĐND và CAND lên đường tham gia khắc phục hậu quả động đất tại Venezuela
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đoàn QĐND, CAND lên đường khắc phục hậu quả động đất ở Venezuela
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tphcm-50-nam-rang-ro-ten-vang-196260628205529941.htm
+  title: TPHCM 50 năm rạng rỡ tên vàng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: TPHCM kỷ niệm 50 năm mang tên Bác
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/nguoi-dung-dien-huong-loi-theo-khung-gio-moi-196260628192459319.htm
+  title: Người dùng điện hưởng lợi theo khung giờ mới?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: utilities
+    summary: Điều chỉnh khung giờ cao điểm, thấp điểm giá điện
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/menh-lenh-tu-trai-tim-no-luc-dua-cac-anh-tro-ve-196260628191459552.htm
+  title: 'MỆNH LỆNH TỪ TRÁI TIM (*): Nỗ lực đưa các anh trở về'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Tìm kiếm hài cốt liệt sĩ giữa đại ngàn Trường Sơn
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/tuyen-duong-cac-gia-dinh-tieu-bieu-lan-toa-nhieu-gia-tri-tot-dep-196260628201718773.htm
+  title: Tuyên dương các gia đình tiêu biểu, lan tỏa nhiều giá trị tốt đẹp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Tuyên dương các gia đình tiêu biểu
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/xa-binh-chanh-tphcm-lan-toa-phong-trao-song-xanh-tu-nhung-hanh-dong-cu-the-196260628173738791.htm
+  title: 'Xã Bình Chánh, TPHCM: Lan tỏa phong trào sống xanh từ những hành động cụ thể'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Xã Bình Chánh ra quân vệ sinh môi trường
+    mentions:
+    - place: xã Bình Chánh
+      role: area
+      district: Bình Chánh
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/hai-du-khach-mac-ket-trong-thang-may-khach-san-o-sam-son-196260628162928533.htm
+  title: Hai du khách mắc kẹt trong thang máy khách sạn ở Sầm Sơn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Hai du khách mắc kẹt thang máy khách sạn ở Sầm Sơn
+    mentions:
+    - place: Sầm Sơn
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/xe-khach-giuong-nam-boc-chay-du-doi-tren-cao-toc-un-tac-keo-dai-196260628170004628.htm
+  title: Xe khách giường nằm bốc cháy dữ dội trên cao tốc, ùn tắc kéo dài
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Xe khách giường nằm bốc cháy trên cao tốc Bắc - Nam qua Thanh Hóa
+    mentions:
+    - place: cao tốc Bắc - Nam
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/doan-viet-nam-cung-thiet-bi-cho-nghiep-vu-tham-gia-khac-phuc-hau-qua-dong-dat-o-venezuela-196260628155407466.htm
+  title: Đoàn Việt Nam cùng thiết bị, chó nghiệp vụ tham gia khắc phục hậu quả động đất ở Venezuela
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đoàn QĐND tham gia khắc phục hậu quả động đất ở Venezuela
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/phuong-cho-lon-phat-dong-chuoi-hoat-dong-chao-mung-50-nam-thanh-pho-mang-ten-bac-196260628151849215.htm
+  title: Phường Chợ Lớn phát động chuỗi hoạt động chào mừng 50 năm thành phố mang tên Bác
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Phường Chợ Lớn phát động hoạt động chào mừng 50 năm thành phố mang tên Bác
+    mentions:
+    - place: phường Chợ Lớn
+      role: area
+      district: Chợ Lớn
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/nhieu-hoat-dong-an-sinh-y-nghia-chao-mung-50-nam-tphcm-duoc-mang-ten-bac-196260628151441528.htm
+  title: Nhiều hoạt động an sinh ý nghĩa chào mừng 50 năm TPHCM được mang tên Bác
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Phường Trung Mỹ Tây chăm lo người dân khó khăn
+    mentions:
+    - place: phường Trung Mỹ Tây
+      role: area
+      district: Trung Mỹ Tây
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nld/xu-ly-vi-pham-cong-trinh-tuong-nu-than-khai-phong-196260628122449109.htm
+  title: Xử lý vi phạm công trình tượng “Nữ thần khai phóng”
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Lập biên bản vi phạm công trình tượng "Nữ thần khai phóng" ở Tây Ninh
+    mentions: []
+    status: resolved
+    needs_location: false

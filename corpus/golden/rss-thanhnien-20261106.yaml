@@ -1,0 +1,654 @@
+fixture: rss-thanhnien-20261106
+labelled_at: '2026-11-06'
+items:
+- item:
+    link: https://thanhnien.vn/cuu-thu-truong-nguyen-ba-hoan-hau-toa-phuc-tham-vu-nhan-hoi-lo-hon-16-ti-18526110610381486.htm
+  title: Cựu Thứ trưởng Nguyễn B&aacute; Hoan hầu t&ograve;a ph&uacute;c thẩm vụ nhận hối lộ hơn 16 tỉ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Cựu Thứ trưởng Nguyễn Bá Hoan hầu tòa phúc thẩm vụ nhận hối lộ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/vi-sao-nguoi-dan-chan-doan-xe-cho-dat-thi-cong-cao-toc-quy-nhon-pleiku-185261105224732382.htm
+  title: V&igrave; sao người d&acirc;n chặn đo&agrave;n xe chở đất thi c&ocirc;ng cao tốc Quy Nhơn - Pleiku?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: Người dân chặn đoàn xe chở đất thi công cao tốc Quy Nhơn - Pleiku
+    mentions:
+    - place: cao tốc Quy Nhơn - Pleiku
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/chu-tich-ubnd-tinh-quang-ngai-chi-dao-thao-go-vuong-mac-dat-dai-185261106101912828.htm
+  title: Chủ tịch UBND tỉnh Quảng Ng&atilde;i chỉ đạo th&aacute;o gỡ vướng mắc đất đai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Chủ tịch Quảng Ngãi chỉ đạo tháo gỡ vướng mắc đất đai
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/giao-hoi-phat-giao-viet-nam-45-nam-dong-hanh-cung-dan-toc-lan-toa-long-tu-bi-185261106082756932.htm
+  title: 'Gi&aacute;o hội Phật gi&aacute;o Việt Nam: 45 năm đồng h&agrave;nh c&ugrave;ng d&acirc;n tộc, lan tỏa l&ograve;ng từ bi'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Giáo hội Phật giáo Việt Nam kỷ niệm 45 năm thành lập
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/el-nino-rat-manh-keo-dai-den-giua-2027-nang-nong-den-som-gay-gat-hon-18526110609385659.htm
+  title: El Nino rất mạnh k&eacute;o d&agrave;i đến giữa 2027, nắng n&oacute;ng đến sớm, gay gắt hơn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: weather
+    summary: El Nino rất mạnh kéo dài đến giữa 2027, nắng nóng đến sớm
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/vu-lua-dao-du-an-anh-dung-4-40-so-do-bi-the-chap-ngan-hang-185261106084527747.htm
+  title: 'Vụ lừa đảo dự &aacute;n Anh Dũng 4: 40 sổ đỏ bị thế chấp ng&acirc;n h&agrave;ng'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Vụ lừa đảo dự án Anh Dũng 4 ở Hải Phòng: 40 sổ đỏ bị thế chấp'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/thuy-dien-mien-trung-khat-nuoc-giua-mua-mua-185261105190058242.htm
+  title: Thủy điện miền Trung &#039;kh&aacute;t nước&#039; giữa m&ugrave;a mưa
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: utilities
+    summary: Hồ thủy điện ở Đà Nẵng, Quảng Ngãi cạn nước giữa mùa mưa
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khanh-hoa-quy-dinh-moi-ve-tach-thua-dat-o-do-thi-toi-thieu-tu-36-m2-18526110609095742.htm
+  title: Kh&aacute;nh H&ograve;a quy định mới về t&aacute;ch thửa, đất ở đ&ocirc; thị tối thiểu từ 36 m2
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Khánh Hòa ban hành quy định mới về tách thửa đất
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/nghich-ly-du-lich-hue-kich-hoat-tuyet-tac-song-huong-185261105213603326.htm
+  title: 'Nghịch l&yacute; du lịch Huế: K&iacute;ch hoạt tuyệt t&aacute;c s&ocirc;ng Hương'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bàn về phát triển du lịch sông Hương ở Huế
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/xe-tang-t-54-ky-6-20-nam-viet-nam-cai-tien-t-54b-185261103162957944.htm
+  title: 'Xe tăng T-54 - Kỳ 6: 20 năm Việt Nam cải tiến T-54B'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Loạt bài về cải tiến xe tăng T-54B
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/xe-tai-chay-tren-via-he-o-tphcm-cuc-truong-cuc-csgt-chi-dao-xu-ly-185261106072116257.htm
+  title: Xe tải chạy tr&ecirc;n vỉa h&egrave; ở TP.HCM, Cục trưởng Cục CSGT chỉ đạo xử l&yacute;
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: traffic
+    summary: Cục trưởng Cục CSGT chỉ đạo xử lý xe tải chạy trên vỉa hè ở TP.HCM
+    mentions: []
+    status: resolved
+    needs_location: true
+- item:
+    link: https://thanhnien.vn/246-can-ho-o-kim-van-kim-lu-thuoc-dien-di-dan-pha-do-185261106072935001.htm
+  title: 246 căn hộ ở Kim Văn - Kim Lũ thuộc diện di d&acirc;n, ph&aacute; dỡ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: 246 căn hộ ở Kim Văn - Kim Lũ thuộc diện di dân, phá dỡ
+    mentions:
+    - place: khu đô thị Kim Văn - Kim Lũ
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/song-chat-vat-trong-chung-cu-5-tang-xuong-cap-185261105184042415.htm
+  title: Sống chật vật trong chung cư 5 tầng xuống cấp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Hai chung cư 5 tầng ở Ninh Bình xuống cấp nghiêm trọng
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khong-khi-lanh-tran-ve-ha-noi-mua-lon-dung-gio-di-lam-185261106070228334.htm
+  title: Kh&ocirc;ng kh&iacute; lạnh tr&agrave;n về, H&agrave; Nội mưa lớn đ&uacute;ng giờ đi l&agrave;m
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: weather
+    summary: Không khí lạnh, Hà Nội mưa lớn giờ đi làm sáng 6/11
+    mentions:
+    - place: Hà Nội
+      role: area
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/hon-600-co-so-an-uong-o-gia-lai-chua-duoc-cap-chung-nhan-an-toan-thuc-pham-185261105201051481.htm
+  title: Hơn 600 cơ sở ăn uống ở Gia Lai chưa được cấp chứng nhận an to&agrave;n thực phẩm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Hơn 600 cơ sở ăn uống ở Gia Lai chưa có chứng nhận an toàn thực phẩm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/ong-dinh-van-noi-trao-70-trieu-dong-xay-nha-cho-nguoi-dan-ong-ban-ve-so-185261105193337754.htm
+  title: '&Ocirc;ng Đinh Văn Nơi trao 70 triệu đồng x&acirc;y nh&agrave; cho người đ&agrave;n &ocirc;ng b&aacute;n v&eacute; số'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Ông Đinh Văn Nơi tặng 70 triệu đồng xây nhà cho người bán vé số
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khan-truong-khac-phuc-hau-qua-dieu-tra-nguyen-nhan-vu-chay-tai-truong-thcs-kim-lien-185261105203000075.htm
+  title: Khẩn trương khắc phục hậu quả, điều tra nguy&ecirc;n nh&acirc;n vụ ch&aacute;y tại Trường THCS Kim Li&ecirc;n
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Công điện yêu cầu khắc phục, điều tra vụ cháy trường THCS Kim Liên
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/thu-truong-bo-y-te-tran-van-thuan-bi-buoc-thoi-viec-185261105200137806.htm
+  title: Thứ trưởng Bộ Y tế Trần Văn Thuấn bị buộc th&ocirc;i việc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thứ trưởng Bộ Y tế Trần Văn Thuấn bị buộc thôi việc
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/da-nang-tim-cach-giu-nuoc-tai-5-ho-thuy-dien-lon-truoc-nguy-co-el-nino-185261105183447483.htm
+  title: Đ&agrave; Nẵng t&igrave;m c&aacute;ch giữ nước tại 5 hồ thủy điện lớn trước nguy cơ El Nino
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: utilities
+    summary: Đà Nẵng đề nghị giữ nước 5 hồ thủy điện trước nguy cơ El Nino
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/chu-tich-tphcm-yeu-cau-dieu-chuyen-von-cac-du-an-giai-ngan-kem-185261105192327908.htm
+  title: Chủ tịch TP.HCM y&ecirc;u cầu điều chuyển vốn c&aacute;c dự &aacute;n giải ng&acirc;n k&eacute;m
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Chủ tịch TP.HCM yêu cầu điều chuyển vốn dự án giải ngân kém
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/lanh-dao-da-nang-chi-dao-quyet-liet-doanh-nghiep-nhan-so-do-sau-24-gio-185261105180210496.htm
+  title: L&atilde;nh đạo Đ&agrave; Nẵng chỉ đạo quyết liệt, doanh nghiệp nhận sổ đỏ sau 24 giờ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đà Nẵng cấp sổ đỏ cho doanh nghiệp sau 24 giờ chỉ đạo
+    mentions:
+    - place: Khu công nghiệp Tam Thăng
+      role: site
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/dien-mao-tuyen-duong-mang-ten-co-bi-thu-thanh-uy-da-nang-nguyen-ba-thanh-185261105175004169.htm
+  title: Diện mạo tuyến đường mang t&ecirc;n cố B&iacute; thư Th&agrave;nh ủy Đ&agrave; Nẵng Nguyễn B&aacute; Thanh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Đà Nẵng đặt tên tuyến ĐT605 theo cố Bí thư Nguyễn Bá Thanh
+    mentions:
+    - place: đường ĐT605
+      role: site
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khoi-to-nu-tai-xe-lai-vf3-chen-ep-tong-vao-thai-phu-di-xe-may-dien-185261105183125393.htm
+  title: Khởi tố nữ t&agrave;i xế l&aacute;i VF3 ch&egrave;n &eacute;p, t&ocirc;ng v&agrave;o thai phụ đi xe m&aacute;y điện
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Khởi tố nữ tài xế VF3 chèn ép, tông thai phụ đi xe máy điện
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/bat-2-nghi-pham-lien-quan-vu-giet-nguoi-tai-nha-be-185261105183354361.htm
+  title: Bắt 2 nghi phạm li&ecirc;n quan vụ giết người tại Nh&agrave; B&egrave;
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Bắt 2 nghi phạm vụ giết người tại xã Nhà Bè
+    mentions:
+    - place: xã Nhà Bè
+      role: area
+      district: Nhà Bè
+    status: resolved
+    needs_location: true
+- item:
+    link: https://thanhnien.vn/luat-su-xin-cho-shark-binh-muc-an-nhe-de-som-ve-nuoi-con-nho-18526110518225717.htm
+  title: Luật sư xin cho Shark B&igrave;nh mức &aacute;n nhẹ để sớm về nu&ocirc;i con nhỏ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Luật sư xin mức án nhẹ cho Shark Bình
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/bo-truong-tai-chinh-yeu-cau-thue-hai-quan-dia-phuong-khong-duoc-giau-nguon-thu-185261105175414023.htm
+  title: 'Bộ trưởng T&agrave;i ch&iacute;nh: Y&ecirc;u cầu thuế, hải quan địa phương kh&ocirc;ng được giấu nguồn thu'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ trưởng Tài chính yêu cầu thuế, hải quan không giấu nguồn thu
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/20-khu-dat-cong-bi-lan-chiem-tranh-chap-chua-xu-ly-dut-diem-o-ca-mau-185261105164355479.htm
+  title: 20 khu đất c&ocirc;ng bị lấn chiếm, tranh chấp chưa xử l&yacute; dứt điểm ở C&agrave; Mau
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 20 khu đất công ở xã Trần Văn Thời, Cà Mau bị lấn chiếm, tranh chấp
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khu-kinh-te-dung-quat-can-them-hon-8800-lo-dat-tai-dinh-cu-185261105165532585.htm
+  title: Khu kinh tế Dung Quất cần th&ecirc;m hơn 8.800 l&ocirc; đất t&aacute;i định cư
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khu kinh tế Dung Quất cần thêm hơn 8.800 lô đất tái định cư
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/nu-dai-gia-xang-dau-chu-thi-thanh-bi-tuyen-an-18-nam-tu-185261105173850689.htm
+  title: Nữ đại gia xăng dầu Chu Thị Th&agrave;nh bị tuy&ecirc;n &aacute;n 18 năm t&ugrave;
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bà Chu Thị Thành bị tuyên án 18 năm tù vì tham ô
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/tich-thu-mo-to-cua-nguoi-boc-dau-xe-o-khanh-hoa-18526110516433368.htm
+  title: Tịch thu m&ocirc; t&ocirc; của người bốc đầu xe ở Kh&aacute;nh H&ograve;a
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: traffic
+    summary: CSGT Khánh Hòa tịch thu mô tô của người bốc đầu xe
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/cong-an-xu-ly-2-nguoi-o-hue-dang-clip-nhay-cam-vu-doi-nam-nu-trong-xe-vf3-185261105162723451.htm
+  title: C&ocirc;ng an xử l&yacute; 2 người ở Huế đăng clip nhạy cảm vụ đ&ocirc;i nam nữ trong xe VF3
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Công an Huế xử lý người đăng clip nhạy cảm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/benh-vien-chan-thuong-chinh-hinh-trung-uong-can-tho-950-ti-dong-thang-11-phai-hoat-dong-185261105152644616.htm
+  title: 'Bệnh viện Chấn thương Chỉnh h&igrave;nh Trung ương Cần Thơ 950 tỉ đồng: Th&aacute;ng 11 phải hoạt động'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: BV Chấn thương Chỉnh hình Trung ương Cần Thơ phải hoạt động trong tháng 11
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/viet-nam-len-tieng-ve-viec-cac-nuoc-khuyen-cao-nguoi-dan-tru-do-sinh-ton-185261105163151365.htm
+  title: Việt Nam l&ecirc;n tiếng về việc c&aacute;c nước khuyến c&aacute;o người d&acirc;n trữ đồ sinh tồn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Ngoại giao về khuyến cáo trữ đồ sinh tồn
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/tphcm-sap-nhap-trung-tam-y-te-khu-vuc-phu-my-vao-benh-vien-nhan-dan-gia-dinh-185261105162650056.htm
+  title: TP.HCM s&aacute;p nhập Trung t&acirc;m y tế khu vực Ph&uacute; Mỹ v&agrave;o Bệnh viện Nh&acirc;n d&acirc;n Gia Định
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: TP.HCM sáp nhập Trung tâm y tế khu vực Phú Mỹ vào BV Nhân dân Gia Định
+    mentions:
+    - place: Trung tâm y tế khu vực Phú Mỹ
+      role: site
+      district: ''
+    - place: Bệnh viện Nhân dân Gia Định
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/mot-nguoi-tu-vong-trong-vu-chay-tai-truong-thcs-kim-lien-185261105163435028.htm
+  title: Một người tử vong trong vụ ch&aacute;y tại Trường THCS Kim Li&ecirc;n
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Một người tử vong trong vụ cháy trường THCS Kim Liên
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/khanh-hoa-chan-chinh-viec-xu-ly-du-an-bt-tuyet-doi-khong-de-cham-tre-185261105144322469.htm
+  title: Kh&aacute;nh H&ograve;a chấn chỉnh việc xử l&yacute; dự &aacute;n BT, tuyệt đối kh&ocirc;ng để chậm trễ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Khánh Hòa chấn chỉnh xử lý 5 dự án BT
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/tphcm-tang-toc-dau-gia-dat-huong-den-muc-tieu-thu-1-trieu-ti-dong-185261105153605108.htm
+  title: TP.HCM tăng tốc đấu gi&aacute; đất, hướng đến mục ti&ecirc;u thu 1 triệu tỉ đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: TP.HCM tăng tốc đấu giá đất để thu ngân sách
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/chu-banh-mi-ba-duoc-bi-phat-hon-85-trieu-dong-dinh-chi-hoat-dong-4-thang-185261105152937009.htm
+  title: Chủ b&aacute;nh m&igrave; B&agrave; Được bị phạt hơn 85 triệu đồng, đ&igrave;nh chỉ hoạt động 4 th&aacute;ng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Chủ bánh mì Bà Được ở Quảng Ngãi bị phạt, đình chỉ 4 tháng sau vụ ngộ độc
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/trao-huy-hieu-80-nam-tuoi-dang-cho-dang-vien-nguyen-thi-binh-o-ca-mau-185261105145436791.htm
+  title: Trao Huy hiệu 80 năm tuổi Đảng cho đảng vi&ecirc;n Nguyễn Thị B&igrave;nh ở C&agrave; Mau
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Trao Huy hiệu 80 năm tuổi Đảng cho đảng viên ở Cà Mau
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/ho-da-lang-dai-hoc-nui-chau-thoi-o-tphcm-nam-trong-vung-cam-bay-flycam-185261105153150637.htm
+  title: Hồ đ&aacute; l&agrave;ng đại học, n&uacute;i Ch&acirc;u Thới ở TP.HCM nằm trong v&ugrave;ng cấm bay flycam
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: Hồ đá làng đại học, núi Châu Thới thuộc vùng cấm bay flycam tại phường Đông Hòa
+    mentions:
+    - place: phường Đông Hòa
+      role: area
+      district: Đông Hòa
+    - place: hồ đá làng Đại học Quốc gia TP.HCM
+      role: area
+      district: Đông Hòa
+    - place: núi Châu Thới
+      role: area
+      district: Đông Hòa
+    - place: Khu du lịch Thủy Châu
+      role: area
+      district: Đông Hòa
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/bo-noi-vu-huong-dan-moi-ve-vi-tri-viec-lam-xac-dinh-nhu-cau-nhan-luc-185261105155049509.htm
+  title: Bộ Nội vụ hướng dẫn mới về vị tr&iacute; việc l&agrave;m, x&aacute;c định nhu cầu nh&acirc;n lực
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Nội vụ hướng dẫn về vị trí việc làm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/nui-mot-o-quy-nhon-co-the-duoc-got-ha-nhu-the-nao-185261105151504157.htm
+  title: N&uacute;i Một ở Quy Nhơn c&oacute; thể được gọt hạ như thế n&agrave;o?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Phương án gọt hạ núi Một ở Quy Nhơn
+    mentions:
+    - place: núi Một
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/cong-an-vao-cuoc-vu-be-gai-1-tuoi-tu-vong-o-gia-lai-185261105142341215.htm
+  title: C&ocirc;ng an v&agrave;o cuộc vụ b&eacute; g&aacute;i 1 tuổi tử vong ở Gia Lai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Bé gái 1 tuổi tử vong sau khi bị thương ở cơ sở giữ trẻ tại Gia Lai
+    mentions:
+    - place: xã Đak Đoa
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/quan-khu-7-quy-tap-1795-hai-cot-liet-si-vuot-chi-tieu-chien-dich-500-ngay-dem-18526110514562442.htm
+  title: Qu&acirc;n khu 7 quy tập 1.795 h&agrave;i cốt liệt sĩ, vượt chỉ ti&ecirc;u Chiến dịch 500 ng&agrave;y đ&ecirc;m
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Quân khu 7 quy tập 1.795 hài cốt liệt sĩ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/triet-xoa-o-livestream-khieu-dam-voi-dong-tien-luan-chuyen-len-toi-hon-4189-ti-185261105145005883.htm
+  title: Triệt x&oacute;a &#039;ổ&#039; livestream khi&ecirc;u d&acirc;m với d&ograve;ng tiền lu&acirc;n chuyển l&ecirc;n tới hơn 4.189 tỉ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Triệt xóa đường dây livestream khiêu dâm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/tphcm-mo-2-cong-truc-tuyen-cap-nhat-uu-dai-mua-sam-vui-choi-dip-cuoi-nam-185261105141501747.htm
+  title: TP.HCM mở 2 cổng trực tuyến cập nhật ưu đ&atilde;i mua sắm, vui chơi dịp cuối năm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: TP.HCM mở 2 cổng trực tuyến ưu đãi mua sắm cuối năm
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/cong-an-xac-minh-clip-2-nu-sinh-tphcm-danh-nhau-ban-be-ho-het-co-vu-185261105141833184.htm
+  title: C&ocirc;ng an x&aacute;c minh clip 2 nữ sinh TP.HCM đ&aacute;nh nhau, bạn b&egrave; h&ograve; h&eacute;t cổ vũ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: incident
+    summary: Xác minh clip nữ sinh đánh nhau ở bãi đất trống trên đường Bộ Đội An Điền
+    mentions:
+    - place: đường Bộ Đội An Điền
+      role: site
+      district: Vĩnh Lộc
+    status: resolved
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/se-tang-muc-tien-phat-vi-pham-ve-nghiem-thu-pccc-185261105121556221.htm
+  title: Sẽ tăng mức tiền phạt vi phạm về nghiệm thu PCCC
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Sẽ tăng mức phạt vi phạm về nghiệm thu PCCC
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/ha-tinh-ban-thanh-cong-15-lo-dat-tung-duoc-dinh-gia-tren-troi-185261105142305658.htm
+  title: 'H&agrave; Tĩnh: B&aacute;n th&agrave;nh c&ocirc;ng 15 l&ocirc; đất từng được định gi&aacute;... &#039;tr&ecirc;n trời&#039;'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Hà Tĩnh đấu giá thành công 15 lô đất
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://thanhnien.vn/vuon-quoc-gia-cat-tien-ve-dong-nai-quan-ly-nguoi-dan-ky-vong-dieu-gi-185261105135806767.htm
+  title: Vườn quốc gia C&aacute;t Ti&ecirc;n về Đồng Nai quản l&yacute;, người d&acirc;n kỳ vọng điều g&igrave;?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Vườn quốc gia Cát Tiên về Đồng Nai quản lý
+    mentions: []
+    status: info
+    needs_location: false

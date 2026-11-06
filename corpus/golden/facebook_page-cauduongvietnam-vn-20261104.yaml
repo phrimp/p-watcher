@@ -1,0 +1,252 @@
+fixture: facebook_page-cauduongvietnam-vn-20261104
+labelled_at: '2026-11-06'
+items:
+- item:
+    post_id: '1609781361161303'
+  title: 'Nguyên đại công trường Thủ Thiêm TP HCM: Có tiền, bạn chọn view Quận 1 hay view sông Sài Gòn?'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đại công trường Thủ Thiêm
+    mentions:
+    - place: Thủ Thiêm
+      role: area
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1609712091168230'
+  title: 'Toàn Cảnh Cầu Đi Bộ Nối Bến Bạch Đằng Sang Thủ Thiêm: Điểm Hẹn Kinh Tế Đêm Cực Hút Của TP.HCM'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Toàn cảnh cầu đi bộ nối bến Bạch Đằng sang Thủ Thiêm
+    mentions:
+    - place: cầu đi bộ nối bến Bạch Đằng sang Thủ Thiêm
+      role: site
+      district: ''
+    - place: bến Bạch Đằng
+      role: reference
+      district: quận 1
+    - place: Thủ Thiêm
+      role: reference
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    post_id: '1609620854510687'
+  title: 'Cầu Đi Bộ Sông Sài Gòn Hoàn Thành: Bạn Chọn Thong Thả Đi Bộ Ngắm View Hay Đi Thang Máy?'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Cầu đi bộ sông Sài Gòn hoàn thành
+    mentions:
+    - place: cầu đi bộ sông Sài Gòn
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    post_id: '1609580421181397'
+  title: 'Cầu Đi Bộ Sông Sài Gòn Hoàn Thành: Bạn Chọn Thong Thả Đi Bộ Ngắm View Hay Đi Thang Máy Cho Nhanh? #CauDiBoSongSaiGon #Ch'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Cầu đi bộ sông Sài Gòn hoàn thành
+    mentions:
+    - place: cầu đi bộ sông Sài Gòn
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    post_id: '1609338581205581'
+  title: Quảng trường Trung tâm TP.HCM tăng tốc thi công, triển khai nhiều mũi thi công cùng lúc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Quảng trường Trung tâm TP.HCM tăng tốc thi công
+    mentions:
+    - place: Quảng trường Trung tâm TP.HCM
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1609019194570853'
+  title: 'Cận cảnh tiến độ đường nối nút giao An Phú, tăng tốc kết nối sân bay Long Thành #NutGiaoAnPhu #CaoTocTPHCMLongThanh #San'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đường nối nút giao An Phú tăng tốc, kết nối sân bay Long Thành
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    - place: sân bay Long Thành
+      role: reference
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608975244575248'
+  title: 'Đường nối nút giao An Phú – Cao tốc Long Thành tăng tốc thi công, hoàn thiện kết nối sân bay #NutGiaoAnPhu #CaoTocTPHCML'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đường nối nút giao An Phú - cao tốc Long Thành tăng tốc thi công
+    mentions:
+    - place: nút giao An Phú
+      role: segment_start
+      district: ''
+    - place: cao tốc Long Thành
+      role: segment_end
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608921427913963'
+  title: 'TP.HCM: Đường nối nút giao An Phú đẩy nhanh tiến độ, đón ngày sân bay Long Thành khai thác thương mại #NutGiaoAnPhu #Cao'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đường nối nút giao An Phú đẩy nhanh tiến độ trước khi sân bay Long Thành khai thác
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    - place: sân bay Long Thành
+      role: reference
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608824941256945'
+  title: Nút giao An Phú tăng tốc hoàn thiện, Đồng Văn Cống – Mai Chí Thọ dần khoác diện mạo mới
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Nút giao An Phú tăng tốc hoàn thiện, trục Đồng Văn Cống - Mai Chí Thọ đổi mới
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    - place: đường Đồng Văn Cống
+      role: site
+      district: ''
+    - place: đường Mai Chí Thọ
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608766797929426'
+  title: 'Toàn Cảnh Tiến Độ Nút Giao An Phú Mới Nhất: Bao Giờ Mới Hoàn Thành? #NutGiaoAnPhu #TienDoNutGiaoAnPhu #HaTangTPHCM #AnPh'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Tiến độ mới nhất nút giao An Phú
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608736371265802'
+  title: Đường đấu nối cao tốc TP.HCM – Long Thành mở rộng đua tiến độ, sẵn sàng đón sân bay Long Thành
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đường đấu nối cao tốc TP.HCM - Long Thành mở rộng đua tiến độ
+    mentions:
+    - place: cao tốc TP.HCM - Long Thành
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608652571274182'
+  title: 'Sau nhiều năm đình trệ, TP.HCM gỡ điểm nghẽn 22.000m² mặt bằng đường Lương Định Của, nút giao An Phú tiến gần ngày hoàn '
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Gỡ 22.000m² mặt bằng đường Lương Định Của, nút giao An Phú gần hoàn thiện
+    mentions:
+    - place: đường Lương Định Của
+      role: site
+      district: ''
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608568254615947'
+  title: Nút Giao An Phú TP HCM Trước Nguy Cơ Thành 'Điểm Nghẽn' Khi Sân Bay Long Thành Khai Thác
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Nút giao An Phú có nguy cơ thành điểm nghẽn khi sân bay Long Thành khai thác
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608492911290148'
+  title: 'Nút Giao An Phú 3.400 Tỷ Sau Nhiều Lần Trễ Hẹn Hiện Thi Công Ra Sao? Nguy Cơ Thành Điểm Nghẽn #NutGiaoAnPhu #TienDoNutGi'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Nút giao An Phú 3.400 tỷ nhiều lần trễ hẹn
+    mentions:
+    - place: nút giao An Phú
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1608325801306859'
+  title: 'Đường Kha Vạn Cân, phường Hiệp Bình, TP HCM: Nhiều vị trí đã thảm nhựa, mặt đường chạy êm hơn'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đường Kha Vạn Cân, phường Hiệp Bình đã thảm nhựa nhiều vị trí
+    mentions:
+    - place: đường Kha Vạn Cân
+      role: site
+      district: Hiệp Bình
+    status: resolved
+    needs_location: false

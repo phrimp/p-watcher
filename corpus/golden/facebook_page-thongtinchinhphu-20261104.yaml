@@ -1,0 +1,186 @@
+fixture: facebook_page-thongtinchinhphu-20261104
+labelled_at: '2026-11-06'
+items:
+- item:
+    post_id: '1621076680057106'
+  title: 🇻🇳 Đề cập các giải pháp về giá điện, giá xăng dầu, Thủ tướng cho biết sau rất nhiều năm, giá điện mới giảm, trên cơ sở đ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thủ tướng nói về giá điện, giá xăng dầu và thu ngân sách
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1621036173394490'
+  title: 🇻🇳 Tiếp tục kiểm tra, đôn đốc quyết liệt các ngân hàng thương mại để bảo đảm việc giảm lãi suất được thực hiện thực chất
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đôn đốc ngân hàng giảm lãi suất thực chất
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1621026650062109'
+  title: 🚨 Đối với những vụ bạo lực học đường có dấu hiệu tội phạm, PHẢI chuyển cơ quan có thẩm quyền xử lý, tuyệt đối không được
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bạo lực học đường có dấu hiệu tội phạm phải chuyển cơ quan có thẩm quyền
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1621020486729392'
+  title: '🇻🇳 Kế thừa dữ liệu, bảo vệ quyền riêng tư trong định danh điện tử --- 📷 Bộ trưởng Bộ Công an, Đại tướng Lương Tam Quang '
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ trưởng Công an báo cáo về định danh điện tử trước Quốc hội
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620954563402651'
+  title: ⚡ Giá điện sinh hoạt từ 6 bậc xuống còn 5 bậc; chi tiết biểu giá bán lẻ điện mới áp dụng từ ngày 1/11/2026
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: utilities
+    summary: Giá điện sinh hoạt giảm từ 6 bậc còn 5 bậc từ 1/11/2026
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1620833640081410'
+  title: 🪖 MŨ CHỐNG ĐẠN THẾ HỆ MỚI - KIỂM CHỨNG QUA THỬ NGHIỆM THỰC TẾ Tại hầm thử nghiệm, các mẫu mũ chống đạn thế hệ mới được l
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thử nghiệm mũ chống đạn thế hệ mới
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620377580127016'
+  title: 🇯🇵🤝🇻🇳 Quan hệ Việt Nam - Nhật Bản tiếp tục phát triển tốt đẹp, thực chất và toàn diện
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Quan hệ Việt Nam - Nhật Bản tiếp tục phát triển
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620361036795337'
+  title: 🇻🇳 🎖️ Bước tiến lịch sử của ngành vi mạch bán dẫn và an ninh mật mã quốc gia, đưa thuật toán mật mã Việt Nam tích hợp tr
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thuật toán mật mã Việt Nam được tích hợp vào chip
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620277553470352'
+  title: ⛽🛢️ Giá xăng và dầu diesel vừa đồng loạt giảm mạnh!
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Giá xăng và dầu diesel giảm mạnh
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620393673458740'
+  title: 🚨 TẠM GIỮ HÌNH SỰ ĐỐI TƯỢNG KHÔNG TRẢ LẠI HƠN 300 TRIỆU ĐỒNG CHUYỂN NHẦM VÀO TÀI KHOẢN
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Tạm giữ người không trả lại hơn 300 triệu đồng chuyển nhầm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620174196814021'
+  title: 👮‍♀️ 🇻🇳 👮 Kế hoạch thi tuyển 50 công chức vào ngành Kiểm sát nhân dân năm 2026
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Kế hoạch thi tuyển 50 công chức ngành Kiểm sát năm 2026
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620140523484055'
+  title: ⚕️👩‍⚕️ Nhiều năm qua, cụ Nông Thị May (trú tại xã Khuất Xá, tỉnh Lạng Sơn) thường xuyên phải chịu đựng những cơn đau lưn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Bác sĩ tuyến Trung ương khám bệnh tại xã Khuất Xá, Lạng Sơn
+    mentions:
+    - place: xã Khuất Xá
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    post_id: '2039846316721562'
+  title: 'Thông tin Chính phủ đã phát trực tiếp. 🔴TRỰC TIẾP: Gala nghệ thuật tổng kết và trao giải Cuộc thi sáng tạo Video/clip "T'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Phát trực tiếp gala trao giải cuộc thi "Tổ quốc bình yên"
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620080440156730'
+  title: 🇻🇳 🫡🎖️ 🌐 VỪA CÔNG BỐ CHIP BẢO MẬT VGC V1.0 CÙNG NỀN TẢNG BÁN DẪN BẢO MẬT ĐẦU TIÊN DO VIỆT NAM LÀM CHỦ THIẾT KẾ --- Hơn 8
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Công bố chip bảo mật VGC V1.0
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1620053260159448'
+  title: '🌡️ Tháng này, nhiệt độ trung bình trên cả nước sẽ phổ biến cao hơn trung bình nhiều năm cùng thời kỳ từ 1,0-2,0 độ C ❄️ '
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: weather
+    summary: Tháng 11 nhiệt độ cao hơn trung bình, rét đậm đến muộn
+    mentions: []
+    status: planned
+    needs_location: false

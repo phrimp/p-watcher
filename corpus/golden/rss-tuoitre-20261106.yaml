@@ -1,0 +1,669 @@
+fixture: rss-tuoitre-20261106
+labelled_at: '2026-11-06'
+items:
+- item:
+    link: https://tuoitre.vn/tong-bi-thu-chu-tich-nuoc-chuan-bi-co-so-ly-luan-va-thuc-tien-de-nghien-cuu-de-xuat-sua-doi-tong-the-hien-phap-100261106091112098.htm
+  title: 'Tổng Bí thư, Chủ tịch nước: Chuẩn bị cơ sở lý luận và thực tiễn để nghiên cứu, đề xuất sửa đổi tổng thể Hiến pháp'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Tổng Bí thư, Chủ tịch nước: chuẩn bị cơ sở sửa đổi tổng thể Hiến pháp'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/go-tung-nut-that-mat-bang-du-an-quoc-lo-22-tphcm-dan-lien-mach-100261105213801344.htm
+  title: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đẩy nhanh giải phóng mặt bằng dự án nâng cấp quốc lộ 22
+    mentions:
+    - place: quốc lộ 22
+      role: site
+      district: ''
+    - place: xã Bà Điểm
+      role: area
+      district: Bà Điểm
+    - place: xã Hóc Môn
+      role: area
+      district: Hóc Môn
+    - place: xã Xuân Thới Sơn
+      role: area
+      district: Xuân Thới Sơn
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/dat-bo-hoang-se-bi-danh-thue-02-dai-bieu-lo-danh-dong-dat-dau-co-voi-dat-bo-hoang-vi-thien-tai-10026110609105948.htm
+  title: 'Đất bỏ hoang sẽ bị đánh thuế 0,2%: Đại biểu lo đánh đồng đất đầu cơ với đất bỏ hoang vì thiên tai'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu lo đánh thuế 0,2% cả đất bỏ hoang vì thiên tai
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/dieu-gi-xay-ra-khi-ong-ba-nhan-chau-lam-con-nuoi-100261106092524275.htm
+  title: Khi ông bà nhận cháu làm con nuôi?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Kiến nghị cho ông bà nhận cháu làm con nuôi
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/du-tinh-2027-di-doi-dan-khoi-chung-cu-kim-van-kim-lu-xu-nghiem-sai-pham-xay-dung-100261106074318894.htm
+  title: Dự tính 2027 di dời dân khỏi chung cư Kim Văn - Kim Lũ, xử nghiêm sai phạm xây dựng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Dự tính năm 2027 di dời dân khỏi chung cư Kim Văn - Kim Lũ
+    mentions:
+    - place: chung cư Kim Văn - Kim Lũ
+      role: site
+      district: phường Định Công
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/cong-an-den-tan-nha-vao-benh-vien-lay-mau-adn-than-nhan-liet-si-100261105112125333.htm
+  title: Công an đến tận nhà, vào bệnh viện lấy mẫu ADN thân nhân liệt sĩ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Công an đến nhà lấy mẫu ADN thân nhân liệt sĩ ở Nghệ An
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/thit-lon-bo-va-nhun-o-truong-mam-non-ha-noi-nha-cung-cap-noi-do-lon-bi-stress-100261106080817307.htm
+  title: 'Thịt lợn bở và nhũn ở trường mầm non Hà Nội: Nhà cung cấp nói ''do lợn bị stress'''
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nhà cung cấp giải thích thịt lợn nhũn ở trường mầm non Phương Liệt
+    mentions:
+    - place: trường mầm non Phương Liệt
+      role: site
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/phat-tai-xe-xe-tai-chay-tren-via-he-o-duong-le-duc-anh-100261106072912523.htm
+  title: Phạt tài xế xe tải chạy trên vỉa hè ở đường Lê Đức Anh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: traffic
+    summary: Phạt tài xế xe tải chạy trên vỉa hè đường Lê Đức Anh
+    mentions:
+    - place: đường Lê Đức Anh
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/quy-hoach-tam-nhin-tram-namtphcm-huong-toi-do-thi-toan-cau-100261105232911808.htm
+  title: 'Quy hoạch ''Tầm nhìn trăm năm'': TP.HCM hướng tới đô thị toàn cầu'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Quy hoạch tổng thể TP.HCM 2025-2050, tầm nhìn 100 năm
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/6-con-huou-vang-quy-hiem-roi-thao-cam-vien-tro-ve-rung-cat-tien-100261106055542085.htm
+  title: 6 con hươu vàng quý hiếm rời Thảo cầm viên, trở về rừng Cát Tiên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: 6 con hươu vàng rời Thảo cầm viên về Vườn quốc gia Cát Tiên
+    mentions:
+    - place: Thảo cầm viên
+      role: reference
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/gan-3000-hoc-sinh-thcs-kim-lien-chuyen-sang-hoc-online-sau-vu-chay-truong-100261105225824149.htm
+  title: Gần 3.000 học sinh THCS Kim Liên chuyển sang học online sau vụ cháy trường
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Gần 3.000 học sinh THCS Kim Liên học online sau vụ cháy
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/giam-doc-so-tai-chinh-tphcm-hoang-vu-thanh-noi-ve-cu-hich-thuong-von-giai-ngan-tot-10026102815115564.htm
+  title: Giám đốc Sở Tài chính TP.HCM Hoàng Vũ Thảnh nói về 'cú hích' thưởng vốn giải ngân tốt
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Giám đốc Sở Tài chính TP.HCM nói về thưởng vốn giải ngân tốt
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/thoi-tiet-hom-nay-6-11-bac-bo-mua-lanh-nam-bo-nang-oi-10026110516465193.htm
+  title: 'Thời tiết hôm nay 6-11: Bắc Bộ mưa lạnh, Nam Bộ nắng oi'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: weather
+    summary: 'Thời tiết 6-11: Bắc Bộ mưa lạnh, Nam Bộ nắng oi'
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/tin-tuc-sang-6-11-ha-noi-se-tang-qua-tet-cho-65000-nguoi-lao-dong-100261105164328872.htm
+  title: 'Tin tức sáng 6-11: Hà Nội sẽ tặng quà Tết cho 65.000 người lao động'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Tin tức sáng 6-11: Hà Nội tặng quà Tết cho 65.000 người lao động'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/bi-thu-thanh-uy-tphcm-tran-luu-quang-trao-huy-hieu-80-nam-tuoi-dang-cho-dang-vien-o-dong-thap-100261105171804971.htm
+  title: Bí thư Thành ủy TP.HCM Trần Lưu Quang trao Huy hiệu 80 năm tuổi Đảng cho đảng viên ở Đồng Tháp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Bí thư Thành ủy TP.HCM trao Huy hiệu 80 năm tuổi Đảng ở Đồng Tháp
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/doan-can-bo-lao-den-tphcm-tim-hieu-ve-thu-hut-dau-tu-phat-trien-cong-nghe-100261105213040963.htm
+  title: Đoàn cán bộ Lào đến TP.HCM tìm hiểu về thu hút đầu tư, phát triển công nghệ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Đoàn cán bộ Lào đến TP.HCM tìm hiểu thu hút đầu tư
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/tphcm-du-kien-ho-tro-1-ti-den-6-ti-dong-de-nguoi-dan-tu-lo-tai-dinh-cu-100261105211111484.htm
+  title: TP.HCM dự kiến hỗ trợ 1 tỉ đến 6 tỉ đồng để người dân tự lo tái định cư
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: TP.HCM dự kiến hỗ trợ 1-6 tỉ đồng để người dân tự lo tái định cư
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/bo-nhiem-2-tan-tong-lanh-su-viet-nam-tai-my-va-nga-100261105204532566.htm
+  title: Bổ nhiệm 2 tân Tổng lãnh sự Việt Nam tại Mỹ và Nga
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bổ nhiệm 2 Tổng lãnh sự Việt Nam tại Mỹ và Nga
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/thu-tuong-chi-dao-khan-truong-dieu-tra-vu-chay-lam-1-nguoi-chet-o-truong-thcs-kim-lien-100261105203126969.htm
+  title: Thủ tướng chỉ đạo khẩn trương điều tra vụ cháy làm 1 người chết ở Trường THCS Kim Liên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Thủ tướng chỉ đạo điều tra vụ cháy trường THCS Kim Liên
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/ke-hoach-tim-kiem-hai-cot-liet-si-o-cong-vien-le-thi-rieng-giai-doan-2-10026110520074507.htm
+  title: Kế hoạch tìm kiếm hài cốt liệt sĩ ở công viên Lê Thị Riêng giai đoạn 2
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: Kế hoạch tìm kiếm hài cốt liệt sĩ giai đoạn 2 ở công viên Lê Thị Riêng
+    mentions:
+    - place: công viên Lê Thị Riêng
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/da-nang-cong-bo-duong-day-nong-tiep-nhan-phan-anh-day-them-sai-quy-dinh-100261105195526936.htm
+  title: Đà Nẵng công bố đường dây nóng tiếp nhận phản ánh dạy thêm sai quy định
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Đà Nẵng công bố đường dây nóng phản ánh dạy thêm sai quy định
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/hdnd-tphcm-khao-sat-chinh-sach-mien-ve-xe-buyt-sau-4-thang-trien-khai-100261105194435583.htm
+  title: HĐND TP.HCM khảo sát chính sách miễn vé xe buýt sau 4 tháng triển khai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: HĐND TP.HCM khảo sát chính sách miễn vé xe buýt
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/dai-su-ito-naoki-thuong-mai-viet-nam-nhat-ban-co-the-dat-75-ti-usd-vao-nam-2030-100261105143415423.htm
+  title: 'Đại sứ Ito Naoki: Thương mại Việt Nam - Nhật Bản có thể đạt 75 tỉ USD vào năm 2030'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thương mại Việt Nam - Nhật Bản có thể đạt 75 tỉ USD năm 2030
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/buoc-thoi-viec-thu-truong-bo-y-te-tran-van-thuan-10026110519340172.htm
+  title: Buộc thôi việc Thứ trưởng Bộ Y tế Trần Văn Thuấn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Buộc thôi việc Thứ trưởng Bộ Y tế Trần Văn Thuấn
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nghien-cuu-got-ha-nui-mot-tai-quy-nhon-de-chong-sat-lo-100261105182851095.htm
+  title: Nghiên cứu gọt hạ núi Một tại Quy Nhơn để chống sạt lở
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Nghiên cứu gọt hạ núi Một tại Quy Nhơn chống sạt lở
+    mentions:
+    - place: núi Một
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/tphcm-sap-nhap-trung-tam-y-te-khu-vuc-phu-my-vao-benh-vien-nhan-dan-gia-dinh-100261105182331875.htm
+  title: 'TP.HCM: Sáp nhập Trung tâm Y tế khu vực Phú Mỹ vào Bệnh viện Nhân dân Gia Định'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: Sáp nhập Trung tâm Y tế khu vực Phú Mỹ vào BV Nhân dân Gia Định từ 1-1-2027
+    mentions:
+    - place: Trung tâm Y tế khu vực Phú Mỹ
+      role: site
+      district: ''
+    - place: Bệnh viện Nhân dân Gia Định
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/35-dang-vien-dang-bo-phuong-tan-son-nhi-vinh-du-nhan-huy-hieu-dang-100261105180150905.htm
+  title: 35 đảng viên Đảng bộ phường Tân Sơn Nhì vinh dự nhận Huy hiệu Đảng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Phường Tân Sơn Nhì trao Huy hiệu Đảng cho 35 đảng viên
+    mentions:
+    - place: phường Tân Sơn Nhì
+      role: area
+      district: Tân Sơn Nhì
+    status: resolved
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/grab-noi-gi-ve-chuyen-tai-xe-chay-cuoc-ngan-tien-thuc-nhan-thap-100261105165857941.htm
+  title: Grab nói gì về chuyện tài xế chạy cuốc ngắn, tiền thực nhận thấp?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Grab giải thích tiền thực nhận thấp của cuốc xe ngắn
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/chu-tich-tphcm-chi-dao-lap-ke-hoach-kham-suc-khoe-den-tung-doanh-nghiep-100261105173950628.htm
+  title: Chủ tịch TP.HCM chỉ đạo lập kế hoạch khám sức khỏe đến từng doanh nghiệp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Chủ tịch TP.HCM chỉ đạo lập kế hoạch khám sức khỏe đến từng doanh nghiệp
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/phu-tho-chot-thoi-diem-xay-cau-hai-ba-trung-va-duong-moi-tu-viet-tri-di-cao-toc-noi-bai-lao-cai-100261105174239514.htm
+  title: Phú Thọ 'chốt' thời điểm xây cầu Hai Bà Trưng và đường mới từ Việt Trì đi cao tốc Nội Bài - Lào Cai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Phú Thọ chốt thời điểm xây cầu Hai Bà Trưng qua sông Lô
+    mentions:
+    - place: cầu Hai Bà Trưng
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/ban-xe-roi-van-nhan-phat-nguoi-chu-cu-can-lam-gi-100261105173808082.htm
+  title: Bán xe rồi vẫn nhận phạt nguội, chủ cũ cần làm gì?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: notice
+    summary: CSGT TP.HCM hướng dẫn chủ cũ khi xe đã bán vẫn nhận phạt nguội
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/mo-rong-tim-kiem-sang-vuon-bach-dan-lien-tuc-tim-thay-nhieu-hai-cot-o-cong-vien-le-thi-rieng-100261105185019039.htm
+  title: Mở rộng tìm kiếm sang vườn bạch đàn, liên tục tìm thấy nhiều hài cốt ở công viên Lê Thị Riêng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: Tìm thấy thêm 17 bộ hài cốt liệt sĩ ở công viên Lê Thị Riêng
+    mentions:
+    - place: công viên Lê Thị Riêng
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/co-quan-bao-va-phat-thanh-truyen-hinh-tphcm-tiep-va-lam-viec-voi-doan-dai-bieu-tap-chi-cau-thi-trung-quoc-100261105182334176.htm
+  title: Cơ quan Báo và Phát thanh, Truyền hình TP.HCM tiếp và làm việc với đoàn đại biểu Tạp chí Cầu Thị, Trung Quốc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Cơ quan báo chí TP.HCM tiếp đoàn Tạp chí Cầu Thị
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/bo-y-te-chuyen-giao-ky-thuat-phai-nang-chat-luong-benh-vien-dia-phuong-giam-tai-tuyen-cuoi-100261105182544004.htm
+  title: 'Bộ Y tế: Chuyển giao kỹ thuật phải nâng chất lượng bệnh viện địa phương, giảm tải tuyến cuối'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Bộ Y tế làm việc với các bệnh viện tại TP.HCM về chuyển giao kỹ thuật
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/som-dua-vao-hoat-dong-benh-vien-chan-thuong-chinh-hinh-trung-uong-can-tho-10026110517223505.htm
+  title: Sớm đưa vào hoạt động Bệnh viện Chấn thương chỉnh hình Trung ương Cần Thơ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Sớm đưa vào hoạt động BV Chấn thương chỉnh hình Trung ương Cần Thơ
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/chu-tich-ha-noi-chi-dao-dieu-tra-vu-chay-tai-truong-thcs-kim-lien-khien-1-nguoi-tu-vong-10026110518230307.htm
+  title: Chủ tịch Hà Nội chỉ đạo điều tra vụ cháy tại Trường THCS Kim Liên khiến 1 người tử vong
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Chủ tịch Hà Nội chỉ đạo điều tra vụ cháy trường THCS Kim Liên
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/hau-bau-cu-giua-ky-my-viet-nam-noi-gi-ve-dam-phan-thuong-mai-100261105173924872.htm
+  title: Hậu bầu cử giữa kỳ Mỹ, Việt Nam nói gì về đàm phán thương mại?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Ngoại giao về đàm phán thương mại sau bầu cử giữa kỳ Mỹ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/chu-tich-tphcm-nguyen-van-duoc-gan-kpi-tang-truong-voi-tung-pho-chu-tich-giam-doc-so-100261105180730334.htm
+  title: 'Chủ tịch TP.HCM Nguyễn Văn Được: Gắn KPI tăng trưởng với từng phó chủ tịch, giám đốc sở'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: Chủ tịch TP.HCM gắn KPI tăng trưởng với phó chủ tịch, giám đốc sở
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/bi-tam-dung-thu-phi-hai-tram-bot-cienco-4-sua-chua-quoc-lo-1-doan-qua-ha-tinh-100261105142430355.htm
+  title: Bị tạm dừng thu phí hai trạm BOT, Cienco 4 sửa chữa quốc lộ 1 đoạn qua Hà Tĩnh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Cienco 4 sửa quốc lộ 1 qua Hà Tĩnh sau khi bị dừng thu phí BOT
+    mentions:
+    - place: quốc lộ 1
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/ra-soat-duong-giao-thong-cac-tuyen-xe-ket-noi-san-bay-long-thanh-truoc-khi-khai-thac-100261105154816636.htm
+  title: Rà soát đường giao thông, các tuyến xe... kết nối sân bay Long Thành trước khi khai thác
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Đồng Nai rà soát giao thông kết nối sân bay Long Thành
+    mentions:
+    - place: sân bay Long Thành
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/lam-ro-trach-nhiem-de-can-bo-khong-so-sai-khi-quyet-dinh-ngan-sach-100261105152644874.htm
+  title: Làm rõ trách nhiệm để cán bộ không sợ sai khi quyết định ngân sách
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu đề nghị làm rõ trách nhiệm khi quyết định ngân sách
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nguoi-dan-tphcm-khan-truong-don-dep-ban-giao-mat-bang-de-mo-rong-quoc-lo-1-len-60m-100261103090855363.htm
+  title: Người dân TP.HCM khẩn trương dọn dẹp, bàn giao mặt bằng để mở rộng quốc lộ 1 lên 60m
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Dân bàn giao mặt bằng mở rộng quốc lộ 1 (đường Lê Khả Phiêu) lên 60m
+    mentions:
+    - place: quốc lộ 1
+      role: site
+      district: ''
+    - place: đường Lê Khả Phiêu
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/tphcm-yeu-cau-cac-dia-phuong-som-hoan-tat-thu-tuc-thanh-toan-tien-boi-thuong-da-chi-100261105164806316.htm
+  title: TP.HCM yêu cầu các địa phương sớm hoàn tất thủ tục thanh toán tiền bồi thường đã chi
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: TP.HCM yêu cầu sớm hoàn tất thủ tục thanh toán tiền bồi thường
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/lien-tuc-ngo-doc-banh-mi-neu-khong-bao-quan-lanh-o-banh-mi-kho-tru-noi-2h-ngoai-troi-nang-100261105170204108.htm
+  title: 'Liên tục ngộ độc bánh mì: Nếu không bảo quản lạnh, ổ bánh mì khó trụ nổi 2h ngoài trời nắng?'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Gia Lai: bánh mì khó an toàn quá 2 giờ ngoài nắng'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/cong-an-khanh-hoa-dat-9-tram-thu-nhan-mau-adn-cua-than-nhan-liet-si-100261105160244772.htm
+  title: Công an Khánh Hòa đặt 9 trạm thu nhận mẫu ADN của thân nhân liệt sĩ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Công an Khánh Hòa đặt 9 trạm thu mẫu ADN thân nhân liệt sĩ
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/mot-ngay-sau-chi-dao-so-o-da-nang-da-cap-so-do-cho-doanh-nghiep-100261105170115173.htm
+  title: Một ngày sau chỉ đạo, sở ở Đà Nẵng đã cấp sổ đỏ cho doanh nghiệp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Sở ở Đà Nẵng cấp sổ đỏ cho doanh nghiệp sau chỉ đạo
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/vu-no-tien-lam-duong-10-nam-chua-tra-tinh-gia-lai-ra-toi-hau-thu-100261105160952944.htm
+  title: 'Vụ nợ tiền làm đường 10 năm chưa trả: Tỉnh Gia Lai ra ''tối hậu thư'''
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Gia Lai yêu cầu trả nợ tiền làm đường trước 15-11
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/tai-hoang-da-rung-nam-truong-son-bao-ton-can-tai-chinh-dai-han-on-dinh-100261105152326621.htm
+  title: 'Tái hoang dã rừng Nam Trường Sơn: Bảo tồn cần tài chính dài hạn, ổn định'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Hội thảo tái hoang dã rừng Nam Trường Sơn
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/nuoi-tru-2-tan-ca-dong-hai-thang-thu-duoc-25-tan-ca-thuong-pham-100261105154310228.htm
+  title: Nuôi trữ 2 tấn cá đồng, hai tháng thu được 25 tấn cá thương phẩm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nông dân Đồng Tháp thu hoạch cá đồng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://tuoitre.vn/bo-ngoai-giao-viet-nam-noi-gi-ve-viec-cac-nuoc-khuyen-cao-nguoi-dan-chuan-bi-nhu-yeu-pham-10026110516320781.htm
+  title: Bộ Ngoại giao Việt Nam nói gì về việc các nước khuyến cáo người dân chuẩn bị nhu yếu phẩm?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Ngoại giao về khuyến cáo chuẩn bị nhu yếu phẩm
+    mentions: []
+    status: info
+    needs_location: false

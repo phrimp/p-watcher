@@ -1,0 +1,828 @@
+fixture: rss-vnexpress-20261106
+labelled_at: '2026-11-06'
+items:
+- item:
+    link: https://vnexpress.net/tong-bi-thu-chu-tich-nuoc-chuan-bi-co-so-nghien-cuu-sua-doi-tong-the-hien-phap-5141435.html
+  title: 'Tổng Bí thư, Chủ tịch nước: Chuẩn bị cơ sở nghiên cứu sửa đổi tổng thể Hiến pháp'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Tổng Bí thư, Chủ tịch nước yêu cầu chuẩn bị cơ sở sửa đổi tổng thể Hiến pháp
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/ha-noi-du-kien-di-doi-cu-dan-khoi-246-can-ho-o-kim-van-kim-lu-5141338.html
+  title: Hà Nội dự kiến di dời cư dân khỏi 246 căn hộ ở Kim Văn - Kim Lũ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Hà Nội dự kiến di dời cư dân 246 căn hộ chung cư Kim Văn - Kim Lũ
+    mentions:
+    - place: khu đô thị Kim Văn - Kim Lũ
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/nuoi-1-000-dan-ong-thao-duoc-tren-nui-that-son-5137703.html
+  title: Nuôi 1.000 đàn ong thảo dược trên núi Thất Sơn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nuôi 1.000 đàn ong thảo dược trên núi Thất Sơn
+    mentions:
+    - place: núi Thất Sơn
+      role: area
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/vi-sao-mua-thu-nam-nay-nong-bat-thuong-5141153.html
+  title: Vì sao mùa thu năm nay nóng bất thường?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: weather
+    summary: Giải thích mùa thu nóng bất thường do El Nino và nóng lên toàn cầu
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/oto-bien-dang-sau-khi-tong-xe-bom-betong-o-nha-trang-5141328.html
+  title: Ôtô biến dạng sau khi tông xe bơm bêtông ở Nha Trang
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Ôtô tông xe bơm bêtông ở Nha Trang tối 5/11, người trên xe bị xây xước
+    mentions:
+    - place: Nha Trang
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/pho-thu-tuong-khong-ap-dat-chuyen-doi-sang-xe-dien-5141318.html
+  title: 'Phó thủ tướng: Không áp đặt chuyển đổi sang xe điện'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Phó thủ tướng: không áp đặt chuyển đổi sang xe điện'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/ten-lua-phong-khong-khai-hoa-diet-muc-tieu-trong-dien-tap-5141307.html
+  title: Tên lửa phòng không khai hỏa diệt mục tiêu trong diễn tập
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Diễn tập bắn đạn thật tên lửa phòng không tại Bắc Ninh
+    mentions:
+    - place: Bắc Ninh
+      role: area
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/thu-truong-y-te-tran-van-thuan-bi-buoc-thoi-viec-5141315.html
+  title: Thứ trưởng Y tế Trần Văn Thuấn bị buộc thôi việc
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Thứ trưởng Y tế Trần Văn Thuấn bị buộc thôi việc
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/phut-hoang-loan-cua-hoc-sinh-trong-vu-truong-chay-5141200.html
+  title: Phút hoảng loạn của học sinh trong vụ trường cháy
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Học sinh hoảng loạn sơ tán trong vụ cháy trường
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/van-bia-pho-hien-la-di-san-tu-lieu-chau-a-thai-binh-duong-5141240.html
+  title: Văn bia phố Hiến là di sản tư liệu châu Á - Thái Bình Dương
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Văn bia Phố Hiến được ghi danh di sản tư liệu châu Á - Thái Bình Dương
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/mot-nguoi-chet-trong-vu-chay-truong-thcs-kim-lien-5141260.html
+  title: Một người chết trong vụ cháy trường THCS Kim Liên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Cháy khu học tạm trường THCS Kim Liên làm một người chết
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/moi-ngay-tp-hcm-can-thu-hon-3-900-ty-dong-5141210.html
+  title: Mỗi ngày TP HCM cần thu hơn 3.900 tỷ đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: other
+    summary: TP HCM cần thu hơn 3.900 tỷ đồng mỗi ngày để đạt mục tiêu ngân sách
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/gia-lai-thong-nhat-got-mai-nui-mot-o-quy-nhon-5141177.html
+  title: Gia Lai thống nhất gọt mái núi Một ở Quy Nhơn
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Gia Lai thống nhất gọt mái núi Một chống sạt lở ở Quy Nhơn
+    mentions:
+    - place: núi Một
+      role: site
+      district: phường Quy Nhơn
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/khoi-mu-mit-tu-vu-chay-o-truong-thcs-kim-lien-5141155.html
+  title: Khói mù mịt từ vụ cháy ở trường THCS Kim Liên
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Cháy dãy phòng học tạm trường THCS Kim Liên trưa 5/11, học sinh sơ tán
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    - place: trường Mầm non Phương Mai
+      role: reference
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/oto-chen-ep-huc-do-xe-may-cua-phu-nu-mang-thai-5141123.html
+  title: Ôtô chèn ép, húc đổ xe máy của phụ nữ mang thai
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Ôtô chèn ép, húc đổ xe máy điện của phụ nữ mang thai trên đường Hoàng Liên
+    mentions:
+    - place: đường Hoàng Liên
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tong-bi-thu-chu-tich-nuoc-du-ngay-hoi-dai-doan-ket-tai-chua-khmer-hon-400-nam-5141124.html
+  title: Tổng Bí thư, Chủ tịch nước dự ngày hội Đại đoàn kết tại chùa Khmer hơn 400 năm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Tổng Bí thư dự ngày hội Đại đoàn kết tại chùa Champabôrây, Vĩnh Long
+    mentions:
+    - place: chùa Champabôrây
+      role: site
+      district: xã Châu Thành
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/chay-truong-hoc-o-ha-noi-hang-tram-hoc-sinh-so-tan-5141127.html
+  title: Cháy trường học ở Hà Nội, hàng trăm học sinh sơ tán
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Cháy trường THCS Kim Liên ở Hà Nội, hàng trăm học sinh sơ tán
+    mentions:
+    - place: trường THCS Kim Liên
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/khong-de-nguoi-dan-nhan-chung-cu-chua-an-toan-chay-no-5141025.html
+  title: '''Không để người dân nhận chung cư chưa an toàn cháy nổ'''
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu đề nghị kiểm tra PCCC khi nghiệm thu chung cư
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tam-thoi-giu-lai-ruong-dua-tren-dai-lo-hoa-lu-5141034.html
+  title: Tạm thời giữ lại ruộng dứa trên đại lộ Hoa Lư
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Tạm giữ ruộng dứa trên dải phân cách đại lộ Hoa Lư đến hết vụ
+    mentions:
+    - place: đại lộ Hoa Lư
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/be-trai-5-tuoi-bi-bo-lai-ben-duong-5141031.html
+  title: Bé trai 5 tuổi bị bỏ lại bên đường
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: community
+    summary: Bé trai 5 tuổi bị bỏ lại bên đường ở phường Thành Vinh
+    mentions:
+    - place: phường Thành Vinh
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/can-hon-5-260-ty-dong-khoi-phuc-san-bay-o-son-la-5140999.html
+  title: Cần hơn 5.260 tỷ đồng khôi phục sân bay ở Sơn La
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Cần hơn 5.260 tỷ đồng khôi phục cảng hàng không Nà Sản
+    mentions:
+    - place: cảng hàng không Nà Sản
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/quoc-hoi-se-xem-xet-dieu-chinh-dia-gioi-ha-noi-va-phu-tho-5140979.html
+  title: Quốc hội sẽ xem xét điều chỉnh địa giới Hà Nội và Phú Thọ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Quốc hội sẽ xem xét điều chỉnh địa giới Hà Nội và Phú Thọ
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/du-kien-lap-trung-tam-lien-nganh-chong-lua-dao-truc-tuyen-5140960.html
+  title: Dự kiến lập trung tâm liên ngành chống lừa đảo trực tuyến
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Dự kiến lập trung tâm liên ngành chống lừa đảo trực tuyến
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/chung-cu-63-nam-tuoi-chang-chit-cot-sat-chong-do-o-tp-hcm-5140294.html
+  title: Chung cư 63 năm tuổi chằng chịt cột sắt chống đỡ ở TP HCM
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Chung cư Vĩnh Hội 63 năm tuổi xuống cấp, nhiều cột dầm phải chống sắt
+    mentions:
+    - place: chung cư Vĩnh Hội
+      role: site
+      district: quận 4
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tu-ganh-nuoc-mam-cho-que-den-thuong-hieu-vao-top-the-gioi-5140319.html
+  title: Từ gánh nước mắm chợ quê đến thương hiệu vào top thế giới
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Nước mắm gia đình lọt bảng xếp hạng ẩm thực thế giới
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/de-xuat-xay-6-tuyen-tau-dien-dai-hon-100-km-o-da-lat-5140826.html
+  title: Đề xuất xây 6 tuyến tàu điện dài hơn 100 km ở Đà Lạt
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Đề xuất 6 tuyến tàu điện dài hơn 100 km ở Đà Lạt
+    mentions:
+    - place: Đà Lạt
+      role: area
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/quang-tri-dau-tu-hon-3-200-ty-dong-cho-7-du-an-giao-thong-5140667.html
+  title: Quảng Trị đầu tư hơn 3.200 tỷ đồng cho 7 dự án giao thông
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Quảng Trị đầu tư hơn 3.200 tỷ đồng cho 7 dự án giao thông
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/loat-co-so-vi-pham-o-ha-noi-bi-thao-do-5140447.html
+  title: Loạt cơ sở vi phạm ở Hà Nội bị tháo dỡ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Hà Nội tháo dỡ loạt cơ sở vi phạm trật tự xây dựng
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/nuoc-cuon-cuon-sau-mua-lon-o-tp-hcm-5140854.html
+  title: Nước cuồn cuộn sau mưa lớn ở TP HCM
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: weather
+    summary: Mưa lớn tối 4/11 khiến nhiều đường ở Thủ Đức, Gò Vấp ngập sâu
+    mentions:
+    - place: Thủ Đức
+      role: area
+      district: Thủ Đức
+    - place: Gò Vấp
+      role: area
+      district: Gò Vấp
+    status: resolved
+    needs_location: true
+- item:
+    link: https://vnexpress.net/bo-truong-cong-an-se-dung-du-lieu-de-xac-dinh-vi-pham-giao-thong-vo-tinh-hay-co-y-5140817.html
+  title: 'Bộ trưởng Công an: Sẽ dùng dữ liệu để xác định vi phạm giao thông vô tình hay cố ý'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Công an sẽ dùng dữ liệu xác định vi phạm giao thông cố ý hay vô ý
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/mien-bac-sap-don-hai-dot-khong-khi-lanh-5140808.html
+  title: Miền Bắc sắp đón hai đợt không khí lạnh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: weather
+    summary: Miền Bắc sắp đón hai đợt không khí lạnh
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/vi-sao-nguoi-dan-khong-duoc-trong-dua-tren-dai-phan-cach-dai-lo-5140605.html
+  title: Vì sao người dân không được trồng dứa trên dải phân cách đại lộ?
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Giải thích vì sao không được trồng dứa trên dải phân cách đại lộ
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/dai-bieu-de-nghi-phan-hoa-tien-phat-giua-vi-pham-lan-dau-va-tai-pham-5140714.html
+  title: Đại biểu đề nghị phân hóa tiền phạt giữa vi phạm lần đầu và tái phạm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu đề nghị phân hóa tiền phạt giữa vi phạm lần đầu và tái phạm
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/cau-vuot-cua-bien-dai-nhat-mien-trung-duoc-dat-ten-cua-thuan-5140657.html
+  title: Cầu vượt cửa biển dài nhất miền Trung được đặt tên Cửa Thuận
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Cầu vượt cửa biển Thuận An được đặt tên Cửa Thuận
+    mentions:
+    - place: cầu Cửa Thuận
+      role: site
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tru-atm-o-ca-mau-chay-tro-khung-5140736.html
+  title: Trụ ATM ở Cà Mau cháy trơ khung
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Trụ ATM trên đường Ngô Quyền ở Cà Mau cháy trơ khung
+    mentions:
+    - place: đường Ngô Quyền
+      role: site
+      district: phường An Xuyên
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/nha-bi-anh-huong-boi-cong-trinh-ngam-co-the-duoc-boi-thuong-5140731.html
+  title: Nhà bị ảnh hưởng bởi công trình ngầm có thể được bồi thường
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đề xuất bồi thường nhà bị ảnh hưởng bởi công trình ngầm, trên cao
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/ha-noi-dinh-gia-toi-da-120-trieu-usd-km-duong-sat-di-ngam-5140642.html
+  title: Hà Nội định giá tối đa 120 triệu USD/km đường sắt đi ngầm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Hà Nội định giá tối đa 120 triệu USD/km đường sắt đi ngầm
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/bo-cong-an-bao-ve-nguoi-nuoc-ngoai-nhung-khong-dung-tung-hanh-vi-pham-toi-5140647.html
+  title: 'Bộ Công an: Bảo vệ người nước ngoài, nhưng không dung túng hành vi phạm tội'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bộ Công an nói về vụ bắt 94 người nước ngoài
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/san-bay-ca-mau-sau-mot-nam-nang-cap-5139743.html
+  title: Sân bay Cà Mau sau một năm nâng cấp
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Sân bay Cà Mau đón chuyến bay thương mại từ 29/11 sau nâng cấp
+    mentions:
+    - place: cảng hàng không Cà Mau
+      role: site
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/thu-truong-xay-dung-moi-nguoi-chi-duoc-mua-hoac-thue-mua-mot-can-nha-xa-hoi-5140635.html
+  title: 'Thứ trưởng Xây dựng: Mỗi người chỉ được mua hoặc thuê mua một căn nhà xã hội'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Dự thảo: mỗi người chỉ được mua hoặc thuê mua một căn nhà xã hội'
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/dai-bieu-nhan-dien-khuon-mat-nhu-chiec-chia-khoa-treo-san-ngoai-cua-5140520.html
+  title: 'Đại biểu: Nhận diện khuôn mặt như chiếc chìa khóa treo sẵn ngoài cửa'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu cảnh báo rủi ro dữ liệu nhận diện khuôn mặt
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/nut-nui-ham-rong-nhieu-ho-dan-chuan-bi-di-doi-5140479.html
+  title: Nứt núi Hàm Rồng, nhiều hộ dân chuẩn bị di dời
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Nứt núi Hàm Rồng, chính quyền chuẩn bị di dời dân
+    mentions:
+    - place: núi Hàm Rồng
+      role: site
+      district: phường Bạch Đằng
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/lan-xuong-song-sau-gan-4-m-cuu-nam-sinh-nhay-cau-5140563.html
+  title: Lặn xuống sông sâu gần 4 m cứu nam sinh nhảy cầu
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Hai người lặn cứu nam sinh nhảy cầu Rào Trổ
+    mentions:
+    - place: cầu Rào Trổ
+      role: site
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/ha-noi-se-pha-do-nha-xuong-kho-bai-vi-pham-5140399.html
+  title: Hà Nội sẽ phá dỡ nhà xưởng, kho bãi vi phạm
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Hà Nội sẽ phá dỡ nhà xưởng, kho bãi vi phạm
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/6-voi-rung-pha-lan-trai-vuon-che-o-nghe-an-5140514.html
+  title: 6 voi rừng phá lán trại, vườn chè ở Nghệ An
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Đàn voi rừng phá lán trại, vườn chè ở xã Anh Sơn, Nghệ An
+    mentions:
+    - place: xã Anh Sơn
+      role: area
+      district: ''
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tien-thue-nha-chi-nen-chiem-10-15-thu-nhap-5140299.html
+  title: '''Tiền thuê nhà chỉ nên chiếm 10-15% thu nhập'''
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: 'Đại biểu: tiền thuê nhà chỉ nên chiếm 10-15% thu nhập'
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/dien-mao-san-thong-nhat-gan-tram-tuoi-sau-cai-tao-5139923.html
+  title: Diện mạo sân Thống Nhất gần trăm tuổi sau cải tạo
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Sân Thống Nhất cải tạo gần 320 tỷ đồng, dự kiến xong cuối năm
+    mentions:
+    - place: sân Thống Nhất
+      role: site
+      district: quận 10
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/quang-tri-quy-hoach-8-do-thi-voi-hai-trung-tam-phat-trien-5140436.html
+  title: Quảng Trị quy hoạch 8 đô thị với hai trung tâm phát triển
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Quảng Trị quy hoạch 8 đô thị đến năm 2050
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/nghien-cuu-phat-trien-do-thi-nen-hon-108-ha-o-hang-xanh-5140383.html
+  title: Nghiên cứu phát triển đô thị nén hơn 108 ha ở Hàng Xanh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Đề xuất đô thị nén 108 ha ở khu Hàng Xanh gắn hai ga ngầm metro
+    mentions:
+    - place: khu Hàng Xanh
+      role: area
+      district: Bình Thạnh
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tro-cap-that-nghiep-tien-dong-bhxh-tang-theo-luong-toi-thieu-tu-1-1-2027-5140179.html
+  title: Trợ cấp thất nghiệp, tiền đóng BHXH tăng theo lương tối thiểu từ 1/1/2027
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Trợ cấp thất nghiệp, tiền đóng BHXH tăng theo lương tối thiểu từ 1/1/2027
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/dong-thap-khoi-cong-8-cau-hy-vong-tri-gia-6-5-ty-dong-5140775.html
+  title: Đồng Tháp khởi công 8 cầu Hy vọng trị giá 6,5 tỷ đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Đồng Tháp khởi công 8 cầu Hy vọng
+    mentions:
+    - place: phường Sa Đéc
+      role: area
+      district: ''
+    - place: xã Tân Khánh Trung
+      role: area
+      district: ''
+    - place: xã Tân Nhuận Đông
+      role: area
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/tranh-luan-ve-muc-tien-dat-truoc-khi-dau-gia-dat-5140208.html
+  title: Tranh luận về mức tiền đặt trước khi đấu giá đất
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Tranh luận về mức tiền đặt trước khi đấu giá đất
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/dai-phan-cach-tren-dai-lo-lon-nhat-ninh-binh-thanh-ruong-dua-5140323.html
+  title: Dải phân cách trên đại lộ lớn nhất Ninh Bình thành ruộng dứa
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Dải phân cách đại lộ Hoa Lư bị trồng dứa
+    mentions:
+    - place: đại lộ Hoa Lư
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    link: https://vnexpress.net/gan-2-000-ty-dong-xu-ly-ron-ngap-o-can-tho-5140168.html
+  title: Gần 2.000 tỷ đồng xử lý 'rốn' ngập ở Cần Thơ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: infrastructure
+    summary: Cần Thơ đề xuất gần 2.000 tỷ đồng xử lý ngập khu Bình Thủy
+    mentions:
+    - place: Bình Thủy
+      role: area
+      district: ''
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/hai-nguoi-tu-vong-sau-tai-nan-lien-hoan-tren-duong-ho-chi-minh-5140249.html
+  title: Hai người tử vong sau tai nạn liên hoàn trên đường Hồ Chí Minh
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Tai nạn liên hoàn trên đường Hồ Chí Minh qua xã A Lưới 4, hai người chết
+    mentions:
+    - place: đường Hồ Chí Minh
+      role: site
+      district: xã A Lưới 4
+    status: resolved
+    needs_location: false
+- item:
+    link: https://vnexpress.net/12-doanh-nghiep-dang-ky-tuyen-cong-nhan-ecco-viet-nam-5140178.html
+  title: 12 doanh nghiệp đăng ký tuyển công nhân ECCO Việt Nam
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: community
+    summary: 12 doanh nghiệp tuyển lao động sau khi nhà máy ECCO ở TP HCM ngừng sản xuất
+    mentions:
+    - place: nhà máy ECCO Việt Nam
+      role: reference
+      district: ''
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/luong-toi-thieu-vung-tang-310-000-390-000-dong-tu-nam-2027-5140183.html
+  title: Lương tối thiểu vùng tăng 310.000-390.000 đồng từ năm 2027
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Lương tối thiểu vùng tăng 310.000-390.000 đồng từ năm 2027
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/ben-bach-dang-sap-co-them-hai-cau-di-bo-5140110.html
+  title: Bến Bạch Đằng sắp có thêm hai cầu đi bộ
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: true
+  label:
+    category: infrastructure
+    summary: Bến Bạch Đằng sắp có hai cầu đi bộ qua đường Tôn Đức Thắng
+    mentions:
+    - place: bến Bạch Đằng
+      role: site
+      district: quận 1
+    - place: đường Tôn Đức Thắng
+      role: reference
+      district: quận 1
+    status: planned
+    needs_location: false
+- item:
+    link: https://vnexpress.net/bai-coc-thoi-dong-son-va-vuon-nghin-rong-thanh-di-tich-quoc-gia-5140113.html
+  title: Bãi cọc thời Đông Sơn và vườn nghìn rồng thành di tích quốc gia
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bãi cọc Yên Đức và Thiên Long Uyển thành di tích quốc gia
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    link: https://vnexpress.net/khong-de-nguoi-benh-phai-mua-thuoc-dat-vi-doc-quyen-keo-dai-5140060.html
+  title: '''Không để người bệnh phải mua thuốc đắt vì độc quyền kéo dài'''
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Đại biểu đề nghị siết bảo hộ sáng chế thuốc
+    mentions: []
+    status: info
+    needs_location: false

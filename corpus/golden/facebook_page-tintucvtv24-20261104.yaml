@@ -1,0 +1,186 @@
+fixture: facebook_page-tintucvtv24-20261104
+labelled_at: '2026-11-06'
+items:
+- item:
+    post_id: '1473668871635646'
+  title: Cả một cánh đồng dứa mọc lên giữa dải phân cách và hành lang giao thông của 1 tuyến đại lộ hàng nghìn tỷ. Vụ việc hy hữu
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Cánh đồng dứa mọc trên dải phân cách đại lộ Hoa Lư, Ninh Bình
+    mentions:
+    - place: đại lộ Hoa Lư
+      role: site
+      district: ''
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1473639351638598'
+  title: Nghỉ trưa, mời bạn cùng đi du lịch với ad qua màn ảnh nhỏ ❤ Cao nguyên đá Đồng Văn được đề nghị gia hạn danh hiệu UNESCO
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Cao nguyên đá Đồng Văn được đề nghị gia hạn danh hiệu UNESCO
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473619698307230'
+  title: 'Phá chuyên án ma túy có số đối tượng lớn nhất từ trước tới nay tại TP. Hà Nội: Bắt giữ 136 đối tượng, nhiều đối tượng là'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Hà Nội phá chuyên án ma túy, bắt 136 đối tượng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473599561642577'
+  title: CHÍNH THỨC ÁP DỤNG CƠ CẤU GIÁ BÁN LẺ ĐIỆN SINH HOẠT 5 BẬC
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: utilities
+    summary: Áp dụng cơ cấu giá bán lẻ điện sinh hoạt 5 bậc
+    mentions: []
+    status: ongoing
+    needs_location: false
+- item:
+    post_id: '1473589791643554'
+  title: Một trong những điểm mới của dự thảo Luật Định danh và Xác thực điện tử là quy định về việc ứng dụng trí tuệ nhân tạo (A
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Câu hỏi trách nhiệm khi AI xác thực điện tử sai
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473568498312350'
+  title: Xe tải tông liên tiếp hai xe máy, 2 người thiệt mạng, 1 người nguy kịch
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: incident
+    summary: Xe tải tông liên tiếp hai xe máy, 2 người chết, 1 người nguy kịch
+    mentions: []
+    status: resolved
+    needs_location: false
+- item:
+    post_id: '1473545238314676'
+  title: Triệt phá đường dây lừa đảo đầu tư tài chính qua ứng dụng LB-Pro, chiếm đoạt hơn 100 tỷ đồng
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Triệt phá đường dây lừa đảo đầu tư qua ứng dụng LB-Pro
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473525048316695'
+  title: Hai trùm lừa đảo Phó Đức Nam (Mr Pips) và Lê Khắc Ngọ (Mr Hunter) bị đề nghị án chung thân
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Mr Pips và Mr Hunter bị đề nghị án chung thân
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473484721654061'
+  title: 'Tài khoản ngân hàng được tạo trước ngày 28/9/2026 phải được liên kết, xác thực với tài khoản VNeID chậm nhất trước ngày '
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: notice
+    summary: Tài khoản ngân hàng phải liên kết VNeID trước 30/6/2027
+    mentions: []
+    status: planned
+    needs_location: false
+- item:
+    post_id: '1473443341658199'
+  title: 'Chỉ cần mở tài khoản ngân hàng là có tiền công, hoa hồng? Đằng sau lời mời hấp dẫn có thể là thủ đoạn thu gom tài khoản '
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Cảnh báo thủ đoạn thu gom tài khoản ngân hàng để lừa đảo
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473403554995511'
+  title: '1. Lâm Đồng công bố tình huống khẩn cấp về thiên tai trên quốc lộ 28 2. Quảng Ngãi: Thủy điện Đakđrinh dừng phát điện để'
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Bản tin tổng hợp nhiều tin trong nước và quốc tế
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473377201664813'
+  title: 🌸 Tặng các bạn chút rực rỡ đầu ngày! ❤️
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Ảnh hoa chào buổi sáng
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1473008865034980'
+  title: Triều Tiên vừa bác bỏ cáo buộc của Mỹ cho rằng nước này đứng sau vụ tấn công mạng sàn giao dịch tiền mã hóa Binance.
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Triều Tiên bác cáo buộc tấn công sàn Binance
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1472982218370978'
+  title: Từng làm nên kỳ tích "Điện Biên Phủ trên không", tổ hợp tên lửa phòng không S-75 vẫn giữ vai trò nòng cốt trong thế trận
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Tự chủ sản xuất nhiên liệu cho tên lửa S-75
+    mentions: []
+    status: info
+    needs_location: false
+- item:
+    post_id: '1472951821707351'
+  title: Trộm đồng hồ gần 8 tỷ đồng… rồi gửi trả kèm thư xin lỗi viết tay
+  labelled_by: claude
+  human_checked: false
+  in_hcmc: false
+  label:
+    category: other
+    summary: Trộm đồng hồ gần 8 tỷ đồng rồi gửi trả kèm thư xin lỗi
+    mentions: []
+    status: info
+    needs_location: false
