@@ -265,3 +265,115 @@ def test_the_library_state_file_goes_in_the_state_folder_because_the_cookies_are
 
     assert context_args["state_file"] == str(state_dir / "c.state.json")
     assert context_args["cookies_file"] == str(tmp_path / "c.json")
+
+
+# --- first-run operation discovery, as seen live on 2026-11-06 -------------------------
+#
+# With no cached doc ids the library downloads Facebook's script bundles through the same
+# session, swallows any exception per script, and raises LookupError if none yielded the
+# operation. The real script host from that run is used here.
+
+SCRIPT_URL = "https://static.xx.fbcdn.net/rsrc.php/v4/yR/r/aer9HzndJS_.js"
+PAGE_URL = "https://www.facebook.com/tintucvtv24"
+
+
+class Discovery:
+    """A Profile whose lookup behaves like the library's discovery: script errors are
+    swallowed, and LookupError follows when the operation was never found."""
+
+    scripts = 0
+    page_requests = 1
+    finds_operation = True
+    posts: list = []
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    @classmethod
+    def from_username(cls, ctx, username):
+        for _ in range(cls.page_requests):
+            ctx.session.send(SimpleNamespace(url=PAGE_URL))
+        for _ in range(cls.scripts):
+            try:
+                ctx.session.send(SimpleNamespace(url=SCRIPT_URL))
+            except Exception:  # the library logs this and tries the next script
+                pass
+        if not cls.finds_operation:
+            raise LookupError("Could not discover the operation")
+        return cls(ctx)
+
+    def get_posts(self):
+        for post in self.posts:
+            self.ctx.session.send(SimpleNamespace(url="https://web.facebook.com/api/graphql/"))
+            yield SimpleNamespace(_data=post)
+
+
+@pytest.fixture
+def discovery(library, monkeypatch):
+    def install(**settings):
+        library([])
+        monkeypatch.setattr(fgs, "Profile", type("Profile", (Discovery,), settings))
+
+    return install
+
+
+def test_downloading_script_bundles_does_not_spend_the_account_budget(discovery, program):
+    # Live, 9 script downloads used up a budget of 10 before any post was read.
+    posts = timeline()[:3]
+    discovery(scripts=40, posts=posts)
+
+    result = program(budget=10)
+
+    assert (result.code, len(result.items)) == (0, 3)
+    assert result.requests == "4"  # the page and 3 timeline requests; no scripts
+
+
+def test_a_budget_spent_during_discovery_is_reported_as_a_spent_budget(library, program, capfd, monkeypatch):
+    # The library swallows BudgetSpent per request and fails with LookupError afterwards.
+    class SwallowingProfile(Discovery):
+        @classmethod
+        def from_username(cls, ctx, username):
+            for _ in range(3):
+                try:
+                    ctx.session.send(SimpleNamespace(url=PAGE_URL))
+                except Exception:
+                    pass
+            raise LookupError("Could not discover the operation")
+
+    library([])
+    monkeypatch.setattr(fgs, "Profile", SwallowingProfile)
+
+    result = program(budget=2)
+
+    assert (result.code, result.cursors, result.requests) == (0, [], "2")
+    assert "observe-warning" in capfd.readouterr().err
+
+
+def test_a_discovery_failure_with_budget_left_is_an_error_naming_it(discovery, program, capfd):
+    discovery(finds_operation=False)
+
+    result = program(budget=10)
+
+    assert result.code == 1
+    assert "Could not discover" in capfd.readouterr().err
+
+
+def test_runaway_script_downloads_stop_at_the_cap(discovery, program, monkeypatch, capfd):
+    monkeypatch.setattr(scraper, "MAX_STATIC_DOWNLOADS", 5)
+    discovery(scripts=8, finds_operation=False)
+
+    result = program(budget=10)
+
+    assert result.code == 1
+    assert result.requests == "1"
+    assert "Could not discover" in capfd.readouterr().err
+
+
+def test_a_request_to_an_unknown_host_is_charged_to_the_budget(library, program):
+    # Only the known static host is free; anything else counts, to stay on the safe side.
+    posts = timeline()[:2]
+    library(posts)  # its requests carry no url at all
+
+    result = program(budget=10)
+
+    assert result.requests == "2"

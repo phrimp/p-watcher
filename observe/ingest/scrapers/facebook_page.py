@@ -57,6 +57,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from urllib.parse import urlsplit
+
 import requests
 
 from observe.ingest.platforms.facebook_page import raw_item
@@ -68,6 +70,11 @@ OVERLAP = timedelta(hours=6)
 OLD_IN_A_ROW = 3
 DEFAULT_BUDGET = 20
 REQUEST_DELAY_SECONDS = 2.0
+# Facebook's static script host. The library downloads bundles from it to find operation
+# ids on a first run. These aren't logged-in activity, so they don't spend the account's
+# budget, and they aren't spaced out. The cap stops a runaway download loop.
+_STATIC_HOST_SUFFIX = ".fbcdn.net"
+MAX_STATIC_DOWNLOADS = 300
 
 # GraphQL error codes Facebook uses for "rate limit exceeded" and "temporarily blocked".
 _BLOCKED_CODES = re.compile(r'"code"\s*:\s*(1675004|368)\b')
@@ -81,18 +88,35 @@ class BudgetSpent(RuntimeError):
     """The next request would go past the account's request budget."""
 
 
+class StaticDownloadLimit(RuntimeError):
+    """More script downloads than any operation discovery should need."""
+
+
 class RequestCounter:
-    """Wraps a requests.Session's ``send``: counts, spaces and checks every request."""
+    """Wraps a requests.Session's ``send``: counts, spaces and checks account requests.
+
+    Downloads from Facebook's static host pass through with their own cap. Any other
+    host counts, including one that can't be determined.
+    """
 
     def __init__(self, session: requests.Session, budget: int, delay: float) -> None:
         self.used = 0
+        self.static_downloads = 0
+        self.budget_stopped = False  # the library can swallow BudgetSpent: remember it
         self._budget = budget
         self._delay = delay
         self._send = session.send
         session.send = self.send  # Session.request and redirects both go through send()
 
     def send(self, request, **kwargs):
+        host = urlsplit(getattr(request, "url", None) or "").hostname or ""
+        if host.endswith(_STATIC_HOST_SUFFIX):
+            if self.static_downloads >= MAX_STATIC_DOWNLOADS:
+                raise StaticDownloadLimit(f"over {MAX_STATIC_DOWNLOADS} script downloads")
+            self.static_downloads += 1
+            return self._send(request, **kwargs)
         if self.used >= self._budget:
+            self.budget_stopped = True
             raise BudgetSpent(f"request budget of {self._budget} spent")
         if self.used and self._delay:
             # Jitter so requests don't arrive on a fixed beat.
@@ -195,10 +219,15 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
     except requests.exceptions.RequestException as exc:
         # The library's session has no error handling around its HTTP calls.
         return _fail(f"{ref}: request failed: {type(exc).__name__}: {exc}")
-    except (KeyError, TypeError) as exc:
-        # The library indexes Facebook's responses without checks: a changed response
-        # shape surfaces as a lookup error.
-        return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}")
+    except (LookupError, TypeError) as exc:
+        # Operation discovery swallows errors per script, BudgetSpent included, and then
+        # raises LookupError: that's a spent budget, not a Facebook problem.
+        if counter.budget_stopped:
+            budget_spent = f"request budget spent during discovery: {exc}"
+        else:
+            # The library also indexes Facebook's responses without checks, so a changed
+            # response shape surfaces here too.
+            return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}")
 
     # A first run has nothing to resume, so any stop sets the cursor: no backfill. With a
     # stored cursor, a spent budget keeps it (budgets refill hourly, the next run retries).
@@ -217,7 +246,11 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
             " to the newest post, older unread posts may have been missed",
             file=sys.stderr,
         )
-    print(f"facebook_page scraper: {ref}: {written} posts, {counter.used} requests", file=sys.stderr)
+    print(
+        f"facebook_page scraper: {ref}: {written} posts, {counter.used} requests,"
+        f" {counter.static_downloads} script downloads",
+        file=sys.stderr,
+    )
     return EXIT_OK
 
 
