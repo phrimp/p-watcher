@@ -89,7 +89,7 @@ in `sources.yaml`. Nothing downstream changes.
 35. As the pipeline, I want comments to arrive as their own items linked to their parent post, so that I can use them for location without special handling.
 36. As the pipeline, I want URLs canonicalized (tracking parameters removed), so that the same article shared with different links matches.
 37. As the pipeline, I want author labels only for pages and outlets, never private people's names, so that we don't store personal data we don't need.
-38. As the pipeline, I want new inbox items marked so I can claim them safely, so that I process each version exactly once even if I run more than one worker later.
+38. As the pipeline, I want to find new item versions without writing to the inbox, so that the inbox stays ingestion's alone and I track each version's lifecycle in my own schema.
 
 ### Developer
 
@@ -173,8 +173,9 @@ Fields:
 ### Schema (Postgres with PostGIS enabled; ingestion tables need no geometry)
 
 - **`raw_items`, the inbox**:
-  - Columns: id, the envelope fields, `content_hash` (title + text), `version`, `first_seen_at`, `pipeline_status` (`new` → `claimed` → `done` / `failed`), and `payload`.
-  - Unique on source id + external id + content hash.
+  - Columns: id, the envelope fields, `content_hash` (title + text), `version`, `first_seen_at`, and `payload`.
+  - No pipeline status: the pipeline only reads the inbox and tracks each version's lifecycle in its own `item_states` table. It finds unprocessed versions by an anti-join over a recent `first_seen_at` window, which an index on (`first_seen_at`, id) supports.
+  - Unique on source id + external id + content hash, and on source id + external id + version.
   - A changed hash inserts the next version. The same hash updates engagement and `fetched_at` in place.
   - A retention job nulls `payload` after 30 days and keeps the envelope.
 - **`ingest_errors`**: run id, source id, raw content, error reason, created at.
