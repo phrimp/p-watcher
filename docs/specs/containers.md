@@ -175,6 +175,23 @@ scraping and has no route to `edge`.
 - **Times:** containers run in UTC. Ticks are interval-based and stored times are UTC,
   so nothing depends on local time.
 
+### Backups
+
+- **The `backup` service** runs `db/backup.sh` in the Postgres image, so `pg_dump` always
+  matches the server. It dumps `observe` at 19:00 UTC (02:00 in Ho Chi Minh City,
+  `OBSERVE_BACKUP_TIME_UTC`), and at start when the newest dump is over a day old, into the
+  `backups` volume.
+- **A dump is checked with `pg_restore --list`, then renamed into place.** A failed one is
+  logged and retried hourly. Dumps older than 14 days go only after a good dump, so backups
+  that keep failing never remove the last good ones. The health check turns unhealthy when
+  the newest dump is over 26 hours old.
+- **Restore** (`make restore DUMP=file [DB=name]`) refuses a database that isn't empty. It
+  creates the group roles a new server lacks; `db-init` then sets up the login users.
+- **Checked by `make ops-check`:** it restores into an empty database and onto a brand-new
+  server, and compares every table's row count and a hash of the inbox.
+- **The volume is on the same host as the database.** Copying dumps off the host is not
+  built yet: it depends on the hosting provider.
+
 ### Configuration and secrets
 
 - **Configuration directory:** `sources.yaml` moves into a `config` directory, later

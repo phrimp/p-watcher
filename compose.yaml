@@ -70,11 +70,14 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks: [data]
+    # Over TCP: while a new data folder is set up, a temporary server answers on the socket
+    # only, and then goes away.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
       interval: 2s
       timeout: 3s
       retries: 30
+      start_period: 2m
     mem_limit: 2g
     logging: *logging
 
@@ -123,10 +126,12 @@ services:
     network_mode: none
     entrypoint: ["chown", "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"]
     command:
+      - /var/lib/observe/backups
       - /var/lib/observe/cron-state
       - /var/lib/observe/job-locks
       - /var/lib/observe/scraper-state
     volumes:
+      - backups:/var/lib/observe/backups
       - cron-state:/var/lib/observe/cron-state
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
@@ -169,7 +174,8 @@ services:
       volume-init:
         condition: service_completed_successfully
 
-  # On demand: `compose --profile tools run --rm ops <command>`.
+  # On demand: `compose --profile tools run --rm ops <command>` (`make ops CMD=...`): status,
+  # replay, account registration, manual jobs. No crontab here, and the same locks as the jobs.
   ops:
     <<: *ingest
     profiles: ["tools"]
@@ -180,6 +186,39 @@ services:
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
     depends_on:
+      postgres:
+        condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
+
+  # A dump a night into the backups volume, 14 days kept: see db/backup.sh. Dumps as the
+  # superuser, since it reads every schema and role grant. pg_dump comes from the same image
+  # as the server, so their versions always match.
+  backup:
+    <<: *db-tool
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/db/backup.sh"]
+    command: ["nightly"]
+    tmpfs: [/tmp]
+    secrets: [postgres_password]
+    environment:
+      OBSERVE_BACKUP_TIME_UTC: ${OBSERVE_BACKUP_TIME_UTC:-19:00}
+    volumes:
+      - ./db:/db:ro
+      - backups:/var/lib/observe/backups
+    # Unhealthy when the newest dump is over 26 hours old: nightly dumps have stopped working.
+    healthcheck:
+      test: ["CMD-SHELL", "find /var/lib/observe/backups -maxdepth 1 -name 'observe-*.dump' -mmin -1560 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+    stop_grace_period: 30s
+    mem_limit: 512m
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
       volume-init:
         condition: service_completed_successfully
 

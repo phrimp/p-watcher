@@ -47,13 +47,24 @@ You need Docker with Compose, and this repo. Then provide:
 | `make test CORPUS_LOCAL=/path/to/corpus-local` | test with a private corpus from elsewhere, such as from a worktree; without one its tests skip |
 | `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` |
 | `make smoke` | the stack smoke test (about 10 minutes, real scheduler ticks, recorded feeds on an internal network) |
-| `make ops CMD="observe-status"` | run an operator command in the ops container |
+| `make ops CMD="observe-status"` | source, account and queue health |
+| `make ops CMD="observe-job -v --force rss.vnexpress.thoi-su"` | run one source's job now, with its details |
+| `make ops CMD="observe-replay --source ID --since 2026-11-01"` | re-parse stored payloads; refused while that source's job runs |
+| `make ops CMD="observe-register-account --label NAME --credentials /secrets/facebook/NAME.json --hourly-budget 40"` | add an account from a cookie file in `secrets/facebook/`; run it again after replacing expired cookies to revive a dead account |
+| `make ops-check` | check the ops commands and a backup restore in a throwaway stack (about 3 minutes, recorded feeds) |
+| `make backup-list`, `make backup-now` | list the dumps in the `backups` volume; take one now |
+| `make restore DUMP=observe-20261106T190000Z.dump [DB=name]` | restore a dump into an empty or missing database |
 | `docker compose logs -f ingest-cron` | follow the jobs' logs |
 | `make down` | stop the stack; volumes are kept |
 
 Under `make up` the dev database is on `127.0.0.1:54329`. `OBSERVE_DB_PORT` picks another
 port, and setting it empty picks a free one. `COMPOSE_PROJECT_NAME` runs a separate stack with
 its own volumes.
+
+`make up` also starts the `backup` service: a dump every night at 02:00 Ho Chi Minh time in
+the `backups` volume, kept for 14 days. To recover on a machine with an empty database volume,
+run `make restore DUMP=...` first: `make up` would migrate the database, and a restore refuses
+one that isn't empty. The volume must be copied off the host by hand for now.
 
 Sources are listed in `config/sources.yaml`. Editing that file takes effect within about a
 minute, with no restart. An invalid edit is logged and changes nothing until it's fixed.

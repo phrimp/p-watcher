@@ -13,17 +13,19 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up cron down db-migrate db-users db-reset psql test smoke lock
+.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore test smoke ops-check lock
 
 ## Build the images.
 build:
 	$(COMPOSE) --profile tools build
 
-## Build, start the stack, migrate the database, create the login users. The dev stack stops
-## there, since the scheduler polls real sources: `make cron` starts it. STACK=base starts it too.
+## Build, start the stack, migrate the database, create the login users, start nightly backups.
+## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it.
+## STACK=base starts it too.
 up: build
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) run --rm db-init
+	$(COMPOSE) up -d --wait backup
 	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron)
 
 ## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
@@ -33,6 +35,10 @@ cron:
 ## Stop the stack. Volumes are kept.
 down:
 	$(COMPOSE) down
+
+## An operator command in the ops container: make ops CMD="observe-status"
+ops:
+	$(COMPOSE) --profile tools run --rm ops $(CMD)
 
 ## Apply new migrations to the running stack.
 db-migrate:
@@ -51,6 +57,22 @@ db-reset:
 psql:
 	$(COMPOSE) exec postgres psql -U postgres -d observe
 
+## A database dump now, on top of the nightly ones. The backup service must be running.
+backup-now:
+	$(COMPOSE) exec backup /bin/bash /db/backup.sh once
+
+## List the dumps in the backups volume.
+backup-list:
+	$(COMPOSE) run --rm --no-deps backup list
+
+## Restore a dump into an empty or missing database: make restore DUMP=observe-....dump [DB=name]
+## Into `observe`, it then applies newer migrations and sets the login users' passwords.
+DB ?= observe
+restore:
+	$(COMPOSE) up -d --wait postgres
+	$(COMPOSE) run --rm --no-deps backup restore $(DUMP) $(DB)
+	$(if $(filter observe,$(DB)),$(COMPOSE) run --rm db-init)
+
 ## Run the tests in a throwaway stack with a unique name. One file: make test T=path
 test:
 	@project="observe-test-$$$$-$$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; \
@@ -62,6 +84,10 @@ test:
 ## The stack smoke test: a clean stack, real scheduler ticks, recorded feeds. Several minutes.
 smoke:
 	@bash scripts/smoke.sh
+
+## Ops commands and backups through a throwaway stack: recorded feeds, about 3 minutes.
+ops-check:
+	@bash scripts/ops-check.sh
 
 ## Regenerate the lock files from pyproject.toml, in a container.
 LOCK_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -v $(CURDIR):/src -w /src observe-lock-tools:local

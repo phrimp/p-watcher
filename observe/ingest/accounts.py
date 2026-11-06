@@ -13,7 +13,7 @@ Rules:
   previous window ended. ``Lease.request_budget`` is what is left in the window; the
   job hands it to the scraper.
 - Outcomes: ``ok`` → active, errors reset; ``expired`` → ``dead`` until an operator
-  refreshes the cookies (re-registers); ``rate_limited`` → cools for
+  refreshes the cookies (re-registers, ``observe-register-account``); ``rate_limited`` → cools for
   ``RATE_LIMIT_COOLDOWN``; ``error`` → after ``ERRORS_BEFORE_COOLDOWN`` in a row, cools
   for ``ERROR_COOLDOWN``.
 - Concurrency: candidates are claimed with ``FOR UPDATE SKIP LOCKED``, and the open
