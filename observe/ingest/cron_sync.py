@@ -113,8 +113,15 @@ def _find_block(lines: list[str]) -> tuple[int, int] | None:
 # --- CLI: the only part that touches the real crontab -----------------------------
 
 
+def _run_crontab(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(["crontab", *args], input=stdin, capture_output=True, text=True, check=False)
+    except FileNotFoundError as exc:
+        raise CronSyncError("the 'crontab' command is not installed (install cronie or cron)") from exc
+
+
 def _read_crontab() -> str:
-    proc = subprocess.run(["crontab", "-l"], capture_output=True, text=True, check=False)
+    proc = _run_crontab(["-l"])
     if proc.returncode == 0:
         return proc.stdout
     if "no crontab for" in proc.stderr:
@@ -123,7 +130,7 @@ def _read_crontab() -> str:
 
 
 def _write_crontab(text: str) -> None:
-    proc = subprocess.run(["crontab", "-"], input=text, capture_output=True, text=True, check=False)
+    proc = _run_crontab(["-"], stdin=text)
     if proc.returncode != 0:
         raise CronSyncError(f"crontab - failed (exit {proc.returncode}): {proc.stderr.strip()}")
 
