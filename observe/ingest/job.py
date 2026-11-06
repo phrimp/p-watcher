@@ -435,7 +435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from dotenv import load_dotenv
 
-    from observe.db import connect
+    from observe.db import MissingDsnError, connect
 
     # cron starts jobs with an empty environment: read the .env next to sources.yaml.
     load_dotenv(args.sources.resolve().parent / ".env", override=False)
@@ -448,7 +448,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         with connect("ingest", autocommit=True) as conn:
             result = run_job(conn, source, clock=lambda: datetime.now(timezone.utc),
                              lock_dir=default_lock_dir(), force=args.force)
-    except (registry.RegistryError, JobError, psycopg.Error, OSError) as exc:
+    except (registry.RegistryError, JobError, MissingDsnError, psycopg.Error, OSError) as exc:
         print(f"observe-job: {args.source_id}: {exc}", file=sys.stderr)
         return 1
     if args.verbose:
