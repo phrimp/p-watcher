@@ -1,0 +1,33 @@
+# Test overlay: a throwaway Postgres on tmpfs, no published ports, and the test runner
+# on the checkout being tested. `make test` gives each run its own project name.
+services:
+  postgres:
+    restart: "no"
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data:size=1g
+
+  test:
+    image: observe-python-dev:local
+    build:
+      context: .
+      target: dev
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    working_dir: /app
+    environment:
+      PYTHONPATH: /app
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOME: /tmp
+    volumes:
+      - .:/app:ro
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+secrets:
+  postgres_password:
+    file: ./db/dev-secrets/postgres_password

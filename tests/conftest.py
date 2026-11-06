@@ -1,8 +1,8 @@
 """Shared database fixture: a fresh, uniquely named, migrated database per test session.
 
-The database lives in the compose Postgres (``make db-up``). The admin DSN comes from
-``DATABASE_ADMIN_URL`` (default: the local compose database). Migrations are applied
-with the pinned dbmate image, as ``make db-migrate`` does.
+The database lives in the test stack's Postgres (``make test``). The admin DSN comes from
+``DATABASE_ADMIN_URL`` (default: the Compose service ``postgres``). Migrations are applied
+with the dbmate binary in the python dev image.
 
 Fixtures:
 - ``migrated_db``: dict with ``name`` and ``admin_url`` of the session database.
@@ -26,7 +26,6 @@ from observe.db import dsn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = REPO_ROOT / "db" / "migrations"
-DBMATE_IMAGE = "ghcr.io/amacneil/dbmate:2.26.0"
 GROUP_ROLES = ("ingest_writer", "pipeline_writer", "read_reader")
 
 
@@ -35,13 +34,7 @@ def _with_database(url: str, name: str) -> str:
 
 
 def _run_dbmate(db_url: str, *args: str) -> None:
-    cmd = [
-        "docker", "run", "--rm", "--network", "host",
-        "-v", f"{MIGRATIONS_DIR}:/db/migrations:ro",
-        DBMATE_IMAGE,
-        "--url", db_url, "--migrations-dir", "/db/migrations", "--no-dump-schema",
-        *args,
-    ]
+    cmd = ["dbmate", "--url", db_url, "--migrations-dir", str(MIGRATIONS_DIR), "--no-dump-schema", *args]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(
@@ -57,8 +50,8 @@ def migrated_db():
         admin = psycopg.connect(admin_url, autocommit=True, connect_timeout=3)
     except psycopg.OperationalError as exc:
         pytest.skip(
-            f"compose database not reachable at DATABASE_ADMIN_URL ({exc}); "
-            "start it with `make db-up`"
+            f"database not reachable at DATABASE_ADMIN_URL ({exc}); "
+            "run the tests with `make test`"
         )
     name = f"observe_test_{uuid.uuid4().hex[:12]}"
     with admin:

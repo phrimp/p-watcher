@@ -1,38 +1,107 @@
-# Disposable local Postgres + PostGIS for development and tests.
-# Start: make db-up   Migrate: make db-migrate   Tear down: make db-down
+# Base stack: what production runs. No host ports. Needs the database passwords in
+# secrets/db/ (see README); `make up` adds compose.dev.yaml, which brings dev defaults.
 name: observe
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# One-shot database tools: run as the owner of the host's secret files, nothing else.
+x-db-tool: &db-tool
+  user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+  restart: "no"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  networks: [data]
+  volumes:
+    - ./db:/db:ro
 
 services:
   postgres:
     image: postgis/postgis:17-3.5
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: postgres
-    ports:
-      - "54329:5432"
+    secrets: [postgres_password]
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 2s
       timeout: 3s
       retries: 30
+    mem_limit: 2g
+    logging: *logging
 
-  # One-shot migration runner: docker compose --profile tools run --rm dbmate up
-  dbmate:
+  # dbmate, on the `observe` database: `up` by default, or `compose run --rm migrate drop`.
+  migrate:
+    <<: *db-tool
     image: ghcr.io/amacneil/dbmate:2.26.0
-    profiles: ["tools"]
-    depends_on:
-      postgres:
-        condition: service_healthy
+    entrypoint: ["/bin/sh", "/db/migrate.sh"]
+    command: ["up"]
+    secrets: [postgres_password]
     environment:
-      DATABASE_URL: ${OBSERVE_COMPOSE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/observe?sslmode=disable}
       DBMATE_MIGRATIONS_DIR: /db/migrations
       DBMATE_NO_DUMP_SCHEMA: "true"
       DBMATE_WAIT: "true"
-    volumes:
-      - ./db:/db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Creates or updates the login users; passwords come from secrets, never migrations.
+  db-init:
+    <<: *db-tool
+    image: postgis/postgis:17-3.5
+    entrypoint: ["/bin/bash", "/db/init-users.sh"]
+    secrets:
+      - postgres_password
+      - observe_ingest_password
+      - observe_pipeline_password
+      - observe_server_password
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # On demand: `compose --profile tools run --rm ops <command>`. Carries the runtime image.
+  ops:
+    image: observe-python:local
+    build:
+      context: .
+      target: runtime
+    profiles: ["tools"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    networks: [data]
+
+networks:
+  data:
+  edge:
 
 volumes:
   pgdata:
+  backups:
+  cron-state:
+  job-locks:
+  scraper-state:
+
+# postgres_password must be URL-safe: migrate puts it in a connection URL.
+secrets:
+  postgres_password:
+    file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/postgres_password
+  observe_ingest_password:
+    file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_ingest_password
+  observe_pipeline_password:
+    file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_pipeline_password
+  observe_server_password:
+    file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_server_password

@@ -19,7 +19,7 @@ from typing import Any
 
 import psycopg
 
-DEFAULT_ADMIN_URL = "postgres://postgres:postgres@localhost:54329/postgres?sslmode=disable"
+DEFAULT_ADMIN_URL = "postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable"
 
 DSN_ENV = {
     "ingest": "DATABASE_INGEST_URL",
@@ -36,7 +36,7 @@ class MissingDsnError(RuntimeError):
 def dsn(part: str, env: Mapping[str, str] | None = None) -> str:
     """Return the DSN for ``part`` from ``env`` (default: ``os.environ``).
 
-    Only ``admin`` has a default (the local compose database); the other parts must be
+    Only ``admin`` has a default (the Compose service `postgres`); the other parts must be
     configured explicitly so a part never silently connects with the wrong role.
     """
     if part not in DSN_ENV:

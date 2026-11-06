@@ -1,30 +1,61 @@
-COMPOSE ?= docker compose
-PYTHON ?= .venv/bin/python
-DBMATE = $(COMPOSE) --profile tools run --rm dbmate
+SHELL := bash
 
-.PHONY: db-up db-down db-migrate db-reset db-users test
+# Files in the bind-mounted repo and host secrets stay owned by the host user.
+export OBSERVE_UID ?= $(shell id -u)
+export OBSERVE_GID ?= $(shell id -g)
 
-## Start the local Postgres + PostGIS and wait until it is healthy.
-db-up:
+# STACK=base runs without the dev overlay (needs secrets/db/, publishes no port).
+STACK ?= dev
+COMPOSE = docker compose -f compose.yaml $(if $(filter dev,$(STACK)),-f compose.dev.yaml)
+
+# Private corpus for tests: mounted when present, its tests skip otherwise.
+export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
+TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
+	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
+
+.PHONY: build up down db-migrate db-users db-reset psql test lock
+
+## Build the images.
+build:
+	$(COMPOSE) --profile tools build
+
+## Build, start the stack, migrate the database, create the login users.
+up: build
 	$(COMPOSE) up -d --wait postgres
+	$(COMPOSE) run --rm db-init
 
-## Stop it and delete its data volume.
-db-down:
-	$(COMPOSE) down -v
+## Stop the stack. Volumes are kept.
+down:
+	$(COMPOSE) down
 
-## Create the dev database `observe` if missing and apply all migrations.
+## Apply new migrations to the running stack.
 db-migrate:
-	$(DBMATE) up
+	$(COMPOSE) run --rm migrate up
 
-## Drop and recreate the dev database, then migrate.
-db-reset:
-	$(DBMATE) drop
-	$(DBMATE) up
-
-## Create/update the dev login users (observe_ingest, observe_pipeline, observe_server).
+## Create or update the login users.
 db-users:
-	COMPOSE="$(COMPOSE)" scripts/db-dev-users.sh
+	$(COMPOSE) run --rm db-init
 
-## Run the test suite (needs `make db-up` for database tests).
+## Drop and recreate the `observe` database, migrate, create the login users.
+db-reset:
+	$(COMPOSE) run --rm migrate drop
+	$(COMPOSE) run --rm db-init
+
+## A superuser psql on the `observe` database.
+psql:
+	$(COMPOSE) exec postgres psql -U postgres -d observe
+
+## Run the tests in a throwaway stack with a unique name. One file: make test T=path
 test:
-	PYTHONPATH=$(CURDIR) $(PYTHON) -m pytest -q
+	@project="observe-test-$$$$-$$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; \
+	compose="docker compose -p $$project $(TEST_COMPOSE_FILES)"; \
+	cleanup() { $$compose down -v --remove-orphans --timeout 5; }; \
+	trap cleanup EXIT; trap 'exit 130' INT TERM; \
+	$$compose run --rm --build test python -m pytest -q -p no:cacheprovider $(T)
+
+## Regenerate the lock files from pyproject.toml, in a container.
+LOCK_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -v $(CURDIR):/src -w /src observe-lock-tools:local
+lock:
+	docker build --target lock-tools -t observe-lock-tools:local .
+	$(LOCK_RUN) uv pip compile -q pyproject.toml -o requirements.lock
+	$(LOCK_RUN) uv pip compile -q pyproject.toml --extra dev -c requirements.lock -o requirements-dev.lock

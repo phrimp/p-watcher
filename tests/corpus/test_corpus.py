@@ -181,9 +181,26 @@ def test_golden_labels_must_point_at_a_recording_in_the_same_corpus(tmp_path):
         corpus.load(tmp_path, privacy="public").golden("golden-rss-tuoitre-20261106")
 
 
-def test_local_corpus_is_git_ignored():
-    probe = corpus.LOCAL_ROOT / "facebook_page" / "any.json"
+def test_local_corpus_is_git_ignored(tmp_path):
+    # A scratch repo with the project's ignore rules: in a container a worktree's own
+    # repo isn't reachable, because its .git file points outside the mount.
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True, text=True)
+    shutil.copy(corpus.REPO_ROOT / ".gitignore", tmp_path / ".gitignore")
     result = subprocess.run(
-        ["git", "check-ignore", "-q", str(probe)], cwd=corpus.REPO_ROOT, capture_output=True, text=True
+        ["git", "check-ignore", "-q", "corpus-local/facebook_page/any.json"],
+        cwd=tmp_path, capture_output=True, text=True,
     )
     assert result.returncode == 0, f"corpus-local/ is not git-ignored: {result.stderr}"
+
+
+def test_require_local_reads_the_mounted_path_from_the_environment(tmp_path, monkeypatch):
+    mounted = tmp_path / "mounted"
+    write_manifest(mounted, [])
+    monkeypatch.setenv("OBSERVE_CORPUS_LOCAL", str(mounted))
+    assert corpus.require_local().fixtures == {}
+
+
+def test_require_local_skips_when_the_mounted_path_is_absent(tmp_path, monkeypatch):
+    monkeypatch.setenv("OBSERVE_CORPUS_LOCAL", str(tmp_path / "not-mounted"))
+    with pytest.raises(pytest.skip.Exception, match="not-mounted"):
+        corpus.require_local()

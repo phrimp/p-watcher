@@ -24,6 +24,7 @@ Every file under a root except the manifest must be listed, and every entry's fi
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -193,8 +194,14 @@ def committed() -> Corpus:
     return load(COMMITTED_ROOT, privacy="public")
 
 
-def require_local(root: Path = LOCAL_ROOT) -> Corpus:
-    """The local private corpus; skips the calling test when it is absent (e.g. a fresh clone)."""
+def require_local(root: Path | None = None) -> Corpus:
+    """The local private corpus; skips the calling test when it is absent (e.g. a fresh clone).
+
+    Default location: ``OBSERVE_CORPUS_LOCAL`` (where the test stack mounts it), else
+    ``corpus-local/`` in the repo.
+    """
+    if root is None:
+        root = Path(os.environ.get("OBSERVE_CORPUS_LOCAL") or LOCAL_ROOT)
     if not (root / MANIFEST).is_file():
         import pytest
 

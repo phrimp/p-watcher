@@ -1,0 +1,13 @@
+# Adds the private corpus to the test runner. `make test` includes this file when the
+# corpus exists; CORPUS_LOCAL picks its path (default ./corpus-local).
+services:
+  test:
+    environment:
+      OBSERVE_CORPUS_LOCAL: /corpus-local
+    volumes:
+      - type: bind
+        source: ${CORPUS_LOCAL:-./corpus-local}
+        target: /corpus-local
+        read_only: true
+        bind:
+          create_host_path: false

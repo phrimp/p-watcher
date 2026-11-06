@@ -28,6 +28,11 @@ You need Docker with Compose, and this repo. Then provide:
   extension and saved in `secrets/`. Don't log out of that account in the browser: logging
   out invalidates the cookies.
 
+- **Production database passwords:** `make up` uses the dev passwords in `db/dev-secrets/`.
+  The base stack (`make up STACK=base`) instead reads `postgres_password` (URL-safe),
+  `observe_ingest_password`, `observe_pipeline_password` and `observe_server_password` from
+  `secrets/db/`, or from `OBSERVE_DB_SECRETS_DIR`.
+
 `secrets/`, `.env`, `data/` and `corpus-local/` are git-ignored and never go into images.
 
 ## Commands
@@ -37,10 +42,16 @@ You need Docker with Compose, and this repo. Then provide:
 | `make up` | build images, start the stack, migrate the database |
 | `make test` | run the whole test suite in the test stack |
 | `make test T=tests/ingest/test_job_runner.py` | run one test file |
+| `make test CORPUS_LOCAL=/path/to/corpus-local` | test with a private corpus from elsewhere, such as from a worktree; without one its tests skip |
+| `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` |
 | `make smoke` | the stack smoke test (a few minutes, real scheduler ticks) |
 | `make ops CMD="observe-status"` | run an operator command in the ops container |
 | `docker compose logs -f ingest-cron` | follow the jobs' logs |
-| `make down` | stop the stack |
+| `make down` | stop the stack; volumes are kept |
+
+Under `make up` the dev database is on `127.0.0.1:54329`. `OBSERVE_DB_PORT` picks another
+port, and setting it empty picks a free one. `COMPOSE_PROJECT_NAME` runs a separate stack with
+its own volumes.
 
 Sources are listed in `config/sources.yaml`. Editing that file takes effect within about a
 minute, with no restart.
