@@ -136,7 +136,10 @@ in `sources.yaml`. Nothing downstream changes.
     | 4 | source unavailable (empty or invalid response) |
     | other | error |
 
-  - It receives no database access.
+  - It receives no database access (the job strips `DATABASE_*` from its environment).
+  - Invocation (`observe/ingest/job.py`): `<command> --ref REF --output PATH [--cursor CURSOR] [--credentials PATH]`.
+  - With a leased account it also gets `OBSERVE_REQUEST_BUDGET` (requests left in the account's hour window) and should write the number of requests it made to the file named by `OBSERVE_REQUESTS_FILE`. A scraper that doesn't is charged its whole budget.
+  - Timeout: the scraper runs in its own process group; past its limit the group gets SIGTERM, then SIGKILL after 5 s.
 - **Scraper output file** (`observe/ingest/scraper_output.py` reads and writes it):
   - JSON Lines, UTF-8, `\n`-separated; blank lines are ignored. Each line is one JSON object, exactly one of:
     - `{"item": <raw item>}`: one raw item, any JSON value in the platform's own format. It is stored verbatim as the envelope's `payload`, so replay can parse it again.
@@ -157,7 +160,9 @@ in `sources.yaml`. Nothing downstream changes.
 - **Account pool**:
   - `lease(platform)` returns a lease (account id, credential path, expiry) or "none available".
   - `report(lease, ok | expired | rate_limited | error, requests_used)` updates budgets and health.
-  - Selection uses row locking that skips rows already locked by another job, so concurrent jobs never get the same account.
+  - Selection uses row locking that skips rows already locked by another job, so concurrent jobs never get the same account. The open lease is re-checked once the row lock is held; a lease past its expiry (a job that died) is released and the account reused.
+  - Budget: a fixed one-hour window starting at the first reported request after the previous window ended. An account is usable while its window's requests are below `hourly_budget`.
+  - Health: `ok` → active, error count reset. `expired` → `dead` until re-registered. `rate_limited` → cooling for 1 hour. `error` → after 3 in a row, cooling for 30 minutes. Exit 4 (source unavailable) reports `ok`; a timeout reports `error`.
 - **Replay**: re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions.
 - **Status**: reads source state, fetch runs and accounts, and prints health. It also writes alert lines (3 failures in a row, expired session) to the log. Push notifications come later.
 
@@ -195,7 +200,7 @@ Fields:
   - Columns: source id, next due at, cursor, last run at, last success at, consecutive failures, `hot_until`.
   - The pipeline writes `hot_until` later; the job runner only reads it to choose the interval.
 - **`accounts`**:
-  - Columns: id, platform, label, credential reference (a file path), state (`active` / `cooling` / `dead`), cooling until, hourly budget, requests in the current hour window, last ok at, last error.
+  - Columns: id, platform, label, credential reference (a file path), state (`active` / `cooling` / `dead`), cooling until, hourly budget, hour window start, requests in the current hour window, consecutive errors, last ok at, last error.
 - **`account_leases`**: lease id, account id, source id, leased at, expires at, released at.
 - **`fetch_runs`**:
   - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error.
@@ -204,7 +209,7 @@ Fields:
 
 ### Behaviour
 
-- **Effective interval:** the hot interval while `hot_until` is in the future, else the normal interval. On success, `next_due_at = now + effective interval`. On failure, the same, plus backoff.
+- **Effective interval:** the hot interval while `hot_until` is in the future, else the normal interval. On success, `next_due_at = now + effective interval`. On failure, the same, plus backoff: 5 minutes, doubled for each further failure in a row, at most 6 hours. Only `ok` is a success; `partial` and `failed` count as failures. `skipped_no_account` sets the next due time without counting a failure; `skipped_locked` changes nothing. The job creates the source's `source_state` row on its first run.
 - **Exit code mapping:**
 
   | Exit code | Account | Run |
@@ -213,7 +218,7 @@ Fields:
   | 3 | account cools down | failed |
   | 4 | — | `failed`, with the "source unavailable" reason |
 
-  Parsed items are always ingested, even when the exit code isn't 0. That gives a `partial` outcome.
+  Parsed items are always ingested, even when the exit code isn't 0 or the scraper timed out. That gives a `partial` outcome when at least one item was read, else `failed`. A timed-out run records no exit code.
 - **Ingest runner language:** Python, reusing the prototype's working code (the Facebook direct search and timeline reading, date and HTML fixes). Scrapers may be in any language.
 - **Migrations:** one ordered set of SQL migrations in the repo owns every table. The Go server and the pipeline use the same database, but only the pipeline's read views are meant for Go (pipeline spec).
 - **Secrets:** cookie files and the Google service account stay in the git-ignored secrets folder. Tables only hold paths.

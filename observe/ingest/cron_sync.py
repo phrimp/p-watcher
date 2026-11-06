@@ -136,10 +136,14 @@ def _write_crontab(text: str) -> None:
 
 
 def default_settings(sources_path: Path) -> CronSettings:
-    # cron runs with a minimal PATH, so use absolute paths to this venv's scripts.
+    # cron runs with a minimal PATH and $HOME as working directory, so use absolute
+    # paths to this venv's scripts and to sources.yaml.
     bin_dir = Path(sys.executable).parent
     return CronSettings(
-        job_command=shlex.quote(str(bin_dir / "observe-job")),
+        job_command=" ".join(
+            shlex.quote(part)
+            for part in (str(bin_dir / "observe-job"), "--sources", str(sources_path.resolve()))
+        ),
         sync_command=" ".join(
             shlex.quote(part)
             for part in (str(bin_dir / "observe-cron-sync"), "--sources", str(sources_path.resolve()))

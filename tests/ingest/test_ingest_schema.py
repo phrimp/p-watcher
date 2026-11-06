@@ -302,6 +302,8 @@ def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrate
         try:
             url = _with_database(admin_url, name)
             _run_dbmate(url, "up")
+            # Newest first: the account error-count migration, then the ingest schema.
+            _run_dbmate(url, "rollback")
             _run_dbmate(url, "rollback")
             with psycopg.connect(url) as conn:
                 assert conn.execute(

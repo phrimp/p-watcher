@@ -1,0 +1,226 @@
+"""Account pool (ingestion spec, "Account pool"): shared platform login accounts.
+
+- ``lease(conn, platform, source_id, now=, duration=)`` claims one usable account for
+  one job, or returns None ("none available": the job ends ``skipped_no_account``).
+- ``report(conn, lease, outcome, requests_used, now=)`` releases the lease and updates
+  the account's budget and health.
+
+Rules:
+- Usable: not ``dead``; ``cooling`` only once ``cooling_until`` has passed; requests in
+  its hour window below ``hourly_budget``; no open, unexpired lease. Among usable
+  accounts the least used in the current window goes first.
+- Budget: a fixed one-hour window starting at the first reported request after the
+  previous window ended. ``Lease.request_budget`` is what is left in the window; the
+  job hands it to the scraper.
+- Outcomes: ``ok`` → active, errors reset; ``expired`` → ``dead`` until an operator
+  refreshes the cookies (re-registers); ``rate_limited`` → cools for
+  ``RATE_LIMIT_COOLDOWN``; ``error`` → after ``ERRORS_BEFORE_COOLDOWN`` in a row, cools
+  for ``ERROR_COOLDOWN``.
+- Concurrency: candidates are claimed with ``FOR UPDATE SKIP LOCKED``, and the open
+  lease is re-checked after the row lock is held, so two jobs never hold the same
+  account (the unique index on open leases is the last guard).
+
+Credentials stay on disk; the table holds only the path (``credential_ref``).
+The connection must be in autocommit mode and act as ``ingest_writer``. Times come
+from the caller's clock, never from the database's ``now()``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import psycopg
+
+OUTCOMES = ("ok", "expired", "rate_limited", "error")
+HOUR = timedelta(hours=1)
+RATE_LIMIT_COOLDOWN = timedelta(hours=1)
+ERROR_COOLDOWN = timedelta(minutes=30)
+ERRORS_BEFORE_COOLDOWN = 3
+
+
+@dataclass(frozen=True)
+class Lease:
+    id: int
+    account_id: int
+    credential_path: Path
+    expires_at: datetime
+    request_budget: int  # requests left in the account's current hour window
+
+
+def register(
+    conn: psycopg.Connection, platform: str, label: str, credential_ref: str, hourly_budget: int
+) -> int:
+    """Add an account, or refresh an existing one (same platform + label): new
+    credential path and budget, state back to ``active``. Returns the account id."""
+    row = conn.execute(
+        """
+        INSERT INTO ingest.accounts (platform, label, credential_ref, hourly_budget)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (platform, label) DO UPDATE SET
+            credential_ref = EXCLUDED.credential_ref,
+            hourly_budget = EXCLUDED.hourly_budget,
+            state = 'active', cooling_until = NULL, consecutive_errors = 0, last_error = NULL
+        RETURNING id
+        """,
+        (platform, label, credential_ref, hourly_budget),
+    ).fetchone()
+    assert row is not None  # INSERT ... RETURNING always returns the row
+    return row[0]
+
+
+def lease(
+    conn: psycopg.Connection,
+    platform: str,
+    source_id: str,
+    *,
+    now: datetime,
+    duration: timedelta,
+) -> Lease | None:
+    _require_autocommit(conn)
+    if duration <= timedelta(0):
+        raise ValueError("lease duration must be positive")
+    window_open_after = now - HOUR
+    skipped: list[int] = []
+    while True:
+        with conn.transaction():
+            row = conn.execute(
+                """
+                SELECT a.id, a.credential_ref, a.hourly_budget, a.state,
+                       CASE WHEN a.hour_window_start IS NULL OR a.hour_window_start <= %(window)s
+                            THEN 0 ELSE a.requests_this_hour END AS used
+                  FROM ingest.accounts a
+                 WHERE a.platform = %(platform)s
+                   AND a.state <> 'dead'
+                   AND (a.state = 'active' OR a.cooling_until <= %(now)s)
+                   AND (a.hour_window_start IS NULL OR a.hour_window_start <= %(window)s
+                        OR a.requests_this_hour < a.hourly_budget)
+                   AND NOT (a.id = ANY(%(skipped)s))
+                   AND NOT EXISTS (SELECT 1 FROM ingest.account_leases l
+                                    WHERE l.account_id = a.id AND l.released_at IS NULL
+                                      AND l.expires_at > %(now)s)
+                 ORDER BY used, a.last_ok_at NULLS FIRST, a.id
+                 LIMIT 1
+                 FOR UPDATE OF a SKIP LOCKED
+                """,
+                {"platform": platform, "now": now, "window": window_open_after, "skipped": skipped},
+            ).fetchone()
+            if row is None:
+                return None
+            account_id, credential_ref, budget, account_state, used = row
+            # The candidate query's snapshot predates the row lock: a job that leased
+            # this account and committed in between is only visible to a new statement.
+            open_lease = conn.execute(
+                "SELECT id, expires_at FROM ingest.account_leases"
+                " WHERE account_id = %s AND released_at IS NULL",
+                (account_id,),
+            ).fetchone()
+            if open_lease is not None and open_lease[1] > now:
+                skipped.append(account_id)
+                continue
+            if open_lease is not None:
+                # A job that died without reporting; its lease has run out.
+                conn.execute(
+                    "UPDATE ingest.account_leases SET released_at = greatest(leased_at, %s)"
+                    " WHERE id = %s",
+                    (now, open_lease[0]),
+                )
+            if account_state == "cooling":
+                conn.execute(
+                    "UPDATE ingest.accounts SET state = 'active', cooling_until = NULL WHERE id = %s",
+                    (account_id,),
+                )
+            expires_at = now + duration
+            lease_row = conn.execute(
+                "INSERT INTO ingest.account_leases (account_id, source_id, leased_at, expires_at)"
+                " VALUES (%s, %s, %s, %s) RETURNING id",
+                (account_id, source_id, now, expires_at),
+            ).fetchone()
+            assert lease_row is not None  # INSERT ... RETURNING always returns the row
+            return Lease(
+                id=lease_row[0],
+                account_id=account_id,
+                credential_path=Path(credential_ref),
+                expires_at=expires_at,
+                request_budget=budget - used,
+            )
+
+
+def report(
+    conn: psycopg.Connection,
+    held: Lease,
+    outcome: str,
+    requests_used: int,
+    *,
+    now: datetime,
+    error: str | None = None,
+) -> None:
+    """Release the lease and record the run's outcome against the account."""
+    _require_autocommit(conn)
+    if outcome not in OUTCOMES:
+        raise ValueError(f"unknown account outcome {outcome!r}; expected one of {OUTCOMES}")
+    if requests_used < 0:
+        raise ValueError("requests_used must not be negative")
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT hour_window_start, requests_this_hour, consecutive_errors"
+            " FROM ingest.accounts WHERE id = %s FOR UPDATE",
+            (held.account_id,),
+        ).fetchone()
+        if row is None:
+            raise LookupError(f"account {held.account_id} no longer exists")
+        window_start, requests, errors = row
+        if requests_used:
+            if window_start is None or window_start <= now - HOUR:
+                window_start, requests = now, requests_used
+            else:
+                requests += requests_used
+        conn.execute(
+            "UPDATE ingest.accounts SET hour_window_start = %s, requests_this_hour = %s WHERE id = %s",
+            (window_start, requests, held.account_id),
+        )
+
+        if outcome == "ok":
+            conn.execute(
+                "UPDATE ingest.accounts SET state = 'active', cooling_until = NULL,"
+                " last_ok_at = %s, last_error = NULL, consecutive_errors = 0 WHERE id = %s",
+                (now, held.account_id),
+            )
+        elif outcome == "expired":
+            conn.execute(
+                "UPDATE ingest.accounts SET state = 'dead', cooling_until = NULL, last_error = %s"
+                " WHERE id = %s",
+                (error or "session expired", held.account_id),
+            )
+        elif outcome == "rate_limited":
+            conn.execute(
+                "UPDATE ingest.accounts SET state = 'cooling', cooling_until = %s, last_error = %s"
+                " WHERE id = %s",
+                (now + RATE_LIMIT_COOLDOWN, error or "rate limited or blocked", held.account_id),
+            )
+        else:
+            errors += 1
+            if errors >= ERRORS_BEFORE_COOLDOWN:
+                conn.execute(
+                    "UPDATE ingest.accounts SET state = 'cooling', cooling_until = %s,"
+                    " consecutive_errors = 0, last_error = %s WHERE id = %s",
+                    (now + ERROR_COOLDOWN, error or "error", held.account_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE ingest.accounts SET consecutive_errors = %s, last_error = %s WHERE id = %s",
+                    (errors, error or "error", held.account_id),
+                )
+
+        conn.execute(
+            "UPDATE ingest.account_leases SET released_at = greatest(leased_at, %s)"
+            " WHERE id = %s AND released_at IS NULL",
+            (now, held.id),
+        )
+
+
+def _require_autocommit(conn: psycopg.Connection) -> None:
+    # Row locks must end with each short transaction, not with some outer one.
+    if not conn.autocommit:
+        raise ValueError("the account pool needs a connection in autocommit mode")

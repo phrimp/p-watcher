@@ -21,13 +21,14 @@ dev = ["pytest>=8"]
 [project.scripts]
 observe = "observe.cli:main"
 observe-cron-sync = "observe.ingest.cron_sync:main"
+observe-job = "observe.ingest.job:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["observe", "observe.sources", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms"]
+packages = ["observe", "observe.sources", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms", "observe.ingest.scrapers"]
 
 [tool.setuptools.package-data]
 "observe.ingest" = ["schemas/*.json"]
