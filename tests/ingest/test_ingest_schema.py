@@ -2,25 +2,35 @@
 
 Tests act through SQL as the owning roles would: ingest_writer for the job runner and
 ingest, pipeline_writer for the pipeline's signals, read_reader for the Go server.
-Item values come from real captures of 2026-11-04 (VnExpress thoi-su RSS, VTV24 page).
+Item values come from the committed corpus: the VnExpress thoi-su recording
+(rss-vnexpress-20261106) and the VTV24 timeline recording (facebook_page-tintucvtv24-20261104).
 """
 
 import json
+import xml.etree.ElementTree as ET
 
 import psycopg
 import pytest
 from psycopg import sql
 
-# VnExpress thoi-su feed item, captured 2026-11-04.
-VNE_URL = (
-    "https://vnexpress.net/nha-bi-anh-huong-boi-cong-trinh-ngam-co-the-duoc-boi-thuong-"
-    "5140731.html"
-)
-VNE_TITLE = "Nhà bị ảnh hưởng bởi công trình ngầm có thể được bồi thường"
-VNE_TEXT = (
-    "Người dân không bị thu hồi đất nhưng bị hạn chế xây dựng, khai thác nhà đất do "
-    "công trình ngầm, trên cao được đề xuất bồi thường, hỗ trợ."
-)
+from observe import corpus
+
+
+def _vne_item_xml() -> ET.Element:
+    """The '...5140731' item of the VnExpress recording (published 2026-11-04 15:22:46 +0700)."""
+    path = corpus.committed().fixture("rss-vnexpress-20261106").path
+    for item in ET.parse(path).getroot().iter("item"):
+        if item.findtext("link", "").endswith("-5140731.html"):
+            return item
+    raise AssertionError(f"item 5140731 not in {path}")
+
+
+_VNE = _vne_item_xml()
+VNE_URL = _VNE.findtext("link")
+VNE_TITLE = _VNE.findtext("title")
+# The description is "<a><img></a></br>" + the summary text.
+VNE_TEXT = _VNE.findtext("description").split("</br>", 1)[1]
+VNE_PAYLOAD = json.dumps({"xml": ET.tostring(_VNE, encoding="unicode")}, ensure_ascii=False)
 
 INSERT_ITEM = """
     INSERT INTO ingest.raw_items (
@@ -45,7 +55,7 @@ def vne_item(**overrides):
         "title": VNE_TITLE,
         "text": VNE_TEXT,
         "engagement": json.dumps({}),
-        "payload": json.dumps({"title": VNE_TITLE, "link": VNE_URL}),
+        "payload": VNE_PAYLOAD,
         "hash": "hash-v1",
         "version": 1,
     }
@@ -103,17 +113,22 @@ def test_engagement_updates_the_existing_version_in_place(ingest):
     assert rows[0][3].isoformat() == "2026-11-04T09:00:00+00:00"
 
 
-# VTV24 page post, captured 2026-11-04.
-VTV24_POST = vne_item(
-    source_id="fb.tintucvtv24",
-    external_id="1473668871635646",
-    url="https://web.facebook.com/reel/2881349092259761/",
-    title=None,
-    text=(
-        "Cả một cánh đồng dứa mọc lên giữa dải phân cách và hành lang giao thông của 1 "
-        "tuyến đại lộ hàng nghìn tỷ."
-    ),
-)
+def _vtv24_post() -> dict:
+    """The first post of the VTV24 timeline recording (corpus facebook_page-tintucvtv24-20261104)."""
+    path = corpus.committed().fixture("facebook_page-tintucvtv24-20261104").path
+    post = json.loads(path.read_text(encoding="utf-8"))["posts"][0]
+    assert post["id"] == "1473668871635646"
+    return vne_item(
+        source_id="fb.tintucvtv24",
+        external_id=post["id"],
+        url=post["url"],
+        title=None,
+        text=post["text"],
+        payload=json.dumps(post, ensure_ascii=False),
+    )
+
+
+VTV24_POST = _vtv24_post()
 
 
 def test_a_comment_names_its_parent_post_and_a_post_has_none(ingest):
