@@ -238,7 +238,7 @@ stacks, networks, volumes and the cron container are specified in
        a matrix.
 - **The ingestion and pipeline seams** are defined in their own specs and aren't
   repeated here.
-- **Prior art:** none in Go yet. The Python prototype's tests show the
+- **Prior art:** none in Go yet. The Python prototype's tests (in git history at `d2c4ae5`) show the
   inputs-in, outputs-asserted style. All tests run in the containerized test stack with
   its throwaway database (`docs/specs/containers.md`).
 

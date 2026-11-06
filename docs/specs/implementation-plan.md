@@ -91,7 +91,9 @@ becomes the next stage's test data, so the corpus grows with the system.
   - the Places candidates recorded during geocoder testing
   - my reviews of the 14 posts and 146 items, as the first golden items
 - **Retire the v0.2 prototype** once stage 1 replaces collection. Its tests and
-  lessons carry over into the corpus and the specs.
+  lessons carry over into the corpus and the specs. Done in container slice C6. The code
+  stays in git history at `d2c4ae5`; stage 2 reuses its geocoding logic
+  (`git show d2c4ae5:observe/geocode.py`).
 
 ### Stage 1: Crons (ingestion)
 
@@ -218,7 +220,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 - **Live acceptance runs** are separate from tests. They run on real sources (stages 1
   and 2), on realistic load (stage 3), or with real people (stage 4), and are judged
   against each stage's exit criteria. Their results are written up in the repo.
-- **Prior art:** the prototype's tests used real-looking inputs and asserted outputs
+- **Prior art:** the prototype's tests (in git history at `d2c4ae5`) used real-looking inputs and asserted outputs
   (extraction parsing; the event pipeline with a fake geocoder; GeoJSON export). This
   plan keeps that style but replaces the made-up inputs with recorded real ones.
 

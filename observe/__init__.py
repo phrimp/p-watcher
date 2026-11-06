@@ -1,1 +1,1 @@
-"""Prototype: watch an A->B route for traffic jams and find social posts about them."""
+"""observe: useful, current information about Ho Chi Minh City. See docs/specs/system.md."""

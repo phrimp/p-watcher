@@ -43,7 +43,7 @@ in `sources.yaml`. Nothing downstream changes.
 
 1. As an operator, I want to declare every source in one `sources.yaml` file, so that the list of what we follow is in one reviewable place.
 2. As an operator, I want each source entry to name its platform, reference (URL, username or group id), interval, hot interval and whether it's enabled, so that I control each source without touching code.
-3. As an operator, I want my edits to `sources.yaml` to take effect automatically within about a minute, so that adding or disabling a source doesn't need a deploy or a restart.
+3. As an operator, I want my edits to `sources.yaml` to take effect automatically, reaching the schedule within a minute (a new source first runs at its next tick after that), so that adding or disabling a source doesn't need a deploy or a restart.
 4. As an operator, I want an invalid `sources.yaml` to be rejected with a clear error while the previous crontab keeps running, so that a typo doesn't stop all polling.
 5. As an operator, I want disabling a source to remove its cron line and stop its jobs, so that a misbehaving source can be switched off quickly.
 6. As an operator, I want the generated crontab section to be clearly marked and managed only by the tool, so that hand-written cron lines on the same machine are never touched.
@@ -251,7 +251,7 @@ Fields:
   2. **Job runner:** a fake scraper program (a small script with a chosen exit code and output) plus a fake clock. Covers due and not-due, lock contention, account leasing and budget exhaustion, the exit-code → account and source-state mapping, timeouts and fetch-run records.
   3. **Cron sync:** `sources.yaml` content → the generated crontab block. Covers enabled and disabled sources, tick choice, the managed-block markers, invalid YAML keeping the old block, and no change when the hash matches.
 - **Platform samples:** for each platform, saved raw outputs captured from real runs, kept in the test fixtures. The Facebook page timelines and the five RSS feeds from the 2026-11-04 test are the first set.
-- **Prior art:** the prototype's pure-module tests (extraction parsing; the event pipeline with a fake geocoder; GeoJSON export) show the style: real-looking inputs and asserted outputs only. Postgres-backed tests are new, and need a disposable local database (a container).
+- **Prior art:** the prototype's pure-module tests (extraction parsing; the event pipeline with a fake geocoder; GeoJSON export; removed, in git history at `d2c4ae5`) show the style: real-looking inputs and asserted outputs only. Postgres-backed tests are new, and need a disposable local database (a container).
 
 ## Out of Scope
 

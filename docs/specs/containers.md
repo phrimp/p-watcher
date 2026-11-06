@@ -1,6 +1,6 @@
 # Spec: Everything runs in containers
 
-Status: ready for implementation · 2026-11-06
+Status: implemented through C6 · 2026-11-06
 Terms: see `GLOSSARY.md`. This spec applies to `docs/specs/system.md`,
 `docs/specs/ingestion.md`, `docs/specs/pipeline.md` and
 `docs/specs/implementation-plan.md`. Where they differ on how something runs, this
@@ -8,15 +8,15 @@ spec wins.
 
 ## Problem Statement
 
-Today only Postgres and dbmate run in containers. Everything else depends on the
-machine it runs on:
-- Python code and tests need a virtualenv on the host, and every new dependency needs
+Before this work only Postgres and dbmate ran in containers. Everything else depended on the
+machine it ran on:
+- Python code and tests needed a virtualenv on the host, and every new dependency needed
   a manual `pip install`.
-- Cron sync needs a `crontab` program, which this machine doesn't have.
-- The test fixture calls `docker run --network host` from the host.
+- Cron sync needed a `crontab` program, which this machine doesn't have.
+- The test fixture called `docker run --network host` from the host.
 
-So what we test isn't what we'd deploy, the 72-hour live run can't start, and a new
-machine needs a hand-built setup.
+So what we tested wasn't what we'd deploy, the 72-hour live run couldn't start, and a new
+machine needed a hand-built setup.
 
 ## Solution
 
@@ -48,7 +48,7 @@ mobile toolchain runs in containers where it can.
 11. As an operator, I want one command to bring up the whole stack, so that starting the system is simple and repeatable.
 12. As an operator, I want migrations to run as a one-shot container before anything that needs them starts, so that no part runs against an old schema.
 13. As an operator, I want cron to run in a container, so that scheduling doesn't depend on the host's cron.
-14. As an operator, I want editing `sources.yaml` on the host to take effect in the cron container within about a minute, so that reload works without a rebuild or restart.
+14. As an operator, I want editing `sources.yaml` on the host to reach the cron container within a minute, with a new source's first run at its next tick after that (about 2 minutes after the edit for a source polled every minute), so that reload works without a rebuild or restart.
 15. As an operator, I want an invalid `sources.yaml` to leave the running schedule untouched, so that a typo doesn't stop polling.
 16. As an operator, I want the cron container to start even if `sources.yaml` is invalid at startup, so that fixing the file recovers it without a restart.
 17. As an operator, I want containers to restart on their own after a crash or a host reboot, and jobs to resume from their stored state, so that the 72-hour run survives interruptions.
@@ -269,8 +269,8 @@ These slices come before anything else in stage 1 continues:
     real RSS feed from the corpus** in place of the outlet.
   - The `ingest-cron` scheduler really ticks. The test observes only the outcome: inbox
     rows and a `fetch_runs` row with outcome `ok`.
-  - Edit `sources.yaml` in the mounted config directory and see the schedule change
-    within about a minute. Make it invalid, and see the running schedule survive.
+  - Edit `sources.yaml` in the mounted config directory and see a new source polled every
+    minute run about 2 minutes later: a minute for cron sync, then its next tick. Make it invalid, and see the running schedule survive.
   - Restart `ingest-cron`, and see the source continue from its stored state.
   - It takes a few minutes because of real ticks, so it's a separate `make` target, not
     part of every test run.
@@ -295,6 +295,7 @@ These slices come before anything else in stage 1 continues:
   and can be recreated.
 - **Why this comes first:** the 72-hour live run must test what we'd deploy, and this
   also retires the manual `pip install` step.
-- **Prototype:** v0.2's `observe` command and its modules aren't containerized. As the
-  implementation plan already says, they're retired once stage 1 replaces collection. The
-  lessons live in the corpus and specs, and the code stays in git history.
+- **Prototype:** v0.2's `observe` command, its modules and its map page were removed in C6,
+  as the implementation plan said. The lessons live in the corpus and specs, and the code
+  stays in git history (`git show d2c4ae5:observe/geocode.py`). Stage 2 reuses that geocoding
+  logic.

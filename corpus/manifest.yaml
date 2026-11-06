@@ -121,7 +121,7 @@ fixtures:
     quirks: [three candidates for one bus station, two addresses old-district and new-ward style]
     notes: >-
       {query, captured_at, request{url, field_mask, body}, status_code, response}. Body as in
-      observe/geocode.py (vi, vn, pageSize 5, HCMC rectangle) with query + ", Thành phố Hồ Chí Minh";
+      the prototype's observe/geocode.py, in git history at d2c4ae5 (vi, vn, pageSize 5, HCMC rectangle) with query + ", Thành phố Hồ Chí Minh";
       field mask places.id,displayName,formattedAddress,location,types. Exact per-call time is in the file.
   - <<: *places
     id: places-cau-di-bo-bach-dang-thu-thiem-20261106

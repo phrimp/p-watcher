@@ -282,7 +282,7 @@ every human review. It's versioned, and every rule change runs against it.
 **Order:**
 1. aliases (`active`)
 2. Places Text Search, restricted to the HCMC area, with automatic name matching (the
-   prototype's rules: address before display name, house numbers and street or
+   prototype's rules, in git history at `d2c4ae5:observe/geocode.py`: address before display name, house numbers and street or
    intersection words removed, whole words only)
 3. candidates go to `decide(pick_candidate)`, and the choice becomes an alias example
 
