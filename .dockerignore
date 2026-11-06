@@ -1,0 +1,9 @@
+# Allow-list: an image can only ever contain what is named here. Secrets, .env,
+# corpus-local, data, .venv, .claude worktrees and anything added later stay out.
+*
+!pyproject.toml
+!requirements.lock
+!requirements-dev.lock
+!observe/
+**/__pycache__
+**/*.pyc
