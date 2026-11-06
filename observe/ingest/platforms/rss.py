@@ -25,7 +25,7 @@ from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 from observe.ingest.envelope import SCHEMA_VERSION
-from observe.ingest.normalize import canonical_url, clean_text, html_fragment
+from observe.ingest.normalize import canonical_url, clean_text, html_fragment, media_url_ok
 from observe.ingest.platforms import ParseError, Skip
 from observe.ingest.registry import Source
 
@@ -116,7 +116,7 @@ def adapt(record: RssItem, source: Source, fetched_at: datetime) -> dict | Skip:
         "published_at_estimated": published is None,
         "author_label": source.label,
         "engagement": {},
-        "media_urls": [m for m in media if m.startswith(("http://", "https://"))],
+        "media_urls": [m for m in media if media_url_ok(m)],
         "fetched_at": _utc_text(fetched_at),
     }
 
@@ -132,7 +132,10 @@ def parse_pub_date(raw: str | None) -> datetime | None:
         return None
     text = " ".join(raw.replace(" ", " ").split())
     if _US_DATE.match(text):
-        parsed = datetime.strptime(text, "%m/%d/%Y %I:%M:%S %p")
+        try:
+            parsed = datetime.strptime(text, "%m/%d/%Y %I:%M:%S %p")
+        except ValueError:  # right shape, impossible values: same as any unreadable date
+            return None
     else:
         text = _SHORT_ZONE.sub(lambda m: f"{m[1]}{m[2]}{m[3] or '00'}", text)
         try:

@@ -8,12 +8,15 @@ write it to ``ingest.raw_items``:
 - a known item whose title + text hash is new → the next version (``versioned``);
 - a known hash → engagement and ``fetched_at`` updated in place (``unchanged``).
 
-Anything that cannot become a valid envelope (unreadable line, parse error, adapter
-skip, schema violation) is written to ``ingest.ingest_errors`` with the reason and
-the raw content, and counted as ``invalid``; the other items are still ingested.
+Anything that cannot become a stored envelope (unreadable line, parser or adapter
+failure, adapter skip, schema violation, a value the database refuses) is written to
+``ingest.ingest_errors`` with the reason and the raw content, and counted as
+``invalid``; the other items are still ingested.
 
 The connection must act as ``ingest_writer``. Each item is written in its own
-transaction, so a database error stops the run without losing earlier items.
+transaction (a SAVEPOINT if the caller holds one open), so a bad item rolls back alone.
+Database failures that are not about the item's values (connection lost, disk full,
+missing privilege) are not item errors: they propagate and fail the run.
 """
 
 from __future__ import annotations
@@ -32,6 +35,11 @@ from observe.ingest import platforms, scraper_output
 from observe.ingest.platforms import ParseError, Skip
 from observe.ingest.registry import Source
 from observe.ingest.scraper_output import BadLine, RawItem
+
+
+# What storing one item can raise because of that item's values: a value Postgres refuses
+# (NUL in an id, an impossible date), a broken constraint, text that isn't valid Unicode.
+_ITEM_STORE_ERRORS = (psycopg.DataError, psycopg.IntegrityError, UnicodeError)
 
 
 @dataclass
@@ -84,8 +92,15 @@ def ingest_raw_items(
         except ParseError as exc:
             _error(conn, result, run_id, source, entry.line, f"parse: {exc}")
             continue
+        except Exception as exc:  # recorded: parsers are pure, so this is about this item
+            _error(conn, result, run_id, source, entry.line, f"parse: {type(exc).__name__}: {exc}")
+            continue
         for record in records:
-            adapted = platform.adapt(record, source, fetched_at)
+            try:
+                adapted = platform.adapt(record, source, fetched_at)
+            except Exception as exc:  # recorded: adapters are pure, so this is about this item
+                _error(conn, result, run_id, source, entry.line, f"adapt: {type(exc).__name__}: {exc}")
+                continue
             if isinstance(adapted, Skip):
                 _error(conn, result, run_id, source, entry.line, f"adapt: {adapted.reason}")
                 continue
@@ -94,7 +109,11 @@ def ingest_raw_items(
             if problems:
                 _error(conn, result, run_id, source, entry.line, "envelope: " + "; ".join(problems))
                 continue
-            outcome = _store(conn, env)
+            try:
+                outcome = _store(conn, env)
+            except _ITEM_STORE_ERRORS as exc:
+                _error(conn, result, run_id, source, entry.line, f"store: {type(exc).__name__}: {exc}")
+                continue
             setattr(result, outcome, getattr(result, outcome) + 1)
     return result
 
@@ -129,7 +148,7 @@ def _store(conn: psycopg.Connection, env: dict[str, Any]) -> str:
                 env["parent_external_id"], env["url"], env["title"], env["text"],
                 env["published_at"], env["published_at_estimated"], env["author_label"],
                 Jsonb(env["engagement"]), env["media_urls"], env["fetched_at"],
-                Jsonb(env["payload"]), content_hash, version,
+                Jsonb(_without_nul(env["payload"])), content_hash, version,
             ),
         )
         return "new" if version == 1 else "versioned"
@@ -147,6 +166,22 @@ def _error(
     conn.execute(
         "INSERT INTO ingest.ingest_errors (run_id, source_id, raw_content, reason)"
         " VALUES (%s, %s, %s, %s)",
-        (run_id, source.id, raw_content, reason),
+        (run_id, source.id, _storable(raw_content), _storable(reason)),
     )
+
+
+def _without_nul(value: Any) -> Any:
+    """A raw item without NUL characters, which jsonb cannot hold (otherwise verbatim)."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_without_nul(v) for v in value]
+    if isinstance(value, dict):
+        return {_without_nul(k): _without_nul(v) for k, v in value.items()}
+    return value
+
+
+def _storable(text: str) -> str:
+    """Text Postgres accepts: the record of a bad item must not fail on the bad item."""
+    return text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
 

@@ -37,9 +37,15 @@ def clean_text(text: str | None) -> str | None:
 
 
 def collapse_whitespace(text: str) -> str | None:
-    """Single spaces (NBSP and U+202F count as whitespace), trimmed; None when empty."""
-    text = " ".join(text.split())
+    """Single spaces (NBSP and U+202F count as whitespace), trimmed, no NUL (Postgres text
+    cannot hold it and it carries no meaning); None when empty."""
+    text = " ".join(text.replace("\x00", "").split())
     return text or None
+
+
+def media_url_ok(url: str) -> bool:
+    """Whether the envelope schema accepts this media URL (http(s), no whitespace)."""
+    return url.startswith(("http://", "https://")) and not any(c.isspace() for c in url)
 
 
 class _TextExtractor(HTMLParser):

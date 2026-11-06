@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 from observe.ingest.envelope import SCHEMA_VERSION
-from observe.ingest.normalize import canonical_url, collapse_whitespace
+from observe.ingest.normalize import canonical_url, collapse_whitespace, media_url_ok
 from observe.ingest.platforms import ParseError, Skip
 from observe.ingest.registry import Source
 
@@ -156,7 +156,7 @@ def _media(attachments: object) -> tuple[str, ...]:
             continue  # the library maps unknown attachment types to null
         for key in _MEDIA_KEYS:
             value = attachment.get(key)
-            if isinstance(value, str) and value.startswith(("http://", "https://")) and " " not in value:
+            if isinstance(value, str) and media_url_ok(value):
                 urls.append(value)
     return tuple(dict.fromkeys(urls))
 
