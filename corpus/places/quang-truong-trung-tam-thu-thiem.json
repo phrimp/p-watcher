@@ -1,0 +1,117 @@
+{
+ "query": "Quảng trường Trung tâm Thủ Thiêm",
+ "captured_at": "2026-11-06T03:58:14Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "Quảng trường Trung tâm Thủ Thiêm, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJA7aXnGwvdTERner3IZ6j18Q",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "24, 40 Thủ Thiêm, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.770350900000002,
+     "longitude": 106.71053769999999
+    },
+    "displayName": {
+     "text": "Quảng Trường Hầm Thủ Thiêm",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJp57AUgAvdTER_L5F7Pr4l0U",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7767083,
+     "longitude": 106.71077369999999
+    },
+    "displayName": {
+     "text": "Quảng Trường Thủ Thiêm",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJj4ygFmwpdTERRA5_QTUPOcY",
+    "types": [
+     "observation_deck",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "RPX4+3PW, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8477313,
+     "longitude": 106.7068144
+    },
+    "displayName": {
+     "text": "Quảng Trường Trung Tâm",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ2xJJt_cvdTERDUpdv1jNXO4",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "14A, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7703473,
+     "longitude": 106.7098527
+    },
+    "displayName": {
+     "text": "Công viên bờ kè hầm Thủ Thiêm",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJYeJIPQAvdTERD2OFN94rRd4",
+    "types": [
+     "bridge",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QPP9+C86, Nguyễn Cơ Thạch, Thạnh Mỹ Tây, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7860269,
+     "longitude": 106.7182701
+    },
+    "displayName": {
+     "text": "Cầu Thủ Thiêm",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

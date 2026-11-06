@@ -1,0 +1,117 @@
+{
+ "query": "cầu đi bộ Bạch Đằng - Thủ Thiêm",
+ "captured_at": "2026-11-06T03:58:14Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "cầu đi bộ Bạch Đằng - Thủ Thiêm, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJNYqfWWnRdDERaCTPFrjTPb0",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "238 A Đ. Nguyễn Văn Lộng, Thủ Dầu Một, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.9822198,
+     "longitude": 106.64666520000002
+    },
+    "displayName": {
+     "text": "Phố Đi Bộ Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJvQ5gMwDRdDERQUMkMTfK6d4",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "157 Đ. Nguyễn Tri Phương, Khu 8, Thủ Dầu Một, Hồ Chí Minh 590000",
+    "location": {
+     "latitude": 10.9718466,
+     "longitude": 106.65108719999999
+    },
+    "displayName": {
+     "text": "Công Viên Bạch Đằng - Cầu Thủ Ngữ",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJUUy_4kbRdDERzDQvsGpmS7E",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Bạch Đằng, Thủ Dầu Một, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.9799346,
+     "longitude": 106.64973839999999
+    },
+    "displayName": {
+     "text": "Công Viên Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJl__MIgAndTERAbkLwFJ9BWE",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "10B Tôn Đức Thắng, Sài Gòn, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7731999,
+     "longitude": 106.7067289
+    },
+    "displayName": {
+     "text": "Công viên Bến Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJH8fMOAAvdTERwZDrVP-3PQw",
+    "types": [
+     "hiking_area",
+     "sports_activity_location",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QPF5+JGQ Cầu đi bộ, Thủ Thiêm, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.774111999999999,
+     "longitude": 106.70889
+    },
+    "displayName": {
+     "text": "Cầu đi bộ vượt sông Sài Gòn - Thủ Thiêm",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

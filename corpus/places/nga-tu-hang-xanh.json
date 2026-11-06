@@ -1,0 +1,131 @@
+{
+ "query": "ngã tư Hàng Xanh",
+ "captured_at": "2026-11-06T03:58:17Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "ngã tư Hàng Xanh, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJm6A_67oodTERA1J6HnHG5wQ",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Điện Biên Phủ, Binh Thanh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.800923899999999,
+     "longitude": 106.7099166
+    },
+    "displayName": {
+     "text": "Vòng Xoay Hàng Xanh - 442 Điện Biên Phủ",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJg0BoSrsodTER8T6ybG-kf48",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Thạnh Mỹ Tây, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.8034591,
+     "longitude": 106.7115018
+    },
+    "displayName": {
+     "text": "Ngã Ba Hàng Xanh - 362-364 Xô Viết Nghệ Tĩnh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ96n7E6UodTERvpwNYdmGlC0",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Thạnh Mỹ Tây, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.8009731,
+     "longitude": 106.7135471
+    },
+    "displayName": {
+     "text": "Hồ Chí Minh Cây Xăng Petrolimex Ngã Tư Hàng Xanh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJkSBDMKUodTERbbcdGwFuMMU",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Thạnh Mỹ Tây, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.801289599999999,
+     "longitude": 106.7123032
+    },
+    "displayName": {
+     "text": "Hàng Xanh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJm6A_67oodTERrj45a4xcv3M",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Gia Định, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.8014916,
+     "longitude": 106.70995029999999
+    },
+    "displayName": {
+     "text": "Vòng Xoay Hàng Xanh - 10B Điện Biên Phủ",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

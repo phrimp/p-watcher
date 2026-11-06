@@ -1,0 +1,64 @@
+{
+ "query": "chợ Bà Chiểu",
+ "captured_at": "2026-11-06T03:58:19Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "chợ Bà Chiểu, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJi2xCfwApdTERyfREFxS0uTU",
+    "types": [
+     "market",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "40 Diên Hồng, Gia Định, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.802215799999999,
+     "longitude": 106.6986463
+    },
+    "displayName": {
+     "text": "Chợ Bà Chiểu",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJGctak8codTERErP4Gg-6oJo",
+    "types": [
+     "premise",
+     "street_address"
+    ],
+    "formattedAddress": "Chợ Bà Chiểu, Gia Định, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8016047,
+     "longitude": 106.6988172
+    },
+    "displayName": {
+     "text": "Chợ Bà Chiểu",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,133 @@
+{
+ "query": "đường Nguyễn Hữu Cảnh, Bình Thạnh",
+ "captured_at": "2026-11-06T03:58:18Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "đường Nguyễn Hữu Cảnh, Bình Thạnh, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJs554CcYpdTERu_57B25-X-0",
+    "types": [
+     "nail_salon",
+     "barber_shop",
+     "beauty_salon",
+     "massage_spa",
+     "massage",
+     "hair_care",
+     "spa",
+     "health",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "9Đ8, 92 Nguyễn Hữu Cảnh, Saigon Pearl, Thạnh Mỹ Tây, Hồ Chí Minh 70000",
+    "location": {
+     "latitude": 10.7884137,
+     "longitude": 106.7191304
+    },
+    "displayName": {
+     "text": "Nail Space Bình Thạnh - Nail & Eyelash",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ0bGFJqcpdTERhYgrnPt9YdY",
+    "types": [
+     "real_estate_agency",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "92d Nguyễn Hữu Cảnh, Saigon Pearl, Thạnh Mỹ Tây, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.790200299999999,
+     "longitude": 106.7181121
+    },
+    "displayName": {
+     "text": "HALO Building Nguyễn Hữu Cảnh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJKXIREcsvdTERmsQJq2WrIVo",
+    "types": [
+     "butcher_shop",
+     "food_store",
+     "manufacturer",
+     "food",
+     "store",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "135/55 Nguyễn Hữu Cảnh, Thạnh Mỹ Tây, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7975278,
+     "longitude": 106.7177293
+    },
+    "displayName": {
+     "text": "BapiFood Bình Thạnh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJd3LPN6kodTER3-NDVQYzw1s",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Thạnh Mỹ Tây, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.795023900000002,
+     "longitude": 106.7180362
+    },
+    "displayName": {
+     "text": "113 Nguyễn Hữu Cảnh",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJXaSWdddq7asRBUYMRTOf97Y",
+    "types": [
+     "lodging",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "19R4 Nguyễn Hữu Cảnh, Thạnh Mỹ Tây, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.789931,
+     "longitude": 106.711039
+    },
+    "displayName": {
+     "text": "Hippo Home 19R4 Nguyễn Hữu Cảnh",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

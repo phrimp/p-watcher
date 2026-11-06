@@ -1,0 +1,235 @@
+# Committed real-data corpus: public sources only (official pages and news outlets).
+# Private sources (community pages, groups, comments) live in corpus-local/ (git-ignored).
+# Every file under corpus/ except this manifest must have exactly one entry here.
+# Format: see observe/corpus/__init__.py.
+version: 1
+fixtures:
+  # --- RSS: raw XML exactly as served, captured with curl (UA "Mozilla/5.0 project-observe-prototype")
+  - id: rss-vnexpress-20261106
+    kind: recording
+    path: rss/vnexpress-thoi-su-20261106.xml
+    platform: rss
+    source: {name: vnexpress, url: "https://vnexpress.net/rss/thoi-su.rss"}
+    captured_at: "2026-11-06T03:56:46Z"
+    privacy: public
+    quirks:
+      - RFC 822 pubDate with numeric zone (+0700), the well-behaved baseline
+      - "&amp; escaped inside descriptions (HTML img+link markup before the text)"
+      - 60 items spanning 4 days
+    notes: Raw, untrimmed.
+  - id: rss-tuoitre-20261106
+    kind: recording
+    path: rss/tuoitre-thoi-su-20261106.xml
+    platform: rss
+    source: {name: tuoitre, url: "https://tuoitre.vn/rss/thoi-su.rss"}
+    captured_at: "2026-11-06T03:56:46Z"
+    privacy: public
+    quirks:
+      - "US-style pubDate '11/6/2026 10:44:00 AM': month/day/year, 12-hour clock, U+202F NARROW NO-BREAK SPACE before AM/PM, no timezone (Vietnam time)"
+      - descriptions in CDATA, plain text (no markup)
+    notes: Raw, untrimmed.
+  - id: rss-thanhnien-20261106
+    kind: recording
+    path: rss/thanhnien-thoi-su-20261106.xml
+    platform: rss
+    source: {name: thanhnien, url: "https://thanhnien.vn/rss/thoi-su.rss"}
+    captured_at: "2026-11-06T03:56:46Z"
+    privacy: public
+    quirks:
+      - "double-escaped HTML entities in titles: XML-decoded title still contains '&aacute;', '&#039;' etc. (all 50 items); needs a second html.unescape"
+      - "two-digit year in pubDate: 'Fri, 06 Nov 26 10:49:00 +0700'"
+      - no XML declaration
+    notes: Raw, untrimmed.
+  - id: rss-nld-20261106
+    kind: recording
+    path: rss/nld-thoi-su-20261106.xml
+    platform: rss
+    source: {name: nld, url: "https://nld.com.vn/rss/thoi-su.rss"}
+    captured_at: "2026-11-06T03:56:46Z"
+    privacy: public
+    quirks:
+      - "301 redirect to https://tuoitre.vn/nld/rss/thoi-su.rss (the fixture is the body after following it)"
+      - "frozen feed: all 50 items dated 2026-06-26..30, over 4 months stale; the items say the newspaper closed ('Khép lại một tên báo') on 2026-06-30"
+      - "pubDate zone written as '+07' (two digits, no minutes)"
+      - leading CRLF before the <rss> element, no XML declaration
+    notes: >-
+      Raw, untrimmed. The expected 'empty body' quirk did not reproduce on 2026-11-06; on
+      2026-11-04 the prototype saw 0 items in its 24 h window, which this stale feed explains.
+  - id: rss-sggp-20261106
+    kind: recording
+    path: rss/sggp-thoi-su-20261106.xml
+    platform: rss
+    source: {name: sggp, url: "https://www.sggp.org.vn/rss/thoi-su-2.rss"}
+    captured_at: "2026-11-06T03:56:46Z"
+    privacy: public
+    quirks:
+      - "pubDate with '+07:00' (colon in the zone offset)"
+      - "description ends with concatenated related-article headlines after the summary"
+      - "'&nbsp;' left in descriptions after XML decoding (7 items)"
+      - "items span a month (2026-10-08..2026-11-05), mostly crime/law news despite the 'thoi-su' name"
+    notes: >-
+      Raw, untrimmed. The 'no timezone' quirk seen earlier did NOT occur in this capture;
+      every pubDate here carries +07:00.
+  # --- Facebook pages: parsed timeline posts, NOT raw GraphQL
+  - id: facebook_page-tintucvtv24-20261104
+    kind: recording
+    path: facebook_page/tintucvtv24-20261104.json
+    platform: facebook_page
+    source: {name: VTV24, url: "https://www.facebook.com/tintucvtv24"}
+    captured_at: "2026-11-04T07:27:20Z"
+    privacy: public
+    quirks:
+      - many posts are only a headline (link/video posts); text is title + body joined by newline
+      - a daily digest post listing several numbered stories
+    notes: >-
+      Parsed posts from the facebook-gql-scraper timeline probe (scratch page_probe.py, 15 latest
+      posts), shape {username, name, posts[{id, created_at, url, text}], error}. Not raw GraphQL.
+      captured_at is the probe file's write time.
+  - id: facebook_page-thongtinchinhphu-20261104
+    kind: recording
+    path: facebook_page/thongtinchinhphu-20261104.json
+    platform: facebook_page
+    source: {name: Thông tin Chính phủ, url: "https://www.facebook.com/thongtinchinhphu"}
+    captured_at: "2026-11-04T07:27:20Z"
+    privacy: public
+    quirks:
+      - emoji and flag emoji at the start of most posts
+      - a live-video post ("đã phát trực tiếp") with a different id range
+      - timeline order is not strictly by created_at
+    notes: Parsed posts from the timeline probe, not raw GraphQL.
+  - id: facebook_page-cauduongvietnam-vn-20261104
+    kind: recording
+    path: facebook_page/cauduongvietnam-vn-20261104.json
+    platform: facebook_page
+    source: {name: Cầu Đường Việt Nam, url: "https://www.facebook.com/cauduongvietnam.vn"}
+    captured_at: "2026-11-04T07:27:20Z"
+    privacy: public
+    quirks:
+      - near-duplicate posts (same video title twice, hashtags added)
+      - Title Case headlines and trailing hashtags
+      - many posts about the same place (nút giao An Phú) across two days
+    notes: Parsed posts from the timeline probe, not raw GraphQL.
+  # --- Places Text Search: raw exchanges recorded with the service account
+  - &places
+    id: places-ben-xe-an-suong-20261106
+    kind: recording
+    path: places/ben-xe-an-suong.json
+    platform: places
+    source: {name: Google Places Text Search, url: "https://places.googleapis.com/v1/places:searchText"}
+    captured_at: "2026-11-06T03:58:08Z"
+    privacy: public
+    quirks: [three candidates for one bus station, two addresses old-district and new-ward style]
+    notes: >-
+      {query, captured_at, request{url, field_mask, body}, status_code, response}. Body as in
+      observe/geocode.py (vi, vn, pageSize 5, HCMC rectangle) with query + ", Thành phố Hồ Chí Minh";
+      field mask places.id,displayName,formattedAddress,location,types. Exact per-call time is in the file.
+  - <<: *places
+    id: places-cau-di-bo-bach-dang-thu-thiem-20261106
+    path: places/cau-di-bo-bach-dang-thu-thiem.json
+    quirks: ["Thủ Dầu Một 'Phố Đi Bộ Bạch Đằng' ranked first; the real bridge ('Cầu đi bộ vượt sông Sài Gòn - Thủ Thiêm') is 5th"]
+  - <<: *places
+    id: places-quang-truong-trung-tam-thu-thiem-20261106
+    path: places/quang-truong-trung-tam-thu-thiem.json
+    quirks: ["a 'Quảng Trường Trung Tâm' in Hiệp Bình (wrong) among Thủ Thiêm candidates"]
+  - <<: *places
+    id: places-nut-giao-an-phu-20261106
+    path: places/nut-giao-an-phu.json
+    quirks: [correct interchange first, then same-name churches and a bus company named after An Phú]
+  - <<: *places
+    id: places-duong-kha-van-can-phuong-hiep-binh-20261106
+    path: places/duong-kha-van-can-phuong-hiep-binh.json
+    quirks: [street query returns only shops/houses on the street, no street feature]
+  - <<: *places
+    id: places-duong-vo-chi-cong-20261106
+    path: places/duong-vo-chi-cong.json
+    quirks: ["shops on the street, a 'Bãi xe Củ Chi' on Võ Chí Công, and an unrelated 'Nhà Thờ Cụ : Võ Chí Công' (person name)"]
+  - <<: *places
+    id: places-nga-tu-hang-xanh-20261106
+    path: places/nga-tu-hang-xanh.json
+    quirks: ["several Hàng Xanh roundabout/junction entries plus a petrol station named after it"]
+  - <<: *places
+    id: places-xa-binh-khanh-20261106
+    path: places/xa-binh-khanh.json
+    quirks: [two area results named 'Bình Khánh' plus several ward-office points]
+  - <<: *places
+    id: places-cu-chi-20261106
+    path: places/cu-chi.json
+    quirks: [single area result]
+  - <<: *places
+    id: places-quoc-lo-13-20261106
+    path: places/quoc-lo-13.json
+    quirks: [highway query returns addresses on QL13 (shops, offices), no road feature]
+  - <<: *places
+    id: places-duong-nguyen-huu-canh-binh-thanh-20261106
+    path: places/duong-nguyen-huu-canh-binh-thanh.json
+    quirks: ["shop named after the street (e.g. 'Nail Space Bình Thạnh', 'HALO Building Nguyễn Hữu Cảnh') instead of the street"]
+  - <<: *places
+    id: places-208-nguyen-huu-canh-20261106
+    path: places/208-nguyen-huu-canh.json
+    quirks: [house-number query returns businesses inside the Vinhomes complex at that address]
+  - <<: *places
+    id: places-cho-ba-chieu-20261106
+    path: places/cho-ba-chieu.json
+    quirks: [two entries for the same market]
+  - <<: *places
+    id: places-cau-sai-gon-20261106
+    path: places/cau-sai-gon.json
+    quirks: [bridge plus the railway bridge and the pedestrian bridge also matching 'cầu ... Sài Gòn']
+  - <<: *places
+    id: places-au-thuyen-tho-quang-20261106
+    path: places/au-thuyen-tho-quang.json
+    quirks: ["out-of-city name (Thọ Quang is in Đà Nẵng): restricted search returns one unrelated HCMC place ('Tàu Bến Nghé')"]
+  - <<: *places
+    id: places-bach-dang-20261106
+    path: places/bach-dang.json
+    quirks: ["Q1 / Thủ Dầu Một duplicate: 'Công Viên Bạch Đằng' in Thủ Dầu Một first, 'Công viên Bến Bạch Đằng' (Sài Gòn ward) 4th, plus Tân Uyên and Bình Thạnh hits"]
+  # --- Golden set: labels in the shape of the pipeline's `understand` output
+  - &golden
+    id: golden-rss-vnexpress-20261106
+    kind: golden
+    labels: rss-vnexpress-20261106
+    path: golden/rss-vnexpress-20261106.yaml
+    platform: rss
+    source: {name: vnexpress, url: "https://vnexpress.net/rss/thoi-su.rss"}
+    captured_at: "2026-11-06T05:00:00Z"
+    privacy: public
+    quirks: []
+    notes: Labelled by Claude from title + description only; not human-checked.
+  - <<: *golden
+    id: golden-rss-tuoitre-20261106
+    labels: rss-tuoitre-20261106
+    path: golden/rss-tuoitre-20261106.yaml
+    source: {name: tuoitre, url: "https://tuoitre.vn/rss/thoi-su.rss"}
+  - <<: *golden
+    id: golden-rss-thanhnien-20261106
+    labels: rss-thanhnien-20261106
+    path: golden/rss-thanhnien-20261106.yaml
+    source: {name: thanhnien, url: "https://thanhnien.vn/rss/thoi-su.rss"}
+  - <<: *golden
+    id: golden-rss-nld-20261106
+    labels: rss-nld-20261106
+    path: golden/rss-nld-20261106.yaml
+    source: {name: nld, url: "https://nld.com.vn/rss/thoi-su.rss"}
+  - <<: *golden
+    id: golden-rss-sggp-20261106
+    labels: rss-sggp-20261106
+    path: golden/rss-sggp-20261106.yaml
+    source: {name: sggp, url: "https://www.sggp.org.vn/rss/thoi-su-2.rss"}
+  - <<: *golden
+    id: golden-facebook_page-tintucvtv24-20261104
+    labels: facebook_page-tintucvtv24-20261104
+    path: golden/facebook_page-tintucvtv24-20261104.yaml
+    platform: facebook_page
+    source: {name: VTV24, url: "https://www.facebook.com/tintucvtv24"}
+  - <<: *golden
+    id: golden-facebook_page-thongtinchinhphu-20261104
+    labels: facebook_page-thongtinchinhphu-20261104
+    path: golden/facebook_page-thongtinchinhphu-20261104.yaml
+    platform: facebook_page
+    source: {name: Thông tin Chính phủ, url: "https://www.facebook.com/thongtinchinhphu"}
+  - <<: *golden
+    id: golden-facebook_page-cauduongvietnam-vn-20261104
+    labels: facebook_page-cauduongvietnam-vn-20261104
+    path: golden/facebook_page-cauduongvietnam-vn-20261104.yaml
+    platform: facebook_page
+    source: {name: Cầu Đường Việt Nam, url: "https://www.facebook.com/cauduongvietnam.vn"}

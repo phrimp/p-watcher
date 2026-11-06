@@ -1,0 +1,47 @@
+{
+ "query": "Củ Chi",
+ "captured_at": "2026-11-06T03:58:17Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "Củ Chi, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJ7-WY430rCzERv1FXpRH7rK4",
+    "types": [
+     "administrative_area_level_2",
+     "political"
+    ],
+    "formattedAddress": "Củ Chi, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.962532999999999,
+     "longitude": 106.52305419999999
+    },
+    "displayName": {
+     "text": "Củ Chi",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

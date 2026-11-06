@@ -1,0 +1,127 @@
+{
+ "query": "đường Kha Vạn Cân, phường Hiệp Bình",
+ "captured_at": "2026-11-06T03:58:15Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "đường Kha Vạn Cân, phường Hiệp Bình, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJwcrGz0IndTERQyCvMjpiSHg",
+    "types": [
+     "manufacturer",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "RPQQ+W4V, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.839874199999999,
+     "longitude": 106.73779189999999
+    },
+    "displayName": {
+     "text": "577 Kha Vạn Cân",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJHV1ZF0wpdTERVlh0V4ZhlDU",
+    "types": [
+     "grocery_store",
+     "food_store",
+     "food",
+     "store",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "198 Kha Vạn Cân, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8282369,
+     "longitude": 106.7201719
+    },
+    "displayName": {
+     "text": "Thực phẩm sạch- Vườn nhà mẹ ốc",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ4WLa8NQndTER69wdlA3bA1Q",
+    "types": [
+     "seafood_restaurant",
+     "beer_garden",
+     "food_court",
+     "bar",
+     "family_restaurant",
+     "restaurant",
+     "food",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "130/2 Kha Vạn Cân, Hiệp Bình, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.833376099999999,
+     "longitude": 106.726963
+    },
+    "displayName": {
+     "text": "Nhà hàng Hải sản Hiếu Hàu Sữa 2 (Cá Sấu Hoa Cà cũ)",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJbZqP-owpdTERG2itayXJZZg",
+    "types": [
+     "breakfast_restaurant",
+     "restaurant",
+     "food",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "124 Kha Vạn Cân, khu phố 3, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8274531,
+     "longitude": 106.71733839999999
+    },
+    "displayName": {
+     "text": "Mì Quảng 124 kha vạn cân",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJeyHhOIEodTERMdFOkFgaMoE",
+    "types": [
+     "educational_institution",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "146/2 Kha Vạn Cân, khu phố 3, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8276123,
+     "longitude": 106.7182309
+    },
+    "displayName": {
+     "text": "Trường Mầm Non Sao Ngoan",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

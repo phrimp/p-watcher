@@ -1,0 +1,126 @@
+{
+ "query": "208 Nguyễn Hữu Cảnh",
+ "captured_at": "2026-11-06T03:58:19Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "208 Nguyễn Hữu Cảnh, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJx5ikwrcpdTERPyBEZc2LRM8",
+    "types": [
+     "hotel",
+     "apartment_complex",
+     "extended_stay_hotel",
+     "lodging",
+     "real_estate_agency",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "Tp, 208 Nguyễn Hữu Cảnh, Vinhomes Tân Cảng, Thạnh Mỹ Tây, Hồ Chí Minh 723000",
+    "location": {
+     "latitude": 10.7955241,
+     "longitude": 106.7192019
+    },
+    "displayName": {
+     "text": "Sens House Saigon",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJPc2eOjUvdTERq1CVvr1Kqjk",
+    "types": [
+     "lawyer",
+     "finance",
+     "consultant",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "208 Nguyễn Hữu Cảnh, Vinhomes Tân Cảng, Thạnh Mỹ Tây, Hồ Chí Minh 72324",
+    "location": {
+     "latitude": 10.7955236,
+     "longitude": 106.7192025
+    },
+    "displayName": {
+     "text": "UniStar International Co.,LTD",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJN6m-O58pdTEREputgk7bzTk",
+    "types": [
+     "lodging",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "208 Nguyễn Hữu Cảnh, Vinhomes Tân Cảng, Thạnh Mỹ Tây, Hồ Chí Minh 100000",
+    "location": {
+     "latitude": 10.7955287,
+     "longitude": 106.7191884
+    },
+    "displayName": {
+     "text": "BAB Apartments - Vinhomes Central Park",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJUZQYI6kodTERVkzL-HBHZQs",
+    "types": [
+     "lodging",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "208 Nguyễn Hữu Cảnh, Vinhomes Tân Cảng, Thạnh Mỹ Tây, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.795480399999999,
+     "longitude": 106.71898949999999
+    },
+    "displayName": {
+     "text": "Minh Apartments Vinhomes Central Park",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJT86jEDQpdTERFz545q2rtng",
+    "types": [
+     "lodging",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Landmark 6, 208 Nguyễn Hữu Cảnh, Vinhomes Tân Cảng, Thạnh Mỹ Tây, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.7955416,
+     "longitude": 106.7191682
+    },
+    "displayName": {
+     "text": "An Sinh Residences - Căn hộ dịch vụ",
+     "languageCode": "en"
+    }
+   }
+  ]
+ }
+}

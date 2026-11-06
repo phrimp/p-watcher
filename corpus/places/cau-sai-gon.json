@@ -1,0 +1,125 @@
+{
+ "query": "cầu Sài Gòn",
+ "captured_at": "2026-11-06T03:58:20Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "cầu Sài Gòn, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJw6fJOQAndTERmCt50W28sgc",
+    "types": [
+     "bridge",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QPXH+G2M, Cầu Sài Gòn, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7988356,
+     "longitude": 106.7275489
+    },
+    "displayName": {
+     "text": "Cầu Sài Gòn",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJF928dAAndTER3mmxAYE1EVQ",
+    "types": [
+     "bridge",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QPXH+G2M, Cầu Sài Gòn, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.799266,
+     "longitude": 106.72724
+    },
+    "displayName": {
+     "text": "Cầu Đường Sắt Sài Gòn",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ77JhEwAvdTERP-0ln6kNneo",
+    "types": [
+     "bridge",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QPF4+PQ, Thành phố Hồ Chí Minh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.774312499999999,
+     "longitude": 106.7069375
+    },
+    "displayName": {
+     "text": "Cầu đi bộ vượt sông Sài Gòn",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJx0SFmagodTERxc9J5PQ1eRs",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "200 Nguyễn Hữu Cảnh, Bình Thạnh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.798360299999999,
+     "longitude": 106.71940749999999
+    },
+    "displayName": {
+     "text": "Cầu Sài Gòn - 658 Điện Biên Phủ",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJx0SFmagodTERT3FobaPWFbs",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Thạnh Mỹ Tây, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.798930799999999,
+     "longitude": 106.719697
+    },
+    "displayName": {
+     "text": "Cầu Sài Gòn - 24(597) - Điện Biên Phủ",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

@@ -8,3 +8,4 @@ map/*.tmp
 __pycache__/
 *.egg-info/
 graphql_debug/
+corpus-local/

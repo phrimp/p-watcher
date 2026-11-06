@@ -1,0 +1,124 @@
+{
+ "query": "quốc lộ 13",
+ "captured_at": "2026-11-06T03:58:18Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "quốc lộ 13, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJN_Qpo3sodTER86wrcemkF50",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "QL13, Thu Duc District, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.838815,
+     "longitude": 106.715317
+    },
+    "displayName": {
+     "text": "Đường Số 3 - 486 Quốc Lộ 13 - Phường Hiệp Bình Phước",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJicv8JjgpdTER9h98Sci1B7Q",
+    "types": [
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "260A QL13, Bình Thạnh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8172445,
+     "longitude": 106.713256
+    },
+    "displayName": {
+     "text": "260A Quốc Lộ 13",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJe9o1AykpdTERe_FEnDkXNZE",
+    "types": [
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "208 QL13, Bình Thạnh, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.8155749,
+     "longitude": 106.71305219999999
+    },
+    "displayName": {
+     "text": "Văn Phòng QL13 Petro Bình Phước",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJEfU4HccndTERbD7urCIX9zc",
+    "types": [
+     "hostel",
+     "lodging",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "520/33/5 QL13, Hiệp Bình, Hồ Chí Minh 70000",
+    "location": {
+     "latitude": 10.8453286,
+     "longitude": 106.72109189999999
+    },
+    "displayName": {
+     "text": "520/33/5 Quốc Lộ 13",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJ5c5OiQMpdTERyIEMAQKfurI",
+    "types": [
+     "supermarket",
+     "grocery_store",
+     "food_store",
+     "food",
+     "store",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "85C QL13, khu phố 3, Hiệp Bình, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.859862699999999,
+     "longitude": 106.72197129999999
+    },
+    "displayName": {
+     "text": "MAXIDI - Quốc Lộ 13 Cũ",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

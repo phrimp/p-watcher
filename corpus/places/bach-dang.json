@@ -1,0 +1,121 @@
+{
+ "query": "Bạch Đằng",
+ "captured_at": "2026-11-06T03:58:20Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "Bạch Đằng, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJUUy_4kbRdDERzDQvsGpmS7E",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Bạch Đằng, Thủ Dầu Một, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.9799346,
+     "longitude": 106.64973839999999
+    },
+    "displayName": {
+     "text": "Công Viên Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJJ6dfY0zbdDERR8NcsbWtx3g",
+    "types": [
+     "police",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "2RV2+285, Tân Uyên, Hồ Chí Minh",
+    "location": {
+     "latitude": 11.042503000000002,
+     "longitude": 106.8008706
+    },
+    "displayName": {
+     "text": "Công An Xã Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJvfr47UzbdDERMHIDLQ-ex8U",
+    "types": [
+     "community_center",
+     "event_venue",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "2RV2+8MR, Tân Uyên, Hồ Chí Minh",
+    "location": {
+     "latitude": 11.043369199999999,
+     "longitude": 106.8016328
+    },
+    "displayName": {
+     "text": "Trung Tâm Văn Hóa Xã Bạch Đằng",
+     "languageCode": "en"
+    }
+   },
+   {
+    "id": "ChIJl__MIgAndTERAbkLwFJ9BWE",
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "10B Tôn Đức Thắng, Sài Gòn, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7731999,
+     "longitude": 106.7067289
+    },
+    "displayName": {
+     "text": "Công viên Bến Bạch Đằng",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJg9jBCLsodTERFXODhJoYOJk",
+    "types": [
+     "primary_school",
+     "school",
+     "educational_institution",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "72, 7 Bạch Đằng, Bình Thạnh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.803716,
+     "longitude": 106.70897289999999
+    },
+    "displayName": {
+     "text": "Trường Tiểu học Bạch Đằng",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,124 @@
+{
+ "query": "đường Võ Chí Công",
+ "captured_at": "2026-11-06T03:58:16Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "đường Võ Chí Công, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJRRqkIJsndTERpdXPeMU7LOs",
+    "types": [
+     "barber_shop",
+     "hair_care",
+     "health",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "454 Đ. Võ Chí Công, Khu Phố 2, Long Trường, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.8016022,
+     "longitude": 106.79427580000001
+    },
+    "displayName": {
+     "text": "454 vo chi công phường phú hữu quận 9",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJCasWLt8mdTERoq2IDtGk1W8",
+    "types": [
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Đ. Võ Chí Công, Tăng Nhơn Phú, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8250925,
+     "longitude": 106.7997011
+    },
+    "displayName": {
+     "text": "Schneider Electric Manufacturing Vietnam",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJodnVjxgmdTERfwGmcA5-0Ns",
+    "types": [
+     "church",
+     "place_of_worship",
+     "association_or_organization",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "RP5J+8HG, Hẻm 76 Quốc Hương, An Khánh, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.8083022,
+     "longitude": 106.7314595
+    },
+    "displayName": {
+     "text": "Nhà Thờ Cụ : Võ Chí Công",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJk66rGxMldTERvXGA-unJIVw",
+    "types": [
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "gò nổi/101 Đ. Võ Chí Công, Long Trường, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7800887,
+     "longitude": 106.78817029999999
+    },
+    "displayName": {
+     "text": "Bãi xe Củ Chi CSC",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJwxVZ4ZUmdTER-fZ4jEU3yBI",
+    "types": [
+     "supermarket",
+     "grocery_store",
+     "food_store",
+     "food",
+     "store",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "454 Đ. Võ Chí Công, Khu Phố 2, Long Trường, Hồ Chí Minh 700000",
+    "location": {
+     "latitude": 10.800786800000001,
+     "longitude": 106.7941757
+    },
+    "displayName": {
+     "text": "Co.op Food Safira Khang Điền",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}

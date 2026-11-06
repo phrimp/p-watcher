@@ -1,0 +1,128 @@
+{
+ "query": "nút giao An Phú",
+ "captured_at": "2026-11-06T03:58:15Z",
+ "request": {
+  "url": "https://places.googleapis.com/v1/places:searchText",
+  "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  "body": {
+   "textQuery": "nút giao An Phú, Thành phố Hồ Chí Minh",
+   "languageCode": "vi",
+   "regionCode": "vn",
+   "pageSize": 5,
+   "locationRestriction": {
+    "rectangle": {
+     "low": {
+      "latitude": 10.3,
+      "longitude": 106.3
+     },
+     "high": {
+      "latitude": 11.6,
+      "longitude": 107.6
+     }
+    }
+   }
+  }
+ },
+ "status_code": 200,
+ "response": {
+  "places": [
+   {
+    "id": "ChIJiS-kIAAndTERPS2PBpP9EEk",
+    "types": [
+     "scenic_spot",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "480a Lương Định Của, Bình Trưng, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7923095,
+     "longitude": 106.7520097
+    },
+    "displayName": {
+     "text": "Nút giao thông An Phú",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJZcncfO7ZdDERqc5mXCR8shA",
+    "types": [
+     "bus_stop",
+     "transit_stop",
+     "transit_station",
+     "transportation_service",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "Khu phố An Phú, An Phú, Thành phố Hồ Chí Minh, Hồ Chí Minh, Việt Nam",
+    "location": {
+     "latitude": 10.947897099999999,
+     "longitude": 106.74049459999999
+    },
+    "displayName": {
+     "text": "Vòng xoay An Phú",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJEXpmmunZdDERx3cDkk4UuBs",
+    "types": [
+     "church",
+     "place_of_worship",
+     "association_or_organization",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "272C/3 Đường 26, Khu Phố 2, An Phú, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.9418172,
+     "longitude": 106.74003569999999
+    },
+    "displayName": {
+     "text": "Nhà Thờ Giáo xứ An Phú",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJJepKy1wrdTERVfhsoX1xvRY",
+    "types": [
+     "courier_service",
+     "tour_agency",
+     "travel_agency",
+     "shipping_service",
+     "transportation_service",
+     "point_of_interest",
+     "service",
+     "establishment"
+    ],
+    "formattedAddress": "E1.30 CELEDON 36, Tân Thắng, Celadon City, Tân Sơn Nhì, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.799735199999999,
+     "longitude": 106.6137139
+    },
+    "displayName": {
+     "text": "XE AN PHÚ SÀI GÒN - QUY NHƠN",
+     "languageCode": "vi"
+    }
+   },
+   {
+    "id": "ChIJp6JoMNQudTERlkVx924U0Yo",
+    "types": [
+     "church",
+     "place_of_worship",
+     "association_or_organization",
+     "point_of_interest",
+     "establishment"
+    ],
+    "formattedAddress": "205/45 Trần Văn Đang, Nhiêu Lộc, Hồ Chí Minh",
+    "location": {
+     "latitude": 10.7859724,
+     "longitude": 106.67268890000001
+    },
+    "displayName": {
+     "text": "Nhà thờ An Phú",
+     "languageCode": "vi"
+    }
+   }
+  ]
+ }
+}
