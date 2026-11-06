@@ -95,6 +95,11 @@ def test_a_path_outside_the_mounted_folder_is_refused(ingest, secrets_root, caps
     (b"\xff\xfe not text", "is not text"),
     (b"c_user=" + SECRET_VALUE.encode(), "is not valid JSON"),
     (b"[]", "holds no cookies"),
+    (json.dumps({"c_user": SECRET_VALUE}).encode(), "is not a list of cookies"),
+    (b"true", "is not a list of cookies"),
+    (b"[1, \"c_user\"]", "has no cookie with a string name and value"),
+    (json.dumps([{"name": "c_user"}]).encode(), "has no cookie with a string name and value"),
+    (json.dumps([{"name": 1, "value": SECRET_VALUE}]).encode(), "has no cookie with a string name and value"),
 ])
 def test_a_file_a_job_could_not_use_is_refused_without_quoting_it(ingest, secrets_root, capsys, content, message):
     path = secrets_root / "facebook" / "burner-1.json"

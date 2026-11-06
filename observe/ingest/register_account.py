@@ -51,8 +51,23 @@ def check_credential_file(platform: str, credentials: str, *, secrets_root: Path
     except json.JSONDecodeError as exc:
         # The decoder's message holds a position, never the document.
         raise CredentialFileError(f"{credentials} is not valid JSON: {exc}") from exc
+    # The shape the Facebook library loads: a list of cookie objects, each with a name and
+    # a value. Messages name the rule that failed, never a cookie.
+    if not isinstance(cookies, list):
+        raise CredentialFileError(
+            f"{credentials} is not a list of cookies: export them as a JSON array of objects"
+        )
     if not cookies:
         raise CredentialFileError(f"{credentials} holds no cookies")
+    if not any(
+        isinstance(cookie, dict)
+        and isinstance(cookie.get("name"), str)
+        and isinstance(cookie.get("value"), str)
+        for cookie in cookies
+    ):
+        raise CredentialFileError(
+            f"{credentials} has no cookie with a string name and value"
+        )
 
 
 def _positive(text: str) -> int:
