@@ -258,6 +258,29 @@ def test_a_read_stopped_early_stays_ok_keeps_the_cursor_and_its_warning_reaches_
     assert state(ingest, VNE.id)["cursor"] is None
 
 
+def test_a_budget_spent_before_any_post_neither_fails_the_run_nor_cools_the_account(
+    ingest, clock, tmp_path
+):
+    # What the scraper does then: exit 0, an empty output file, a warning, no cursor line.
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("[]")
+    account_id = accounts.register(ingest, "facebook_page", "facebook-a", str(cookie), hourly_budget=40)
+    warning = "observe-warning: tintucvtv24: read stopped early (request budget of 1 spent)"
+
+    result = job(
+        ingest, VTV24, clock,
+        fake("--stderr", warning, "--requests", 1, needs_account=True),
+        tmp_path,
+    )
+
+    assert (result.outcome, result.warnings) == ("ok", [warning])
+    after = state(ingest, VTV24.id)
+    assert (after["consecutive_failures"], after["cursor"]) == (0, None)
+    assert ingest.execute(
+        "SELECT state, consecutive_errors FROM ingest.accounts WHERE id = %s", (account_id,)
+    ).fetchone() == ("active", 0)
+
+
 # --- account credentials ---------------------------------------------------------------
 
 

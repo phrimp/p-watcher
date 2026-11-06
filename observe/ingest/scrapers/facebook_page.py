@@ -17,10 +17,14 @@ Cursor: the newest ``creation_time`` read so far, as UTC ISO text
 (``2026-11-04T07:00:51Z``). With a cursor, reading stops after ``OLD_IN_A_ROW`` posts in a
 row older than the cursor minus ``OVERLAP`` (pinned posts and out-of-order timelines
 make a single old post no reason to stop); posts in the overlap are read again so
-their engagement counts are updated in place. The cursor line is written only when the
-read reached the overlap point or the end of the timeline. A read stopped early (by the
-post limit or the request budget) keeps the stored cursor, since older posts are still
-unread, and says so in an ``observe-warning:`` stderr line, which the job prints.
+their engagement counts are updated in place. A read reaching the overlap point or the
+end of the timeline moves the cursor to the newest post. So does a first run (no stored
+cursor), however it stopped: there is no backfill. With a stored cursor, stopping at the
+post limit still moves it (freshness beats completeness for a live feed, and more than
+``MAX_POSTS`` posts between runs only follows a long outage), with an ``observe-warning:``
+stderr line about the gap, which the job prints. Stopping because the budget is spent
+keeps the stored cursor, with the same kind of warning: budgets refill hourly, so the next
+run retries. A run that failed writes no cursor line.
 
 Requests: every HTTP request the library sends is counted (redirect hops included) and
 the count is written to ``$OBSERVE_REQUESTS_FILE`` whatever the outcome; if the program
@@ -29,8 +33,8 @@ request is sent past ``$OBSERVE_REQUEST_BUDGET`` (default ``DEFAULT_BUDGET``): r
 there. Requests are spaced by a jittered delay.
 
 Exit codes (scraper contract):
-- 0: posts were read, or the read finished with none (a read stopped early exits 0 only
-  if it read at least one post);
+- 0: the read ended normally, including a stop at the post limit or a spent budget (even
+  before any post: running out of budget is not an account error or a failed run);
 - 2: the session expired (``SessionExpiredError``): the account is marked dead;
 - 3: rate limited or blocked: HTTP 429, a GraphQL rate-limit/block error, or a
   redirect to a checkpoint page;
@@ -150,7 +154,8 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
     stop_before = since - OVERLAP if since else None
     newest = since
     written = old_in_a_row = 0
-    stopped_early: str | None = None
+    budget_spent: str | None = None
+    post_limit_hit = False
     try:
         profile = fgs.Profile.from_username(ctx, username=ref)
         for post in profile.get_posts():
@@ -170,10 +175,10 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
             if created_at and (newest is None or created_at > newest):
                 newest = created_at
             if written >= MAX_POSTS:
-                stopped_early = f"post limit of {MAX_POSTS} reached"
+                post_limit_hit = True
                 break
     except BudgetSpent as exc:
-        stopped_early = str(exc)
+        budget_spent = str(exc)
     except fgs.SessionExpiredError as exc:
         return _fail(f"{ref}: session expired: {exc}", EXIT_SESSION_EXPIRED)
     except RateLimited as exc:
@@ -190,15 +195,21 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
         # shape surfaces as a lookup error.
         return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}")
 
-    if stopped_early is None:
-        if newest is not None:
-            out.write(json.dumps({"cursor": _iso(newest)}) + "\n")
-    elif written == 0:
-        return _fail(f"{ref}: read stopped early before any post was read: {stopped_early}")
-    else:
+    # A first run has nothing to resume, so any stop sets the cursor: no backfill. With a
+    # stored cursor, a spent budget keeps it (budgets refill hourly, the next run retries).
+    keep_cursor = budget_spent is not None and since is not None
+    if newest is not None and not keep_cursor:
+        out.write(json.dumps({"cursor": _iso(newest)}) + "\n")
+    if budget_spent is not None and (keep_cursor or written == 0):
         print(
-            f"observe-warning: {ref}: read stopped early ({stopped_early}) after {written} posts;"
-            " cursor not moved, older posts are still unread",
+            f"observe-warning: {ref}: read stopped early ({budget_spent}) after {written} posts;"
+            " cursor not moved, the next run retries",
+            file=sys.stderr,
+        )
+    if post_limit_hit and since is not None:
+        print(
+            f"observe-warning: {ref}: read stopped at the post limit of {MAX_POSTS}; cursor moved"
+            " to the newest post, older unread posts may have been missed",
             file=sys.stderr,
         )
     print(f"facebook_page scraper: {ref}: {written} posts, {counter.used} requests", file=sys.stderr)

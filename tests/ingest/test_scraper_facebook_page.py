@@ -130,15 +130,42 @@ def test_a_read_reaching_the_overlap_point_advances_the_cursor(library, program)
     assert result.requests == "9"
 
 
-def test_stopping_at_the_post_limit_keeps_the_cursor_and_says_so(library, program, monkeypatch, capfd):
+def test_a_first_run_stopped_at_the_post_limit_sets_the_cursor(library, program, monkeypatch):
+    # No backfill: following starts from the newest post.
+    posts = timeline()
+    library(posts)
+    monkeypatch.setattr(scraper, "MAX_POSTS", 4)
+
+    result = program(budget=40)
+
+    assert (result.code, len(result.items)) == (0, 4)
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+
+
+def test_a_first_run_stopped_by_the_request_budget_sets_the_cursor(library, program):
+    posts = timeline()
+    library(posts)
+
+    result = program(budget=3)
+
+    assert (result.code, len(result.items), result.requests) == (0, 3, "3")
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+
+
+def test_stopping_at_the_post_limit_advances_a_stored_cursor_and_warns_of_the_gap(
+    library, program, monkeypatch, capfd
+):
+    # Freshness beats completeness: a stale cursor must not stick forever.
     posts = timeline()
     library(posts)
     monkeypatch.setattr(scraper, "MAX_POSTS", 4)
 
     result = program(cursor=iso(posts[-1]["creation_time"]), budget=40)
 
-    assert (result.code, len(result.items), result.cursors) == (0, 4, [])
-    assert "observe-warning: tintucvtv24: read stopped early" in capfd.readouterr().err
+    assert (result.code, len(result.items)) == (0, 4)
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+    err = capfd.readouterr().err
+    assert "observe-warning: tintucvtv24:" in err and "older unread posts may have been missed" in err
 
 
 def test_stopping_at_the_request_budget_keeps_the_cursor_and_says_so(library, program, capfd):
@@ -151,13 +178,23 @@ def test_stopping_at_the_request_budget_keeps_the_cursor_and_says_so(library, pr
     assert "observe-warning: tintucvtv24: read stopped early" in capfd.readouterr().err
 
 
-def test_a_budget_spent_before_any_post_was_read_is_an_error(library, program, capfd):
-    library(timeline())
+@pytest.mark.parametrize("stored", [False, True], ids=["first run", "stored cursor"])
+def test_a_budget_spent_before_any_post_was_read_is_a_warning_not_a_failure(
+    library, program, capfd, stored
+):
+    posts = timeline()
+    library(posts)
 
-    result = program(budget=0)
+    result = program(cursor=iso(posts[0]["creation_time"]) if stored else None, budget=0)
 
-    assert (result.code, result.items, result.cursors, result.requests) == (1, [], [], "0")
-    assert "read stopped early" in capfd.readouterr().err
+    assert (result.code, result.items, result.cursors, result.requests) == (0, [], [], "0")
+    assert "observe-warning: tintucvtv24: read stopped early" in capfd.readouterr().err
+
+
+def test_a_failure_before_any_post_was_read_keeps_its_exit_code(library, program):
+    library(timeline(), fail_after=0, error=fgs.ProfileNotFoundError("gone"))
+
+    assert program(budget=40).code == 4
 
 
 def test_a_post_with_a_creation_time_too_large_for_a_date_is_still_written(library, program):
