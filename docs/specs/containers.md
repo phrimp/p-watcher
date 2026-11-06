@@ -109,7 +109,7 @@ Services:
 | `migrate` | dbmate up | one-shot; the others wait for it to succeed |
 | `db-init` | creates login users; passwords from secrets, dev defaults only in the dev stack | one-shot |
 | `ingest-cron` | scheduler + cron sync + jobs | long-running |
-| `ops` | status, replay, register account, review, any manual job | on demand (`compose run`) |
+| `ops` | status, replay, register account, review, any manual job; waits for `db-init` | on demand (`compose run`) |
 | `backup` | nightly database dump to the backup volume | long-running |
 | `pipeline` (stage 2) | stage workers | long-running |
 | `server` (stage 3) | Go data-access server | long-running |
@@ -158,7 +158,10 @@ scraping and has no route to `edge`.
   `sources.active.yaml`, the last `sources.yaml` it accepted, and job lines pass it as
   `--sources`. Jobs read their config on every run, so with the mounted file an invalid
   edit would keep the schedule but fail every job. The accepted copy is what makes an
-  invalid edit harmless, and on the volume it also survives a restart.
+  invalid edit harmless, and on the volume it also survives a restart. `ops` mounts the
+  volume read-only and its commands read the same copy (`OBSERVE_SOURCES_FILE`; the live
+  file until a first cron sync has made one). `status` says on its first line when the
+  live file differs from the copy or doesn't load.
 - **Health check:** every cron sync touches a `heartbeat` file on the volume, valid YAML or
   not. A fresh heartbeat shows the scheduler is really ticking.
 - **New named volumes belong to root.** The one-shot `volume-init` service, with only
@@ -185,8 +188,11 @@ scraping and has no route to `edge`.
   logged and retried hourly. Dumps older than 14 days go only after a good dump, so backups
   that keep failing never remove the last good ones. The health check turns unhealthy when
   the newest dump is over 26 hours old.
+- **Roles go with each dump:** `pg_dumpall --globals-only --no-role-passwords` writes
+  `observe-<time>.globals.sql` next to `observe-<time>.dump`, kept and removed with it.
 - **Restore** (`make restore DUMP=file [DB=name]`) refuses a database that isn't empty. It
-  creates the group roles a new server lacks; `db-init` then sets up the login users.
+  replays the dump's saved roles first, creating those the server lacks; `db-init` then
+  sets the login users' passwords.
 - **Checked by `make ops-check`:** it restores into an empty database and onto a brand-new
   server, and compares every table's row count and a hash of the inbox.
 - **The volume is on the same host as the database.** Copying dumps off the host is not
