@@ -21,11 +21,12 @@ build:
 
 ## Build, start the stack, migrate the database, create the login users, start nightly backups.
 ## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it.
-## STACK=base starts it too.
+## STACK=base starts it too. Nothing waits on backup: its health needs a first dump, which
+## can take a while on a big database; `docker compose ps` shows it once there.
 up: build
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) run --rm db-init
-	$(COMPOSE) up -d --wait backup
+	$(COMPOSE) up -d backup
 	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron)
 
 ## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
