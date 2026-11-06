@@ -1,5 +1,8 @@
-# Dev overlay: dev passwords, the repo mounted into Python containers, and the database
-# on loopback. OBSERVE_DB_PORT picks the host port; set it empty for a free one.
+# Dev overlay: dev passwords, the working tree's code mounted into Python containers, and
+# the database on loopback. OBSERVE_DB_PORT picks the host port; set it empty for a free one.
+# Only the observe package is mounted, read-only (config comes from the base stack's config
+# mount): never the repo root, which holds secrets/ and .env. Secrets reach a container only
+# through its own secret mounts.
 services:
   postgres:
     ports:
@@ -10,14 +13,14 @@ services:
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - .:/app:ro
+      - ./observe:/app/observe:ro
 
   ops:
     environment:
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - .:/app
+      - ./observe:/app/observe:ro
 
 secrets:
   postgres_password:

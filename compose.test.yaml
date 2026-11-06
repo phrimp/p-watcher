@@ -19,8 +19,14 @@ services:
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"
       HOME: /tmp
+    # What the tests read, read-only; never the repo root, which holds secrets/ and .env.
     volumes:
-      - .:/app:ro
+      - ./observe:/app/observe:ro
+      - ./tests:/app/tests:ro
+      - ./config:/app/config:ro
+      - ./corpus:/app/corpus:ro
+      - ./db:/app/db:ro
+      - ./.gitignore:/app/.gitignore:ro
     tmpfs: [/tmp]
     cap_drop: [ALL]
     networks: [data]
