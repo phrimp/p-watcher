@@ -15,10 +15,15 @@ workdir=$(mktemp -d)
 log="$workdir/compose.log"
 config="$workdir/config"
 facebook="$workdir/facebook"
-mkdir "$config" "$facebook"
+db_secrets="$workdir/db-secrets"
+mkdir "$config" "$facebook" "$db_secrets"
+# The dev passwords, the ingest one saved by a Windows editor: init-users.sh and the Python
+# connection must read it the same way (trailing CR and LF stripped), or no job can log in.
+cp db/dev-secrets/* "$db_secrets/"
+printf '%s\r\n' "$(cat db/dev-secrets/observe_ingest_password)" >"$db_secrets/observe_ingest_password"
 
 export OBSERVE_UID="${OBSERVE_UID:-$(id -u)}" OBSERVE_GID="${OBSERVE_GID:-$(id -g)}"
-export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$facebook"
+export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$facebook" OBSERVE_CHECK_SECRETS_DIR="$db_secrets"
 # Its own image tag: a build in another worktree can't change what this run tests.
 export OBSERVE_PYTHON_IMAGE="observe-python:ops-check-$suffix"
 compose=(docker compose -p "$project" -f compose.yaml -f compose.smoke.yaml)

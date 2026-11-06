@@ -34,12 +34,13 @@ networks:
   data:
     internal: true
 
+# The dev passwords, or copies a check script made (ops-check ends one in CRLF).
 secrets:
   postgres_password:
-    file: ./db/dev-secrets/postgres_password
+    file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/postgres_password
   observe_ingest_password:
-    file: ./db/dev-secrets/observe_ingest_password
+    file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_ingest_password
   observe_pipeline_password:
-    file: ./db/dev-secrets/observe_pipeline_password
+    file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_pipeline_password
   observe_server_password:
-    file: ./db/dev-secrets/observe_server_password
+    file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_server_password

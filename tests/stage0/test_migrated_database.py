@@ -69,10 +69,12 @@ def _without_password(url: str) -> str:
     return urlunsplit(parts._replace(netloc=f"{parts.username}@{parts.hostname}:{parts.port}"))
 
 
-def test_a_part_connects_with_the_password_in_its_secret_file(migrated_db, tmp_path):
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r\n\n", ""], ids=["LF", "CRLF", "CRLF LF", "none"])
+def test_a_part_connects_with_the_password_in_its_secret_file(migrated_db, tmp_path, ending):
+    # The rule db/init-users.sh follows too: trailing CR and LF are not part of the password.
     url = migrated_db["admin_url"]
     secret = tmp_path / "password"
-    secret.write_text(f"{urlsplit(url).password}\n", "utf-8")  # secret files end in a newline
+    secret.write_bytes(f"{urlsplit(url).password}{ending}".encode("utf-8"))
     env = {"DATABASE_INGEST_URL": _without_password(url), "DATABASE_INGEST_PASSWORD_FILE": str(secret)}
 
     with connect("ingest", env=env) as conn:

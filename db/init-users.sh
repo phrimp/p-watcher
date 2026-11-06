@@ -3,11 +3,22 @@
 # Migrations create only the NOLOGIN group roles; passwords live in secret files.
 set -euo pipefail
 
+# A login password is the secret file minus any trailing CR and LF: the same rule as
+# observe.db.connect(), which reads these files on the client side. (The superuser's
+# password follows the postgres image's own rule, trailing LF only, like every other script.)
+login_password() { # file
+  local value
+  value=$(cat "$1" && printf x) || return 1
+  value=${value%x}
+  while [[ $value == *$'\n' || $value == *$'\r' ]]; do value=${value%?}; done
+  printf '%s' "$value"
+}
+
 PGPASSWORD=$(cat /run/secrets/postgres_password)
 export PGPASSWORD
-ingest_pw=$(cat /run/secrets/observe_ingest_password)
-pipeline_pw=$(cat /run/secrets/observe_pipeline_password)
-server_pw=$(cat /run/secrets/observe_server_password)
+ingest_pw=$(login_password /run/secrets/observe_ingest_password)
+pipeline_pw=$(login_password /run/secrets/observe_pipeline_password)
+server_pw=$(login_password /run/secrets/observe_server_password)
 
 psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d observe \
   -v ingest_pw="$ingest_pw" \
