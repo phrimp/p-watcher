@@ -13,7 +13,8 @@ write it to ``ingest.raw_items``:
 Anything that cannot become a stored envelope (unreadable line, parser or adapter
 failure, adapter skip, schema violation, a value the database refuses) is written to
 ``ingest.ingest_errors`` with the reason and the raw content, and counted as
-``invalid``; the other items are still ingested.
+``invalid``; the other items are still ingested. An error already recorded for the source
+is not recorded again when the item is re-read, but it still counts as ``invalid``.
 
 The connection must act as ``ingest_writer``. Each item is written in its own
 transaction (a SAVEPOINT if the caller holds one open), so a bad item rolls back alone.
@@ -114,7 +115,8 @@ def ingest_raw_items(
                 continue
             if isinstance(adapted, Skip):
                 result.nothing_to_read += adapted.nothing_to_read
-                _error(conn, result, run_id, source, entry.line, f"adapt: {adapted.reason}")
+                _error(conn, result, run_id, source, entry.line, f"adapt: {adapted.reason}",
+                       any_raw_content=adapted.nothing_to_read)
                 continue
             env = {**adapted, "payload": entry.value}
             problems = envelope_schema.validate(env)
@@ -207,12 +209,27 @@ def _error(
     source: Source,
     raw_content: str,
     reason: str,
+    *,
+    any_raw_content: bool = False,
 ) -> None:
+    """Count the item as invalid; record it unless this source already has the identical
+    error (re-reads would add one on every run). ``any_raw_content``: the reason alone
+    identifies the item, because its raw line changes between reads (engagement counts)."""
     result.invalid += 1
     conn.execute(
-        "INSERT INTO ingest.ingest_errors (run_id, source_id, raw_content, reason)"
-        " VALUES (%s, %s, %s, %s)",
-        (run_id, source.id, _storable(raw_content), _storable(reason)),
+        """
+        INSERT INTO ingest.ingest_errors (run_id, source_id, raw_content, reason)
+        SELECT %(run)s::bigint, %(source)s::text, %(raw)s::text, %(reason)s::text
+         WHERE NOT EXISTS (
+               SELECT 1 FROM ingest.ingest_errors
+                WHERE source_id = %(source)s
+                  AND md5(reason) = md5(%(reason)s::text) AND reason = %(reason)s
+                  AND (%(any_raw)s::boolean OR raw_content = %(raw)s))
+        """,
+        {
+            "run": run_id, "source": source.id, "raw": _storable(raw_content),
+            "reason": _storable(reason), "any_raw": any_raw_content,
+        },
     )
 
 

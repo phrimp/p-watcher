@@ -154,6 +154,42 @@ def test_a_lost_database_connection_fails_the_run_instead_of_becoming_item_error
     assert admin_conn.execute("SELECT count(*) FROM ingest.ingest_errors").fetchone() == (0,)
 
 
+def test_a_photo_only_post_read_again_adds_no_second_error_even_with_new_counts(ingest, tmp_path):
+    post = {**vtv24_items()[1], "text": None}
+    first = write_output(tmp_path / "a.jsonl", [{**post, "comments_count": 1}])
+    # The re-read inside the overlap: engagement has moved, so the raw line differs.
+    again = write_output(tmp_path / "b.jsonl", [{**post, "comments_count": 9}])
+
+    results = [ingest_output(ingest, VTV24, path, fetched_at=FETCHED_AT) for path in (first, again, again)]
+
+    assert [r.invalid for r in results] == [1, 1, 1]
+    [(raw, reason)] = error_rows(ingest)
+    assert '"comments_count": 1' in raw
+    assert post["id"] in reason
+
+
+def test_the_same_bad_item_read_again_adds_no_second_error_and_other_bad_items_do(ingest, tmp_path):
+    cut_off = tmp_path / "cut.jsonl"
+    cut_off.write_text('{"item": {"xml": "<item>\n', encoding="utf-8")
+    other = tmp_path / "other.jsonl"
+    other.write_text('{"item": {"xml": "<channel>\n', encoding="utf-8")
+
+    for path in (cut_off, cut_off, other):
+        assert ingest_output(ingest, VNE, path, fetched_at=FETCHED_AT).invalid == 1
+
+    assert [raw for raw, _ in error_rows(ingest)] == ['{"item": {"xml": "<item>', '{"item": {"xml": "<channel>']
+
+
+def test_the_same_bad_item_from_another_source_is_recorded_for_that_source(ingest, tmp_path):
+    cut_off = tmp_path / "cut.jsonl"
+    cut_off.write_text('{"item": {"xml": "<item>\n', encoding="utf-8")
+
+    for source in (VNE, VTV24):
+        ingest_output(ingest, source, cut_off, fetched_at=FETCHED_AT)
+
+    assert len(error_rows(ingest)) == 2
+
+
 def test_one_media_url_with_whitespace_is_dropped_and_the_article_kept(ingest, tmp_path):
     good = "https://i1-vnexpress.vnecdn.net/2026/11/06/good.jpg"
     bad = "https://i1-vnexpress.vnecdn.net/2026/11/06/bad name.jpg"
