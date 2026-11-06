@@ -8,6 +8,8 @@ dependencies = [
     "python-dotenv>=1.0",
     "google-auth>=2.30",
     "requests>=2.31",  # transport for google-auth token refresh
+    "psycopg[binary]>=3.2",  # Postgres driver (ingest, pipeline, test harness)
+    "pyyaml>=6.0",  # sources.yaml, corpus manifest, quality config
     # Pinned to the exact commit that was reviewed before handing it Facebook cookies.
     # Do not bump without re-reviewing: this code holds a logged-in session.
     "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@c475eb4b75d18ea099aa63521f673d94a06195c5",
