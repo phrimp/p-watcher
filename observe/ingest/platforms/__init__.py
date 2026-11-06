@@ -1,0 +1,42 @@
+"""Platform modules: one parser + adapter per platform (ingestion spec, "Platform modules").
+
+Each platform module provides:
+
+- ``parse(raw_item) -> list[record]``: one raw item (a line of scraper output) into
+  platform records. Raises ``ParseError`` when the raw item is unreadable.
+- ``adapt(record, source, fetched_at) -> dict | Skip``: a record into an envelope
+  (every field except ``payload``, which the ingest runner sets to the raw item), or a
+  ``Skip`` with the reason the record cannot become an envelope.
+"""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass
+from types import ModuleType
+
+
+class ParseError(ValueError):
+    """A raw item the platform's parser cannot read."""
+
+
+@dataclass(frozen=True)
+class Skip:
+    reason: str
+
+
+class UnknownPlatform(LookupError):
+    pass
+
+
+_MODULES = {"rss": "observe.ingest.platforms.rss"}
+
+
+def get(platform: str) -> ModuleType:
+    try:
+        name = _MODULES[platform]
+    except KeyError:
+        raise UnknownPlatform(
+            f"no parser/adapter for platform {platform!r} (have: {', '.join(sorted(_MODULES))})"
+        ) from None
+    return importlib.import_module(name)

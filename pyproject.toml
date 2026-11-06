@@ -27,7 +27,10 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["observe", "observe.sources", "observe.db", "observe.ingest"]
+packages = ["observe", "observe.sources", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms"]
+
+[tool.setuptools.package-data]
+"observe.ingest" = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

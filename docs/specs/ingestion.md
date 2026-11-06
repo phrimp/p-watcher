@@ -125,7 +125,7 @@ in `sources.yaml`. Nothing downstream changes.
   9. Write the fetch run.
 - **Scraper contract**:
   - An executable invoked with the source reference, the last cursor, a credential file path (when leased) and an output path.
-  - It writes raw items (one per line) and the next cursor to the output location.
+  - It writes raw items (one per line) and the next cursor to the output location, in the scraper output file format below.
   - Exit codes:
 
     | Code | Meaning |
@@ -137,9 +137,17 @@ in `sources.yaml`. Nothing downstream changes.
     | other | error |
 
   - It receives no database access.
+- **Scraper output file** (`observe/ingest/scraper_output.py` reads and writes it):
+  - JSON Lines, UTF-8, `\n`-separated; blank lines are ignored. Each line is one JSON object, exactly one of:
+    - `{"item": <raw item>}`: one raw item, any JSON value in the platform's own format. It is stored verbatim as the envelope's `payload`, so replay can parse it again.
+    - `{"cursor": "<string>"}` or `{"cursor": null}`: the next cursor, or clear it. At most one cursor line, anywhere in the file. No cursor line keeps the stored cursor.
+  - Scrapers write and flush items as they go. When a scraper is killed or exits non-zero, every complete line is still ingested (`partial`). An unreadable or truncated line becomes an ingest error; the rest of the file is kept.
+  - An empty file is valid: no items, cursor unchanged. A missing or non-UTF-8 file, or two cursor lines, fails the whole file.
+  - `rss` raw item: `{"xml": "<item>…</item>"}`, the feed's `<item>` element serialized on its own with its namespace declarations (`observe.ingest.platforms.rss.split_feed` builds these from a feed body; a body that isn't RSS raises `FeedError`, which the scraper reports as exit code 4).
 - **Platform modules (parser + adapter)**:
   - One per platform, selected by the source's platform.
-  - `parse(raw output)` yields platform records. `adapt(record, source)` returns an envelope or a skip with a reason.
+  - `parse(raw item)` returns platform records. `adapt(record, source, fetched_at)` returns an envelope (without `payload`, which ingest sets to the raw item) or a skip with a reason. A skip is recorded as an ingest error.
+  - The author label comes from the source's optional `label` in `sources.yaml` (page or outlet name), never from the item.
   - The first two platforms are `rss` and `facebook_page`, which gives the seam two adapters. `facebook_group` and `web` (Scrapling) follow.
 - **Ingest**:
   - Validates envelopes against the JSON schema.
@@ -154,6 +162,10 @@ in `sources.yaml`. Nothing downstream changes.
 - **Status**: reads source state, fetch runs and accounts, and prints health. It also writes alert lines (3 failures in a row, expired session) to the log. Push notifications come later.
 
 ### Envelope (version 1)
+
+The published JSON schema is `observe/ingest/schemas/envelope.v1.json` (draft 2020-12).
+Times are UTC strings ending in `Z`. `content_hash` is SHA-256 over the JSON array
+`[title, text]`.
 
 Fields:
 - `schema_version`

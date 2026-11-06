@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-observe.local/schemas/envelope.v1.json",
+  "title": "Ingest envelope, version 1",
+  "description": "One post or comment as it crosses into the inbox (ingest.raw_items). Every platform adapter, in-process or out-of-process, produces exactly this shape. Spec: docs/specs/ingestion.md, 'Envelope (version 1)'. Times are UTC ISO 8601 strings ending in 'Z'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "source_id", "item_kind", "external_id", "parent_external_id",
+    "url", "title", "text", "published_at", "published_at_estimated", "author_label",
+    "engagement", "media_urls", "fetched_at", "payload"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "source_id": {
+      "description": "The source's id in sources.yaml.",
+      "type": "string", "minLength": 1
+    },
+    "item_kind": {"enum": ["post", "comment"]},
+    "external_id": {
+      "description": "Stable id of the item within its source.",
+      "type": "string", "minLength": 1
+    },
+    "parent_external_id": {
+      "description": "external_id of the parent post; required for comments, null for posts.",
+      "type": ["string", "null"], "minLength": 1
+    },
+    "url": {
+      "description": "Canonical URL (tracking parameters and fragment removed).",
+      "type": "string", "pattern": "^https?://[^\\s]+$"
+    },
+    "title": {
+      "description": "HTML-unescaped, whitespace-normalized; null when the platform has no title.",
+      "type": ["string", "null"], "minLength": 1
+    },
+    "text": {
+      "description": "HTML-unescaped, markup-free, whitespace-normalized body; null when empty.",
+      "type": ["string", "null"], "minLength": 1
+    },
+    "published_at": {
+      "description": "Publication time in UTC; the fetch time when published_at_estimated is true.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "published_at_estimated": {"type": "boolean"},
+    "author_label": {
+      "description": "Page or outlet name only; null for private people.",
+      "type": ["string", "null"], "minLength": 1
+    },
+    "engagement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reactions": {"type": "integer", "minimum": 0},
+        "comments": {"type": "integer", "minimum": 0},
+        "shares": {"type": "integer", "minimum": 0},
+        "views": {"type": "integer", "minimum": 0}
+      }
+    },
+    "media_urls": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^https?://[^\\s]+$"}
+    },
+    "fetched_at": {
+      "description": "When the scraper fetched the item, UTC.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "payload": {
+      "description": "The raw item exactly as the scraper wrote it (one line of its output); replay re-parses it."
+    }
+  },
+  "allOf": [
+    {
+      "description": "A comment names its parent post; a post has none.",
+      "if": {"properties": {"item_kind": {"const": "comment"}}},
+      "then": {"properties": {"parent_external_id": {"type": "string"}}},
+      "else": {"properties": {"parent_external_id": {"type": "null"}}}
+    },
+    {
+      "description": "An item says something: a title or a text.",
+      "anyOf": [
+        {"properties": {"title": {"type": "string"}}},
+        {"properties": {"text": {"type": "string"}}}
+      ]
+    }
+  ]
+}
