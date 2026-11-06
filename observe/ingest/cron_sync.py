@@ -8,19 +8,26 @@ one line per enabled source, the block runs cron sync every minute and, when
 configured, payload retention once a day (``RETENTION_SCHEDULE``). Invalid YAML raises
 CronSyncError and the caller keeps the old crontab.
 
-The CLI (`observe-cron-sync`) reads the real crontab with `crontab -l` and writes
-it with `crontab -`, only when the block changed. `--dry-run` prints instead.
+The CLI (`observe-cron-sync --crontab PATH`) works on the crontab file supercronic runs,
+on the `cron-state` volume. Only when the block changed does it replace that file by
+rename; supercronic runs with `-inotify` and reloads when the old file goes (see
+docs/specs/containers.md). Next to the crontab it keeps `sources.active.yaml`, the last
+sources.yaml it accepted, which is the file the job lines read, and a `heartbeat` touched
+on every run for the container's health check. With no valid sources.yaml and no crontab
+yet, it installs a crontab holding only the sync line, so fixing the file recovers the
+schedule. `--dry-run` prints instead of writing.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import shlex
-import subprocess
 import sys
-from dataclasses import dataclass
+import tempfile
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from observe.ingest.registry import RegistryError, Source, parse_sources
@@ -29,6 +36,8 @@ BEGIN_MARKER = "# BEGIN observe-managed block (written by observe-cron-sync, do 
 END_MARKER = "# END observe-managed block"
 # Payload retention: once a day, off the hour when most source lines fire.
 RETENTION_SCHEDULE = "17 3 * * *"
+ACTIVE_SOURCES_NAME = "sources.active.yaml"
+HEARTBEAT_NAME = "heartbeat"
 _BEGIN_RE = re.compile(re.escape(BEGIN_MARKER) + r" sources-sha256=([0-9a-f]{64})$")
 
 
@@ -124,73 +133,96 @@ def _find_block(lines: list[str]) -> tuple[int, int] | None:
     return begins[0], ends[0]
 
 
-# --- CLI: the only part that touches the real crontab -----------------------------
+# --- CLI: the only part that touches files --------------------------------------------
 
 
-def _run_crontab(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+def bootstrap_crontab(settings: CronSettings) -> str:
+    """The crontab for a first start without a valid sources.yaml: just the sync line, so
+    fixing the file brings the schedule up. Its hash matches no real file's."""
+    block = _render_block([], _block_hash("\0no accepted sources.yaml yet", settings),
+                          replace(settings, retention_command=None))
+    return "\n".join(block) + "\n"
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """Replace ``path`` by rename, so a reader sees the old file or the new one, never half."""
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        return subprocess.run(["crontab", *args], input=stdin, capture_output=True, text=True, check=False)
-    except FileNotFoundError as exc:
-        raise CronSyncError("the 'crontab' command is not installed (install cronie or cron)") from exc
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
-def _read_crontab() -> str:
-    proc = _run_crontab(["-l"])
-    if proc.returncode == 0:
-        return proc.stdout
-    if "no crontab for" in proc.stderr:
-        return ""
-    raise CronSyncError(f"crontab -l failed (exit {proc.returncode}): {proc.stderr.strip()}")
-
-
-def _write_crontab(text: str) -> None:
-    proc = _run_crontab(["-"], stdin=text)
-    if proc.returncode != 0:
-        raise CronSyncError(f"crontab - failed (exit {proc.returncode}): {proc.stderr.strip()}")
-
-
-def default_settings(sources_path: Path) -> CronSettings:
-    # cron runs with a minimal PATH and $HOME as working directory, so use absolute
-    # paths to this venv's scripts and to sources.yaml.
+def default_settings(sources_path: Path, active_path: Path, crontab_path: Path) -> CronSettings:
+    # Absolute paths to this environment's scripts, whatever PATH a job starts with. Jobs
+    # read the copy of sources.yaml that cron sync accepted, so a typo in the file can't
+    # stop the running schedule from polling.
     bin_dir = Path(sys.executable).parent
     return CronSettings(
-        job_command=" ".join(
-            shlex.quote(part)
-            for part in (str(bin_dir / "observe-job"), "--sources", str(sources_path.resolve()))
+        job_command=shlex.join([str(bin_dir / "observe-job"), "--sources", str(active_path)]),
+        sync_command=shlex.join(
+            [str(bin_dir / "observe-cron-sync"), "--sources", str(sources_path), "--crontab", str(crontab_path)]
         ),
-        sync_command=" ".join(
-            shlex.quote(part)
-            for part in (str(bin_dir / "observe-cron-sync"), "--sources", str(sources_path.resolve()))
-        ),
-        retention_command=" ".join(
-            shlex.quote(part)
-            for part in (str(bin_dir / "observe-retention"), "--sources", str(sources_path.resolve()))
-        ),
+        retention_command=shlex.join([str(bin_dir / "observe-retention")]),
     )
+
+
+def _sync(sources_path: Path, crontab_path: Path, dry_run: bool) -> int:
+    active_path = crontab_path.with_name(ACTIVE_SOURCES_NAME)
+    settings = default_settings(sources_path, active_path, crontab_path)
+    if not dry_run:
+        crontab_path.with_name(HEARTBEAT_NAME).touch()
+    try:
+        current: str | None = crontab_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        current = None
+
+    try:
+        sources_yaml = sources_path.read_text(encoding="utf-8")
+        result = sync_crontab(sources_yaml, current or "", settings)
+    except (OSError, UnicodeDecodeError, CronSyncError) as exc:
+        print(f"observe-cron-sync: {exc}", file=sys.stderr)
+        if current is None and not dry_run:
+            _replace_file(crontab_path, bootstrap_crontab(settings))
+            print(f"observe-cron-sync: no earlier crontab: {crontab_path} now only runs cron sync",
+                  file=sys.stderr)
+        return 1
+
+    if dry_run:
+        sys.stdout.write(result.crontab)
+        print(f"# dry run: {'would change' if result.changed else 'no change'}", file=sys.stderr)
+        return 0
+    # The copy goes first: a job started from the new crontab must find the file it names.
+    # A crash between the two only means the next sync rewrites the crontab.
+    if result.changed or not active_path.exists():
+        _replace_file(active_path, sources_yaml)
+    if result.changed:
+        _replace_file(crontab_path, result.crontab)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="observe-cron-sync", description="Sync the observe-managed crontab block from sources.yaml."
     )
-    parser.add_argument("--sources", type=Path, default=Path("sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--crontab", type=Path, required=True, help="the crontab file the scheduler runs")
     parser.add_argument(
         "--dry-run", action="store_true", help="print the resulting crontab instead of installing it"
     )
     args = parser.parse_args(argv)
 
     try:
-        sources_yaml = args.sources.read_text(encoding="utf-8")
-        result = sync_crontab(sources_yaml, _read_crontab(), default_settings(args.sources))
-        if args.dry_run:
-            sys.stdout.write(result.crontab)
-            print(f"# dry run: {'would change' if result.changed else 'no change'}", file=sys.stderr)
-        elif result.changed:
-            _write_crontab(result.crontab)
-    except (OSError, CronSyncError) as exc:
+        return _sync(args.sources.resolve(), args.crontab.resolve(), args.dry_run)
+    except OSError as exc:
         print(f"observe-cron-sync: {exc}", file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":

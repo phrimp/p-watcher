@@ -31,7 +31,7 @@ from facebook_captures import raw_items, write_output
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FAKE_SCRAPER = Path(__file__).with_name("fake_scraper.py")
-SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+SOURCES = registry.load_sources(REPO_ROOT / "config" / "sources.yaml")
 THANHNIEN = registry.get_source(SOURCES, "rss.thanhnien.thoi-su")
 VTV24 = registry.get_source(SOURCES, "fb.tintucvtv24")
 FETCHED_AT = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)
@@ -270,7 +270,7 @@ def test_the_replay_command_exits_1_with_a_clear_message_when_the_source_is_lock
 ):
     monkeypatch.setenv("DATABASE_INGEST_URL", migrated_db["admin_url"])
     monkeypatch.setenv("OBSERVE_LOCK_DIR", str(tmp_path))
-    argv = ["--source", THANHNIEN.id, "--since", "2026-01-01", "--sources", str(REPO_ROOT / "sources.yaml")]
+    argv = ["--source", THANHNIEN.id, "--since", "2026-01-01", "--sources", str(REPO_ROOT / "config" / "sources.yaml")]
 
     with source_lock(tmp_path, THANHNIEN.id) as held:
         assert held

@@ -4,7 +4,7 @@ fake clock, against a migrated database.
 
 What a caller can see is checked: the job's result, fetch-run records, source state,
 inbox rows and the account pool's rows. Expected counts come from the recordings
-(vnexpress 2026-11-06: 60 items; tuoitre: 30 items), checked by hand in seam 1.
+(vnexpress 2026-11-06: 60 items; tuoitre: 50 items), checked by hand in seam 1.
 """
 
 from __future__ import annotations
@@ -23,10 +23,13 @@ import pytest
 from observe import corpus
 from observe.ingest import accounts, registry, scraper_output
 from observe.ingest.job import ScraperSpec, run_job
+from observe.ingest.job import main as job_main
+from observe.ingest.replay import main as replay_main
+from observe.ingest.status import main as status_main
 from observe.ingest.platforms import rss
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+SOURCES = registry.load_sources(REPO_ROOT / "config" / "sources.yaml")
 VNE = registry.get_source(SOURCES, "rss.vnexpress.thoi-su")  # interval 20, hot 10
 TUOITRE = registry.get_source(SOURCES, "rss.tuoitre.thoi-su")
 # The newest item's link in the vnexpress recording, copied by hand from the XML.
@@ -538,3 +541,26 @@ def test_rss_scraper_program_reports_http_429_as_rate_limited(ingest, clock, fee
     result = run_job(ingest, local(VNE, url), clock=clock, lock_dir=tmp_path)
 
     assert (result.outcome, result.exit_code) == ("failed", 3)
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        (job_main, ["rss.vnexpress.thoi-su"]),
+        (status_main, []),
+        (replay_main, ["--source", "rss.vnexpress.thoi-su", "--since", "2026-01-01"]),
+    ],
+    ids=["observe-job", "observe-status", "observe-replay"],
+)
+def test_commands_take_their_database_url_from_the_environment_never_from_an_env_file(
+    command, args, tmp_path, monkeypatch, capsys
+):
+    # Compose sets the environment per service; a .env beside the file must change nothing.
+    monkeypatch.delenv("DATABASE_INGEST_URL", raising=False)
+    sources = tmp_path / "sources.yaml"
+    sources.write_text((REPO_ROOT / "config" / "sources.yaml").read_text("utf-8"), "utf-8")
+    (tmp_path / ".env").write_text("DATABASE_INGEST_URL=postgres://nobody@nowhere.invalid/x\n", "utf-8")
+
+    assert command([*args, "--sources", str(sources)]) == 1
+
+    assert "DATABASE_INGEST_URL is not set" in capsys.readouterr().err

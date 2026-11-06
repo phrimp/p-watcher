@@ -111,11 +111,13 @@ in `sources.yaml`. Nothing downstream changes.
   - Re-read at the start of every job, with no long-lived process.
   - Invalid YAML fails loudly. The cron-sync module keeps the last good crontab.
 - **Cron sync**:
-  - Generates one cron line per enabled source inside a marked, tool-managed block of the crontab. The crontab is a file on the `cron-state` volume, run by supercronic. Cron sync replaces it atomically and triggers the scheduler's reload.
+  - Generates one cron line per enabled source inside a marked, tool-managed block of the crontab. The crontab is a file on the `cron-state` volume, run by supercronic. Cron sync replaces it by rename, which makes supercronic (`-inotify`) reload it.
   - The tick is the source's hot interval, or its interval if it has no hot interval.
   - A cron line runs cron sync every minute. It does nothing when the YAML's hash is unchanged, which is how reload works.
+  - Next to the crontab it keeps `sources.active.yaml`, the last file it accepted, and job lines read that copy. An invalid edit therefore keeps both the schedule and the jobs running.
+  - With an invalid or missing `sources.yaml` and no crontab yet, it installs a crontab holding just the sync line, so fixing the file recovers the schedule.
 - **Job runner**: the only module cron calls. For one source, in order:
-  1. Read config.
+  1. Read config (from cron, the accepted copy of `sources.yaml`).
   2. Take a per-source file lock. If it's held, end as `skipped_locked`.
   3. Check the source is due. If not, exit with no record.
   4. Lease an account if the platform needs one. If none is available, end as `skipped_no_account`.

@@ -13,16 +13,22 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up down db-migrate db-users db-reset psql test lock
+.PHONY: build up cron down db-migrate db-users db-reset psql test smoke lock
 
 ## Build the images.
 build:
 	$(COMPOSE) --profile tools build
 
-## Build, start the stack, migrate the database, create the login users.
+## Build, start the stack, migrate the database, create the login users. The dev stack stops
+## there, since the scheduler polls real sources: `make cron` starts it. STACK=base starts it too.
 up: build
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) run --rm db-init
+	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron)
+
+## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
+cron:
+	$(COMPOSE) up -d --wait --build ingest-cron
 
 ## Stop the stack. Volumes are kept.
 down:
@@ -52,6 +58,10 @@ test:
 	cleanup() { $$compose down -v --remove-orphans --timeout 5; }; \
 	trap cleanup EXIT; trap 'exit 130' INT TERM; \
 	$$compose run --rm --build test python -m pytest -q -p no:cacheprovider $(T)
+
+## The stack smoke test: a clean stack, real scheduler ticks, recorded feeds. Several minutes.
+smoke:
+	@bash scripts/smoke.sh
 
 ## Regenerate the lock files from pyproject.toml, in a container.
 LOCK_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -v $(CURDIR):/src -w /src observe-lock-tools:local

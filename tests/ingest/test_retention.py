@@ -18,7 +18,7 @@ from observe.ingest.retention import remove_old_error_content, remove_old_payloa
 from observe.ingest.runner import ingest_output
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-VNE = registry.get_source(registry.load_sources(REPO_ROOT / "sources.yaml"), "rss.vnexpress.thoi-su")
+VNE = registry.get_source(registry.load_sources(REPO_ROOT / "config" / "sources.yaml"), "rss.vnexpress.thoi-su")
 FETCHED_AT = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)
 VNE_FIRST_URL = (
     "https://vnexpress.net/tong-bi-thu-chu-tich-nuoc-chuan-bi-co-so-nghien-cuu-sua-doi-"
@@ -124,7 +124,7 @@ def test_the_retention_command_removes_old_payloads_and_old_error_content(
     admin_conn.execute("UPDATE ingest.ingest_errors SET created_at = now() - interval '31 days'")
     admin_conn.execute("UPDATE ingest.raw_items SET first_seen_at = now() - interval '31 days'")
 
-    assert retention_main(["--sources", str(REPO_ROOT / "sources.yaml")]) == 0
+    assert retention_main([]) == 0
 
     assert admin_conn.execute("SELECT count(*) FROM ingest.raw_items WHERE payload IS NOT NULL").fetchone() == (0,)
     assert error_row(admin_conn)[1] is None

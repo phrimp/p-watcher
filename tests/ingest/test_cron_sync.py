@@ -1,18 +1,20 @@
 """Seam 3 (docs/specs/ingestion.md, Testing Decisions): cron sync.
 
 sources.yaml text + existing crontab text -> new crontab text, or an error that
-leaves the crontab untouched. Never touches a real crontab.
+leaves the crontab untouched. The command line works on a crontab file in a temporary folder.
 """
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from observe.ingest.cron_sync import CronSettings, CronSyncError, sync_crontab
+from observe.ingest.cron_sync import main as cron_sync_main
 
 REPO = Path(__file__).resolve().parents[2]
-REAL_SOURCES = (REPO / "sources.yaml").read_text(encoding="utf-8")
+REAL_SOURCES = (REPO / "config" / "sources.yaml").read_text(encoding="utf-8")
 
 SETTINGS = CronSettings(
     job_command="/opt/observe/bin/observe-job",
@@ -175,3 +177,152 @@ def test_a_block_written_before_retention_existed_is_rewritten_with_the_same_yam
     assert result.changed
     assert "17 3 * * * /opt/observe/bin/observe-retention" in result.crontab
     assert result.crontab.count("# BEGIN observe-managed") == 1
+
+
+# --- the command line: the crontab is a file on the cron-state volume ---------------------
+
+
+@pytest.fixture
+def cron_dirs(tmp_path):
+    config = tmp_path / "config"
+    state = tmp_path / "cron-state"
+    config.mkdir()
+    state.mkdir()
+    return SimpleNamespace(
+        sources=config / "sources.yaml",
+        crontab=state / "crontab",
+        active=state / "sources.active.yaml",
+        heartbeat=state / "heartbeat",
+        state=state,
+    )
+
+
+def run_sync(dirs, *extra):
+    return cron_sync_main(["--sources", str(dirs.sources), "--crontab", str(dirs.crontab), *extra])
+
+
+def active_lines(crontab: Path) -> list[str]:
+    return [l for l in crontab.read_text("utf-8").splitlines() if l and not l.startswith("#")]
+
+
+def test_a_valid_file_installs_the_crontab_and_the_jobs_read_the_accepted_copy(cron_dirs):
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+
+    assert run_sync(cron_dirs) == 0
+
+    assert cron_dirs.active.read_text("utf-8") == REAL_SOURCES
+    lines = active_lines(cron_dirs.crontab)
+    assert lines[0].startswith("* * * * * ")
+    assert lines[0].endswith(f"observe-cron-sync --sources {cron_dirs.sources} --crontab {cron_dirs.crontab}")
+    assert lines[1].startswith("17 3 * * * ") and lines[1].endswith("observe-retention")
+    assert lines[2].startswith("*/10 * * * * ")
+    assert lines[2].endswith(f"observe-job --sources {cron_dirs.active} rss.vnexpress.thoi-su")
+    assert len(lines) == 2 + 9  # the real file has nine enabled sources
+
+
+def test_a_sync_with_nothing_new_leaves_the_file_alone(cron_dirs):
+    # An untouched file means no reload: the scheduler watches this file.
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+    before = cron_dirs.crontab.stat()
+
+    assert run_sync(cron_dirs) == 0
+
+    after = cron_dirs.crontab.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+
+
+def test_a_change_replaces_the_crontab_by_rename_and_leaves_no_temporary_files(cron_dirs):
+    # A rename, so the scheduler never reads half a file and -inotify sees the old file go.
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+    old_inode = cron_dirs.crontab.stat().st_ino
+    keep_open = cron_dirs.crontab.open()  # holds the inode, so its number can't be reused
+    edited = REAL_SOURCES.replace("interval_minutes: 30\n", "interval_minutes: 60\n")
+    cron_dirs.sources.write_text(edited, "utf-8")
+
+    assert run_sync(cron_dirs) == 0
+    keep_open.close()
+
+    assert cron_dirs.crontab.stat().st_ino != old_inode
+    assert "0 * * * * " in cron_dirs.crontab.read_text("utf-8")
+    assert cron_dirs.active.read_text("utf-8") == edited
+    assert sorted(p.name for p in cron_dirs.state.iterdir()) == ["crontab", "heartbeat", "sources.active.yaml"]
+
+
+def test_an_invalid_file_is_reported_and_keeps_the_schedule_and_the_copy_jobs_read(cron_dirs, capsys):
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+    crontab_before = cron_dirs.crontab.read_text("utf-8")
+    inode_before = cron_dirs.crontab.stat().st_ino
+    cron_dirs.sources.write_text("sources: [\n", "utf-8")
+
+    assert run_sync(cron_dirs) == 1
+
+    assert "not valid YAML" in capsys.readouterr().err
+    assert cron_dirs.crontab.read_text("utf-8") == crontab_before
+    assert cron_dirs.crontab.stat().st_ino == inode_before
+    assert cron_dirs.active.read_text("utf-8") == REAL_SOURCES
+
+
+def test_a_lost_copy_is_written_again_even_when_the_crontab_is_current(cron_dirs):
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+    cron_dirs.active.unlink()
+
+    assert run_sync(cron_dirs) == 0
+
+    assert cron_dirs.active.read_text("utf-8") == REAL_SOURCES
+
+
+@pytest.mark.parametrize("broken", ["invalid", "missing"])
+def test_with_a_bad_file_and_no_crontab_only_the_sync_line_is_installed_and_fixing_recovers(
+    cron_dirs, capsys, broken
+):
+    if broken == "invalid":
+        cron_dirs.sources.write_text("sources: [\n", "utf-8")
+
+    assert run_sync(cron_dirs) == 1
+
+    assert capsys.readouterr().err != ""
+    lines = active_lines(cron_dirs.crontab)
+    assert len(lines) == 1
+    assert lines[0].startswith("* * * * * ")
+    assert lines[0].endswith(f"observe-cron-sync --sources {cron_dirs.sources} --crontab {cron_dirs.crontab}")
+    assert not cron_dirs.active.exists()
+
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+
+    assert len(active_lines(cron_dirs.crontab)) == 2 + 9
+    assert cron_dirs.crontab.read_text("utf-8").count("# BEGIN observe-managed") == 1
+
+
+def test_a_missing_file_with_a_crontab_keeps_it(cron_dirs, capsys):
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+    assert run_sync(cron_dirs) == 0
+    before = cron_dirs.crontab.read_text("utf-8")
+    cron_dirs.sources.unlink()
+
+    assert run_sync(cron_dirs) == 1
+
+    assert capsys.readouterr().err != ""
+    assert cron_dirs.crontab.read_text("utf-8") == before
+
+
+def test_every_sync_records_a_heartbeat_even_when_the_file_is_invalid(cron_dirs):
+    # The container's health check reads it: the scheduler is alive and still ticking.
+    cron_dirs.sources.write_text("sources: [\n", "utf-8")
+
+    assert run_sync(cron_dirs) == 1
+
+    assert cron_dirs.heartbeat.exists()
+
+
+def test_a_dry_run_prints_the_crontab_and_writes_nothing(cron_dirs, capsys):
+    cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
+
+    assert run_sync(cron_dirs, "--dry-run") == 0
+
+    assert "observe-job" in capsys.readouterr().out
+    assert list(cron_dirs.state.iterdir()) == []

@@ -1,0 +1,45 @@
+# Smoke overlay (`make smoke`): a throwaway database and a small container serving recorded
+# corpus RSS in place of the outlets. The stack's network is internal, so no container in it
+# can reach the internet: nothing here can make a live Facebook or outlet request.
+services:
+  postgres:
+    restart: "no"
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data:size=1g
+
+  feed:
+    image: ${OBSERVE_PYTHON_IMAGE:-observe-python:local}
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    command: ["python", "-m", "http.server", "8000", "--directory", "/corpus/rss"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+    volumes:
+      - ./corpus/rss:/corpus/rss:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/').close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  ingest-cron:
+    depends_on:
+      feed:
+        condition: service_healthy
+
+networks:
+  data:
+    internal: true
+
+secrets:
+  postgres_password:
+    file: ./db/dev-secrets/postgres_password
+  observe_ingest_password:
+    file: ./db/dev-secrets/observe_ingest_password
+  observe_pipeline_password:
+    file: ./db/dev-secrets/observe_pipeline_password
+  observe_server_password:
+    file: ./db/dev-secrets/observe_server_password

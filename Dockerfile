@@ -1,6 +1,18 @@
 # Targets: `runtime` (default) and `dev` (runtime contents + pytest, git, dbmate).
 # Layers holding dependencies come before the source, so a code change rebuilds little.
 
+# supercronic, the scheduler in the cron container. ADD --checksum fails the build on any
+# other bytes. The sha256 values are of the v0.2.51 release binaries, whose sha1 was checked
+# against the release notes. Only the stage for the build's architecture runs.
+ARG TARGETARCH
+FROM scratch AS supercronic-amd64
+ADD --checksum=sha256:cc232108374e8e2b537045f2d5eaa1229f619db314c3ba6a14d38b35dc0aa123 --chmod=755 \
+    https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-amd64 /supercronic
+FROM scratch AS supercronic-arm64
+ADD --checksum=sha256:4ae22576a78223d8ccdf5f3b3660a5cbb5288416bf0ca96afc4a36d195932b94 --chmod=755 \
+    https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-arm64 /supercronic
+FROM supercronic-${TARGETARCH} AS supercronic
+
 FROM python:3.14.8-slim-trixie AS base
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN groupadd --gid 1000 observe \
@@ -39,4 +51,5 @@ USER observe
 
 FROM base AS runtime
 COPY --from=app /opt/venv /opt/venv
+COPY --from=supercronic /supercronic /usr/local/bin/supercronic
 USER observe

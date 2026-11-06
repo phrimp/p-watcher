@@ -20,7 +20,7 @@ from observe.ingest.runner import ingest_output
 from facebook_captures import raw_items, write_output
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+SOURCES = registry.load_sources(REPO_ROOT / "config" / "sources.yaml")
 FETCHED_AT = datetime(2026, 11, 4, 7, 27, 20, tzinfo=timezone.utc)  # the captures' write time
 
 ROW_COLUMNS = (

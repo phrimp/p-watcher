@@ -17,7 +17,6 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import psycopg
 
@@ -85,15 +84,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="observe-retention",
         description="Remove raw payloads and error raw content older than 30 days (envelopes and reasons are kept).",
     )
-    parser.add_argument("--sources", type=Path, default=Path("sources.yaml"),
-                        help="path to sources.yaml (its folder holds the .env)")
-    args = parser.parse_args(argv)
-
-    from dotenv import load_dotenv
+    parser.parse_args(argv)
 
     from observe.db import MissingDsnError, connect
 
-    load_dotenv(args.sources.resolve().parent / ".env", override=False)
     try:
         with connect("ingest", autocommit=True) as conn:
             now = datetime.now(timezone.utc)

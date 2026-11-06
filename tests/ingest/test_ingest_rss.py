@@ -20,7 +20,7 @@ from observe.ingest.platforms import rss
 from observe.ingest.runner import ingest_output
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+SOURCES = registry.load_sources(REPO_ROOT / "config" / "sources.yaml")
 FETCHED_AT = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)
 
 ROW_COLUMNS = (

@@ -6,8 +6,10 @@
 Uses facebook-gql-scraper (pinned, reviewed commit; see pyproject.toml) the way the
 prototype's timeline probe did: ``Profile.from_username(ctx, ref).get_posts()``, with
 ``debug=False`` (the library's debug dump writes the session cookies to disk) and
-``quiet=True``. The library keeps doc ids and the fb_dtsg token in a state file; it lives
-next to the cookie file (``<cookies stem>.state.json``), inside the secrets folder.
+``quiet=True``. The library keeps doc ids and the fb_dtsg token in a state file it writes:
+``<cookies stem>.state.json`` in ``$OBSERVE_SCRAPER_STATE_DIR`` (the ``scraper-state``
+volume), else in ``<temp dir>/observe-scraper-state``. Never next to the cookies, which
+are mounted read-only.
 
 Reading: newest post first, at most ``MAX_POSTS`` per run. Each post is written to the
 output file (and flushed) as soon as it is read, as a facebook_page raw item
@@ -50,6 +52,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -125,9 +128,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import facebook_gql_scraper as fgs
 
+        state_dir = _state_dir()
+        state_dir.mkdir(parents=True, exist_ok=True)
         ctx = fgs.FacebookContext(
             cookies_file=str(credentials),
-            state_file=str(credentials.with_name(credentials.stem + ".state.json")),
+            state_file=str(state_dir / f"{credentials.stem}.state.json"),
             quiet=True,
             debug=False,
         )
@@ -225,6 +230,11 @@ def _created_at(created: object) -> datetime | None:
         return datetime.fromtimestamp(created, tz=timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
+
+
+def _state_dir() -> Path:
+    configured = os.environ.get("OBSERVE_SCRAPER_STATE_DIR", "").strip()
+    return Path(configured) if configured else Path(tempfile.gettempdir()) / "observe-scraper-state"
 
 
 def _cursor_time(cursor: str | None) -> datetime | None:

@@ -171,14 +171,11 @@ def _t(moment: datetime | None) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="observe-status", description="Show ingestion health.")
-    parser.add_argument("--sources", type=Path, default=Path("sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
     args = parser.parse_args(argv)
-
-    from dotenv import load_dotenv
 
     from observe.db import MissingDsnError, connect
 
-    load_dotenv(args.sources.resolve().parent / ".env", override=False)
     try:
         sources = registry.load_sources(args.sources)
         with connect("ingest", autocommit=True) as conn:

@@ -49,8 +49,11 @@ def library(monkeypatch):
     the given exception once that many posts have been served."""
 
     def install(posts, fail_after=None, error=None, context_error=None):
+        context_args = {}
+
         class Context:
             def __init__(self, **kwargs):
+                context_args.update(kwargs)
                 if context_error is not None:
                     raise context_error
                 self.session = Session()
@@ -72,6 +75,7 @@ def library(monkeypatch):
 
         monkeypatch.setattr(fgs, "FacebookContext", Context)
         monkeypatch.setattr(fgs, "Profile", Profile)
+        return context_args
 
     monkeypatch.setattr(scraper, "REQUEST_DELAY_SECONDS", 0)
     return install
@@ -244,3 +248,20 @@ def test_a_cookie_file_that_cannot_be_loaded_reports_zero_requests(library, prog
     result = program(budget=40)
 
     assert (result.code, result.requests) == (1, "0")
+
+
+# --- where the library keeps its state ---------------------------------------------------
+
+
+def test_the_library_state_file_goes_in_the_state_folder_because_the_cookies_are_read_only(
+    library, program, tmp_path, monkeypatch
+):
+    state_dir = tmp_path / "scraper-state"
+    state_dir.mkdir()
+    monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(state_dir))
+    context_args = library([])
+
+    program()
+
+    assert context_args["state_file"] == str(state_dir / "c.state.json")
+    assert context_args["cookies_file"] == str(tmp_path / "c.json")

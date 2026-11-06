@@ -52,5 +52,16 @@ def dsn(part: str, env: Mapping[str, str] | None = None) -> str:
 
 
 def connect(part: str, *, env: Mapping[str, str] | None = None, **kwargs: Any) -> psycopg.Connection:
-    """Open a psycopg connection for ``part``. Extra kwargs go to ``psycopg.connect``."""
-    return psycopg.connect(dsn(part, env), **kwargs)
+    """Open a psycopg connection for ``part``. Extra kwargs go to ``psycopg.connect``.
+
+    Containers keep the password out of the URL: ``<URL variable>`` without ``_URL`` plus
+    ``_PASSWORD_FILE`` names a mounted secret file (``DATABASE_INGEST_PASSWORD_FILE``), and
+    any bytes are safe in it. A file that is named but unreadable raises ``OSError``.
+    """
+    url = dsn(part, env)
+    environment = os.environ if env is None else env
+    secret = environment.get(DSN_ENV[part].removesuffix("_URL") + "_PASSWORD_FILE", "").strip()
+    if secret:
+        with open(secret, encoding="utf-8") as handle:
+            kwargs["password"] = handle.read().rstrip("\r\n")
+    return psycopg.connect(url, **kwargs)

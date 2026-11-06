@@ -1,5 +1,6 @@
 # Base stack: what production runs. No host ports. Needs the database passwords in
-# secrets/db/ (see README); `make up` adds compose.dev.yaml, which brings dev defaults.
+# secrets/db/ and a secrets/facebook/ folder (see README); `make up` adds compose.dev.yaml,
+# which brings dev defaults.
 name: observe
 
 x-logging: &logging
@@ -19,6 +20,43 @@ x-db-tool: &db-tool
   networks: [data]
   volumes:
     - ./db:/db:ro
+
+# What ingest-cron and ops share: the runtime image, the ingest role's database login, the
+# config folder (a folder, because editors replace files by rename and a single-file mount
+# would keep showing the old copy), the job locks, scraper state and Facebook cookies.
+x-ingest: &ingest
+  image: ${OBSERVE_PYTHON_IMAGE:-observe-python:local}
+  build:
+    context: .
+    target: runtime
+  user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  networks: [data]
+  secrets: [observe_ingest_password]
+  environment:
+    HOME: /tmp
+    DATABASE_INGEST_URL: postgres://observe_ingest@postgres:5432/observe?sslmode=disable
+    DATABASE_INGEST_PASSWORD_FILE: /run/secrets/observe_ingest_password
+    OBSERVE_LOCK_DIR: /var/lib/observe/job-locks
+    OBSERVE_SCRAPER_STATE_DIR: /var/lib/observe/scraper-state
+
+x-config-mount: &config-mount
+  type: bind
+  source: ${OBSERVE_CONFIG_DIR:-./config}
+  target: /app/config
+  read_only: true
+
+x-facebook-secrets-mount: &facebook-secrets-mount
+  type: bind
+  source: ${OBSERVE_FACEBOOK_SECRETS_DIR:-./secrets/facebook}
+  target: /secrets/facebook
+  read_only: true
+  bind:
+    create_host_path: false
 
 services:
   postgres:
@@ -69,20 +107,81 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # On demand: `compose --profile tools run --rm ops <command>`. Carries the runtime image.
-  ops:
-    image: observe-python:local
+  # New named volumes belong to root: hand them to the user the containers run as.
+  volume-init:
+    image: ${OBSERVE_PYTHON_IMAGE:-observe-python:local}
     build:
       context: .
       target: runtime
-    profiles: ["tools"]
+    user: "0:0"
     restart: "no"
     read_only: true
-    tmpfs: [/tmp]
     cap_drop: [ALL]
+    cap_add: [CHOWN]
     security_opt: ["no-new-privileges:true"]
     logging: *logging
-    networks: [data]
+    network_mode: none
+    entrypoint: ["chown", "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"]
+    command:
+      - /var/lib/observe/cron-state
+      - /var/lib/observe/job-locks
+      - /var/lib/observe/scraper-state
+    volumes:
+      - cron-state:/var/lib/observe/cron-state
+      - job-locks:/var/lib/observe/job-locks
+      - scraper-state:/var/lib/observe/scraper-state
+
+  # The scheduler and every source's job. Cron sync runs once, then every minute from the
+  # crontab. A failed first sync only logs: with a bad sources.yaml it has kept the earlier
+  # crontab or installed one holding just the sync line, so fixing the file recovers without
+  # a restart. If it could write nothing, supercronic exits for want of a crontab and the
+  # restart policy tries again. -inotify is the reload: see docs/specs/containers.md.
+  ingest-cron:
+    <<: *ingest
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - |
+        observe-cron-sync --crontab /var/lib/observe/cron-state/crontab \
+          || echo "ingest-cron: first cron sync failed, see above; starting the scheduler anyway"
+        exec supercronic -inotify /var/lib/observe/cron-state/crontab
+    volumes:
+      - *config-mount
+      - *facebook-secrets-mount
+      - cron-state:/var/lib/observe/cron-state
+      - job-locks:/var/lib/observe/job-locks
+      - scraper-state:/var/lib/observe/scraper-state
+    # Every cron sync touches the heartbeat: fresh means the scheduler is really ticking.
+    healthcheck:
+      test: ["CMD-SHELL", "find /var/lib/observe/cron-state/heartbeat -mmin -3 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # supercronic waits for running jobs on SIGTERM; the longest may run 5 minutes, and a
+    # job killed later still counts as a failed run that its lease and state recover from.
+    stop_grace_period: 60s
+    mem_limit: 1g
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      volume-init:
+        condition: service_completed_successfully
+
+  # On demand: `compose --profile tools run --rm ops <command>`.
+  ops:
+    <<: *ingest
+    profiles: ["tools"]
+    restart: "no"
+    volumes:
+      - *config-mount
+      - *facebook-secrets-mount
+      - job-locks:/var/lib/observe/job-locks
+      - scraper-state:/var/lib/observe/scraper-state
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
 
 networks:
   data:

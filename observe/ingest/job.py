@@ -2,7 +2,7 @@
 
 ``observe-job [--sources PATH] [--force] [-v] <source_id>`` runs one source once:
 
-1. read its config from sources.yaml;
+1. read its config from sources.yaml (cron lines pass cron sync's accepted copy);
 2. take the per-source file lock (held → ``skipped_locked`` run);
 3. check it is due (not due → exit, no record; ``--force`` skips this check);
 4. lease an account if the platform needs one (none → ``skipped_no_account`` run);
@@ -456,17 +456,13 @@ def _aware(moment: datetime) -> datetime:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="observe-job", description="Run one source's ingestion job.")
     parser.add_argument("source_id")
-    parser.add_argument("--sources", type=Path, default=Path("sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
     parser.add_argument("--force", action="store_true", help="run even when the source is not due")
     parser.add_argument("-v", "--verbose", action="store_true", help="print the run's details")
     args = parser.parse_args(argv)
 
-    from dotenv import load_dotenv
-
     from observe.db import MissingDsnError, connect
 
-    # cron starts jobs with an empty environment: read the .env next to sources.yaml.
-    load_dotenv(args.sources.resolve().parent / ".env", override=False)
     try:
         source = registry.get_source(registry.load_sources(args.sources), args.source_id)
         if not source.enabled and not args.force:

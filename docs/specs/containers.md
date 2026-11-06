@@ -137,11 +137,32 @@ scraping and has no route to `edge`.
 
 - **Scheduler: supercronic**, instead of system cron. It's built for containers: it runs
   as non-root, keeps the container's environment, and logs to stdout. System cron needs
-  root, clears the environment and logs to syslog. Its exact reload mechanism (signal or
-  file watch) is confirmed in the slice.
+  root, clears the environment and logs to syslog. Pinned to v0.2.51; the Dockerfile
+  checks the binary's sha256 at build.
+- **Reload, confirmed from supercronic v0.2.51's source and in the smoke test:** two
+  triggers lead to the same reload, `SIGUSR2` and the `-inotify` flag. We use `-inotify`,
+  so cron sync needs no process id: replacing the crontab by rename removes the watched
+  file, and supercronic re-adds the watch and reloads. What a reload does:
+  - It stops scheduling, **waits for every running job to finish**, then reads the file. A
+    Facebook job at its 5-minute timeout can delay a reload, and all ticks until then, by
+    that long. Reloads only follow an edit of `sources.yaml`, so this is accepted.
+  - A crontab it can't parse is fatal, and the container restarts. Cron sync only ever
+    writes lines it generated, and no one else writes the file.
+  - As PID 1 it forks: the parent forwards signals and reaps orphans, so a job's stray
+    children don't pile up as zombies. It waits for running jobs on `SIGTERM` too, hence
+    the container's `stop_grace_period`.
 - **The crontab is a file on the `cron-state` volume.** Cron sync's pure text core stays.
   Its command-line part stops calling `crontab -l` / `crontab -` and instead reads and
-  atomically replaces that file, then triggers the scheduler's reload.
+  atomically replaces that file, which triggers the scheduler's reload.
+- **Jobs read the accepted copy.** Next to the crontab, cron sync keeps
+  `sources.active.yaml`, the last `sources.yaml` it accepted, and job lines pass it as
+  `--sources`. Jobs read their config on every run, so with the mounted file an invalid
+  edit would keep the schedule but fail every job. The accepted copy is what makes an
+  invalid edit harmless, and on the volume it also survives a restart.
+- **Health check:** every cron sync touches a `heartbeat` file on the volume, valid YAML or
+  not. A fresh heartbeat shows the scheduler is really ticking.
+- **New named volumes belong to root.** The one-shot `volume-init` service, with only
+  `CAP_CHOWN`, hands them to the user the containers run as.
 - **Startup:** run cron sync once, then start the scheduler. With an invalid
   `sources.yaml` and no earlier crontab, install a crontab holding just the every-minute
   cron sync line, so fixing the file recovers the schedule.
@@ -160,8 +181,10 @@ scraping and has no route to `edge`.
   joined by the pipeline's quality config and seed rules. The **directory** is mounted
   read-only, not the single file: editors replace files by rename, and a single-file
   bind mount keeps showing the old copy.
-- **Environment:** set by Compose, per service. The job runner stops reading a `.env`
-  next to `sources.yaml`. Each service gets only the database URL for its own role.
+- **Environment:** set by Compose, per service. The job runner, `status`, `replay` and
+  `retention` no longer read a `.env` next to `sources.yaml`. Each service gets only the
+  database URL for its own role, with no password in it: `DATABASE_<PART>_PASSWORD_FILE`
+  names its mounted secret file.
 - **Secrets:** a host folder mounted read-only at a fixed container path, separately per
   service:
   - Facebook cookies: `ingest-cron` and `ops` only
@@ -180,7 +203,7 @@ scraping and has no route to `edge`.
 
 The job runner already removes `DATABASE_*` from a scraper's environment. In one
 container under one user, a determined scraper could still read its parent's
-environment through `/proc`. Scrapers are pinned, reviewed code, and the ingest role
+environment through `/proc`, or read the mounted database password file. Scrapers are pinned, reviewed code, and the ingest role
 can only touch the `ingest` schema, so this is accepted for now. Running scrapers under a
 separate user, or a job's scraper in its own container, is the upgrade if we adopt tools
 we trust less.

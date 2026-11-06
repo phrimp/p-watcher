@@ -25,8 +25,9 @@ You need Docker with Compose, and this repo. Then provide:
 - **Google:** a service account key in `secrets/`, with the Places API (New) enabled on
   its project.
 - **Facebook:** cookies of a **throwaway** account, exported as JSON with the Cookie-Editor
-  extension and saved in `secrets/`. Don't log out of that account in the browser: logging
-  out invalidates the cookies.
+  extension and saved in `secrets/facebook/`. Don't log out of that account in the browser:
+  logging out invalidates the cookies. The folder must exist for `ingest-cron` to start,
+  even if empty; it's mounted read-only at `/secrets/facebook`.
 
 - **Production database passwords:** `make up` uses the dev passwords in `db/dev-secrets/`.
   The base stack (`make up STACK=base`) instead reads `postgres_password` (URL-safe),
@@ -39,12 +40,13 @@ You need Docker with Compose, and this repo. Then provide:
 
 | Command | Does |
 |---|---|
-| `make up` | build images, start the stack, migrate the database |
+| `make up` | build images, start the database, migrate it (`STACK=base` also starts the scheduler) |
+| `make cron` | start the scheduler in the dev stack: it polls the real sources in `config/sources.yaml` |
 | `make test` | run the whole test suite in the test stack |
 | `make test T=tests/ingest/test_job_runner.py` | run one test file |
 | `make test CORPUS_LOCAL=/path/to/corpus-local` | test with a private corpus from elsewhere, such as from a worktree; without one its tests skip |
 | `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` |
-| `make smoke` | the stack smoke test (a few minutes, real scheduler ticks) |
+| `make smoke` | the stack smoke test (about 10 minutes, real scheduler ticks, recorded feeds on an internal network) |
 | `make ops CMD="observe-status"` | run an operator command in the ops container |
 | `docker compose logs -f ingest-cron` | follow the jobs' logs |
 | `make down` | stop the stack; volumes are kept |
@@ -54,4 +56,4 @@ port, and setting it empty picks a free one. `COMPOSE_PROJECT_NAME` runs a separ
 its own volumes.
 
 Sources are listed in `config/sources.yaml`. Editing that file takes effect within about a
-minute, with no restart.
+minute, with no restart. An invalid edit is logged and changes nothing until it's fixed.

@@ -132,14 +132,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--since", required=True, type=parse_time,
                         help="replay items first seen at or after this time (ISO; UTC if no zone)")
     parser.add_argument("--until", type=parse_time, help="and before this time")
-    parser.add_argument("--sources", type=Path, default=Path("sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
     args = parser.parse_args(argv)
-
-    from dotenv import load_dotenv
 
     from observe.db import MissingDsnError, connect
 
-    load_dotenv(args.sources.resolve().parent / ".env", override=False)
     try:
         source = registry.get_source(registry.load_sources(args.sources), args.source)
         with connect("ingest", autocommit=True) as conn:

@@ -6,7 +6,7 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Source**: one thing we follow: a Facebook page or group, an RSS feed, a website section, a TikTok account, a Telegram channel. It's declared in the source registry with an id, a platform, a reference (username, URL, group id) and an interval.
 
-**Source registry**: the `sources.yaml` file listing every source and its settings. Jobs re-read it on every run, so editing it is the "reload".
+**Source registry**: the `config/sources.yaml` file listing every source and its settings. Cron sync checks it every minute and keeps the last valid copy, which jobs re-read on every run, so editing the file is the "reload".
 
 **Platform**: the kind of service a source lives on (`facebook_page`, `facebook_group`, `rss`, `web`, `tiktok`, …). The platform decides which scraper, parser and adapter a job uses.
 

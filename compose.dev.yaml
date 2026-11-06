@@ -5,8 +5,14 @@ services:
     ports:
       - "127.0.0.1:${OBSERVE_DB_PORT-54329}:5432"
 
+  ingest-cron:
+    environment:
+      PYTHONPATH: /app
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/app:ro
+
   ops:
-    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
     environment:
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"

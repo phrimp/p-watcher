@@ -19,7 +19,7 @@ from observe.ingest.platforms import rss
 from facebook_captures import raw_items, write_output
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+SOURCES = registry.load_sources(REPO_ROOT / "config" / "sources.yaml")
 VNE = registry.get_source(SOURCES, "rss.vnexpress.thoi-su")  # interval 20
 VTV24 = registry.get_source(SOURCES, "fb.tintucvtv24")  # interval 10
 FAKE_SCRAPER = Path(__file__).with_name("fake_scraper.py")

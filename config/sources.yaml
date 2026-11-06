@@ -1,6 +1,7 @@
 # Source registry: every source we follow. Editing this file is the reload:
 # observe-cron-sync runs every minute and regenerates the managed crontab block
-# when this file's hash changes. Spec: docs/specs/ingestion.md (Source registry).
+# when this file's hash changes; an invalid edit changes nothing and is logged.
+# Spec: docs/specs/ingestion.md (Source registry).
 #
 # Fields per source:
 #   id                    unique; letters, digits, '.', '_' or '-' (used in the cron line)

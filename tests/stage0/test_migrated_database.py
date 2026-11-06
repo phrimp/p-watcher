@@ -6,8 +6,12 @@ migration superuser), so the default privileges are what's under test. The read 
 is created by pipeline_writer, which owns the read schema (system spec).
 """
 
+from urllib.parse import urlsplit, urlunsplit
+
 import psycopg
 import pytest
+
+from observe.db import connect
 
 
 @pytest.fixture
@@ -55,3 +59,39 @@ def test_ingest_writer_writes_ingest_but_not_pipeline(probe_objects, role_conn):
         writer.execute("INSERT INTO pipeline.s0_probe VALUES (2)")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         writer.execute("CREATE TABLE pipeline.s0_intruder (id int)")
+
+
+# --- connecting with a password from a mounted secret --------------------------------
+
+
+def _without_password(url: str) -> str:
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(netloc=f"{parts.username}@{parts.hostname}:{parts.port}"))
+
+
+def test_a_part_connects_with_the_password_in_its_secret_file(migrated_db, tmp_path):
+    url = migrated_db["admin_url"]
+    secret = tmp_path / "password"
+    secret.write_text(f"{urlsplit(url).password}\n", "utf-8")  # secret files end in a newline
+    env = {"DATABASE_INGEST_URL": _without_password(url), "DATABASE_INGEST_PASSWORD_FILE": str(secret)}
+
+    with connect("ingest", env=env) as conn:
+        assert conn.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_a_wrong_password_in_the_secret_file_is_refused(migrated_db, tmp_path):
+    secret = tmp_path / "password"
+    secret.write_text("not-the-password\n", "utf-8")
+    env = {"DATABASE_INGEST_URL": _without_password(migrated_db["admin_url"]),
+           "DATABASE_INGEST_PASSWORD_FILE": str(secret)}
+
+    with pytest.raises(psycopg.OperationalError):
+        connect("ingest", env=env)
+
+
+def test_a_secret_file_that_is_named_but_missing_is_an_error_not_a_passwordless_login(migrated_db, tmp_path):
+    env = {"DATABASE_INGEST_URL": _without_password(migrated_db["admin_url"]),
+           "DATABASE_INGEST_PASSWORD_FILE": str(tmp_path / "absent")}
+
+    with pytest.raises(FileNotFoundError):
+        connect("ingest", env=env)
