@@ -40,7 +40,6 @@ def test_real_sources_yaml_generates_expected_block_after_hand_written_lines():
         "*/10 * * * * /opt/observe/bin/observe-job rss.vnexpress.thoi-su\n"
         "*/10 * * * * /opt/observe/bin/observe-job rss.tuoitre.thoi-su\n"
         "*/10 * * * * /opt/observe/bin/observe-job rss.thanhnien.thoi-su\n"
-        "*/10 * * * * /opt/observe/bin/observe-job rss.nld.thoi-su\n"
         "*/10 * * * * /opt/observe/bin/observe-job rss.sggp.thoi-su\n"
         "*/5 * * * * /opt/observe/bin/observe-job fb.tintucvtv24\n"
         "*/30 * * * * /opt/observe/bin/observe-job fb.thongtinchinhphu\n"
@@ -86,7 +85,9 @@ def test_disabling_a_source_removes_its_line_and_keeps_lines_around_the_block():
     ("old", "new", "message"),
     [
         # YAML syntax error (bad indentation)
-        ("  - id: fb.sgct1\n    platform:", "  - id: fb.sgct1\n   platform:", "not valid YAML"),
+        ("  - id: fb.sgct1\n    label:", "  - id: fb.sgct1\n   label:", "not valid YAML"),
+        # label present but empty
+        ("    label: VTV24\n", "    label: \"\"\n", "source 'fb.tintucvtv24': field 'label'"),
         # typo in a field name
         ("    ref: atgt.vhgt\n", "    reff: atgt.vhgt\n", "source 'fb.atgt-vhgt': field 'ref': missing"),
         # trust outside the pipeline's four levels

@@ -10,10 +10,13 @@
 #   hot_interval_minutes  optional, shorter interval while a linked area is hot
 #   enabled               true | false
 #   trust                 official | outlet | community | unknown (read by the pipeline)
+#   label                 optional display name of the page or outlet; ingest stores it as
+#                         the envelope's author_label (never a private person's name)
 
 sources:
   # News outlets, national "thoi-su" sections (tier 2)
   - id: rss.vnexpress.thoi-su
+    label: VnExpress
     platform: rss
     ref: https://vnexpress.net/rss/thoi-su.rss
     interval_minutes: 20
@@ -22,6 +25,7 @@ sources:
     trust: outlet
 
   - id: rss.tuoitre.thoi-su
+    label: Tuổi Trẻ
     platform: rss
     ref: https://tuoitre.vn/rss/thoi-su.rss
     interval_minutes: 20
@@ -30,6 +34,7 @@ sources:
     trust: outlet
 
   - id: rss.thanhnien.thoi-su
+    label: Thanh Niên
     platform: rss
     ref: https://thanhnien.vn/rss/thoi-su.rss
     interval_minutes: 20
@@ -38,14 +43,19 @@ sources:
     trust: outlet
 
   - id: rss.nld.thoi-su
+    label: Người Lao Động
     platform: rss
     ref: https://nld.com.vn/rss/thoi-su.rss
     interval_minutes: 20
     hot_interval_minutes: 10
-    enabled: true
+    # Dead feed: since 2026-06-30 it 301-redirects to https://tuoitre.vn/nld/rss/thoi-su.rss,
+    # whose items are frozen at 2026-06-26..30 (the paper closed; corpus fixture
+    # rss-nld-20261106). Re-enable only if NLĐ publishes a live feed again.
+    enabled: false
     trust: outlet
 
   - id: rss.sggp.thoi-su
+    label: Sài Gòn Giải Phóng
     platform: rss
     ref: https://www.sggp.org.vn/rss/thoi-su-2.rss
     interval_minutes: 20
@@ -55,6 +65,7 @@ sources:
 
   # Facebook pages (tier 1, minutes)
   - id: fb.tintucvtv24
+    label: VTV24
     platform: facebook_page
     ref: tintucvtv24
     interval_minutes: 10
@@ -63,6 +74,7 @@ sources:
     trust: outlet
 
   - id: fb.thongtinchinhphu
+    label: Thông tin Chính phủ
     platform: facebook_page
     ref: thongtinchinhphu
     interval_minutes: 30
@@ -70,6 +82,7 @@ sources:
     trust: official
 
   - id: fb.cauduongvietnam
+    label: Cầu Đường Việt Nam
     platform: facebook_page
     ref: cauduongvietnam.vn
     interval_minutes: 10
@@ -78,6 +91,7 @@ sources:
     trust: outlet
 
   - id: fb.sgct1
+    label: Sài Gòn Của Tôi
     platform: facebook_page
     ref: SGCT1
     interval_minutes: 10
@@ -95,6 +109,7 @@ sources:
 
   # VOV Giao thông has no RSS; it needs the `web` platform (Scrapling), slice 1.7.
   - id: web.vovgiaothong
+    label: VOV Giao thông
     platform: web
     ref: https://vovgiaothong.vn/
     interval_minutes: 10

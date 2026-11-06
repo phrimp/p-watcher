@@ -19,7 +19,7 @@ TRUST_LEVELS = ("official", "outlet", "community", "unknown")
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 _REQUIRED = ("id", "platform", "ref", "interval_minutes", "enabled", "trust")
-_OPTIONAL = ("hot_interval_minutes",)
+_OPTIONAL = ("hot_interval_minutes", "label")
 
 
 class RegistryError(ValueError):
@@ -35,6 +35,8 @@ class Source:
     hot_interval_minutes: int | None
     enabled: bool
     trust: str
+    # Display name of the page or outlet; becomes the envelope's author_label.
+    label: str | None = None
 
     @property
     def tick_minutes(self) -> int:
@@ -135,6 +137,10 @@ def _parse_entry(entry: object, position: int) -> Source:
     if trust not in TRUST_LEVELS:
         raise fail("trust", f"{trust!r} is not one of {', '.join(TRUST_LEVELS)}")
 
+    display_label = entry.get("label")
+    if display_label is not None and (not isinstance(display_label, str) or not display_label.strip()):
+        raise fail("label", "must be a non-empty string when present")
+
     return Source(
         id=source_id,
         platform=platform,
@@ -143,6 +149,7 @@ def _parse_entry(entry: object, position: int) -> Source:
         hot_interval_minutes=hot,
         enabled=enabled,
         trust=trust,
+        label=display_label,
     )
 
 
