@@ -10,7 +10,8 @@
 6. ingest its output file (``observe.ingest.runner.ingest_output``);
 7. report the account outcome to the pool;
 8. update source state: next due time, failure counter, cursor;
-9. finish the fetch run.
+9. finish the fetch run;
+10. check alerts (``observe.ingest.alerts``): newly raised ones are logged once.
 
 Scraper contract (spec "Scraper contract"): the scraper is invoked as
 ``<command> --ref REF --output PATH [--cursor CURSOR] [--credentials PATH]`` with no
@@ -45,7 +46,7 @@ from pathlib import Path
 
 import psycopg
 
-from observe.ingest import accounts, registry
+from observe.ingest import accounts, alerts, registry
 from observe.ingest.registry import Source
 from observe.ingest.runner import IngestResult, ingest_output
 from observe.ingest.scraper_output import ScraperOutputError
@@ -108,6 +109,7 @@ class JobResult:
     error: str | None = None
     ingest: IngestResult | None = None
     log: list[str] = field(default_factory=list)
+    alerts: list[alerts.Alert] = field(default_factory=list)  # raised by this run
 
 
 def scraper_for(platform: str) -> ScraperSpec:
@@ -224,6 +226,7 @@ def _run_locked(
     _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error)
     if failure is not None:
         raise failure
+    result.alerts = alerts.check(conn, now=finished)
     return result
 
 
@@ -451,6 +454,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (registry.RegistryError, JobError, MissingDsnError, psycopg.Error, OSError) as exc:
         print(f"observe-job: {args.source_id}: {exc}", file=sys.stderr)
         return 1
+    for alert in result.alerts:
+        print(alerts.log_line(alert), file=sys.stderr)
     if args.verbose:
         for line in result.log:
             print(f"observe-job: {line}", file=sys.stderr)

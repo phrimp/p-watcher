@@ -22,6 +22,9 @@ dev = ["pytest>=8"]
 observe = "observe.cli:main"
 observe-cron-sync = "observe.ingest.cron_sync:main"
 observe-job = "observe.ingest.job:main"
+observe-replay = "observe.ingest.replay:main"
+observe-retention = "observe.ingest.retention:main"
+observe-status = "observe.ingest.status:main"
 
 [build-system]
 requires = ["setuptools>=68"]

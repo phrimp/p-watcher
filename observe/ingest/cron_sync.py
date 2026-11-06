@@ -2,8 +2,10 @@
 
 The core (`sync_crontab`) is pure: crontab text in, crontab text out. Lines outside
 the managed block are never touched. The block's BEGIN marker stores the sha256 of
-the sources.yaml text it was generated from; when that hash matches, nothing
-changes (this is how the every-minute reload stays cheap). Invalid YAML raises
+the sources.yaml text and the commands it was generated from; when that hash
+matches, nothing changes (this is how the every-minute reload stays cheap). Besides
+one line per enabled source, the block runs cron sync every minute and, when
+configured, payload retention once a day (``RETENTION_SCHEDULE``). Invalid YAML raises
 CronSyncError and the caller keeps the old crontab.
 
 The CLI (`observe-cron-sync`) reads the real crontab with `crontab -l` and writes
@@ -25,6 +27,8 @@ from observe.ingest.registry import RegistryError, Source, parse_sources
 
 BEGIN_MARKER = "# BEGIN observe-managed block (written by observe-cron-sync, do not edit)"
 END_MARKER = "# END observe-managed block"
+# Payload retention: once a day, off the hour when most source lines fire.
+RETENTION_SCHEDULE = "17 3 * * *"
 _BEGIN_RE = re.compile(re.escape(BEGIN_MARKER) + r" sources-sha256=([0-9a-f]{64})$")
 
 
@@ -36,6 +40,7 @@ class CronSyncError(Exception):
 class CronSettings:
     job_command: str  # cron line runs: <job_command> <source_id>
     sync_command: str  # the every-minute cron sync line
+    retention_command: str | None = None  # the daily payload retention line, if any
 
 
 @dataclass(frozen=True)
@@ -45,7 +50,7 @@ class SyncResult:
 
 
 def sync_crontab(sources_yaml: str, crontab: str, settings: CronSettings) -> SyncResult:
-    yaml_hash = hashlib.sha256(sources_yaml.encode("utf-8")).hexdigest()
+    yaml_hash = _block_hash(sources_yaml, settings)
     lines = crontab.splitlines()
     span = _find_block(lines)
 
@@ -69,6 +74,13 @@ def sync_crontab(sources_yaml: str, crontab: str, settings: CronSettings) -> Syn
     return SyncResult(crontab=new_crontab, changed=new_crontab != crontab)
 
 
+def _block_hash(sources_yaml: str, settings: CronSettings) -> str:
+    # The commands are part of the hash, so a block written by an older version of this
+    # tool (other commands, no retention line) is rewritten even when the YAML is the same.
+    parts = (sources_yaml, settings.job_command, settings.sync_command, settings.retention_command or "")
+    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+
+
 def cron_schedule(tick_minutes: int) -> str:
     """Cron expression firing at least every `tick_minutes`.
 
@@ -88,6 +100,8 @@ def cron_schedule(tick_minutes: int) -> str:
 
 def _render_block(sources: list[Source], yaml_hash: str, settings: CronSettings) -> list[str]:
     block = [f"{BEGIN_MARKER} sources-sha256={yaml_hash}", f"* * * * * {settings.sync_command}"]
+    if settings.retention_command:
+        block.append(f"{RETENTION_SCHEDULE} {settings.retention_command}")
     for source in sources:
         if source.enabled:
             block.append(
@@ -147,6 +161,10 @@ def default_settings(sources_path: Path) -> CronSettings:
         sync_command=" ".join(
             shlex.quote(part)
             for part in (str(bin_dir / "observe-cron-sync"), "--sources", str(sources_path.resolve()))
+        ),
+        retention_command=" ".join(
+            shlex.quote(part)
+            for part in (str(bin_dir / "observe-retention"), "--sources", str(sources_path.resolve()))
         ),
     )
 

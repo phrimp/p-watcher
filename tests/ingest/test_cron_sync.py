@@ -146,3 +146,32 @@ def test_ticks_cron_cannot_express_round_down_to_a_more_frequent_schedule():
     assert "*/20 * * * * /opt/observe/bin/observe-job fb.thongtinchinhphu" in lines
     assert "0 * * * * /opt/observe/bin/observe-job rss.sggp.thoi-su" in lines
     assert lines[0].startswith("# BEGIN observe-managed block")
+
+
+WITH_RETENTION = CronSettings(
+    job_command=SETTINGS.job_command,
+    sync_command=SETTINGS.sync_command,
+    retention_command="/opt/observe/bin/observe-retention --sources /srv/observe/sources.yaml",
+)
+
+
+def test_payload_retention_runs_daily_from_the_managed_block():
+    result = sync_crontab(REAL_SOURCES, HAND_WRITTEN, WITH_RETENTION)
+
+    lines = result.crontab.splitlines()
+    begin = next(i for i, line in enumerate(lines) if line.startswith("# BEGIN observe-managed"))
+    assert lines[begin + 1 : begin + 4] == [
+        "* * * * * /opt/observe/bin/observe-cron-sync --sources /srv/observe/sources.yaml",
+        "17 3 * * * /opt/observe/bin/observe-retention --sources /srv/observe/sources.yaml",
+        "*/10 * * * * /opt/observe/bin/observe-job rss.vnexpress.thoi-su",
+    ]
+
+
+def test_a_block_written_before_retention_existed_is_rewritten_with_the_same_yaml():
+    old = sync_crontab(REAL_SOURCES, HAND_WRITTEN, SETTINGS).crontab
+
+    result = sync_crontab(REAL_SOURCES, old, WITH_RETENTION)
+
+    assert result.changed
+    assert "17 3 * * * /opt/observe/bin/observe-retention" in result.crontab
+    assert result.crontab.count("# BEGIN observe-managed") == 1

@@ -163,8 +163,12 @@ in `sources.yaml`. Nothing downstream changes.
   - Selection uses row locking that skips rows already locked by another job, so concurrent jobs never get the same account. The open lease is re-checked once the row lock is held; a lease past its expiry (a job that died) is released and the account reused.
   - Budget: a fixed one-hour window starting at the first reported request after the previous window ended. An account is usable while its window's requests are below `hourly_budget`.
   - Health: `ok` → active, error count reset. `expired` → `dead` until re-registered. `rate_limited` → cooling for 1 hour. `error` → after 3 in a row, cooling for 30 minutes. Exit 4 (source unavailable) reports `ok`; a timeout reports `error`.
-- **Replay**: re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions.
-- **Status**: reads source state, fetch runs and accounts, and prints health. It also writes alert lines (3 failures in a row, expired session) to the log. Push notifications come later.
+- **Replay** (`observe-replay --source ID --since WHEN [--until WHEN]`, `observe/ingest/replay.py`): re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions.
+  - The range is on `first_seen_at`. Only each item's latest version in the range is replayed, with the `fetched_at` stored on its row.
+  - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
+- **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
+- **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error and outcome counts over 24 hours. Per account: state, requests in the current hour window, last ok. Queue sizes (open comment requests) and open alerts.
+- **Alerts** (`observe/ingest/alerts.py`, table `ingest.alerts`): 3 failed runs in a row for a source, or an account turning `dead`. The job runner checks after every run, and so does status. A new condition opens one alert row and logs one JSON line to stderr (`{"alert", "subject", "raised_at", "detail"}`). It's not repeated while open, and it's cleared when the condition ends (a successful run, a re-registered account). Push notifications come later.
 
 ### Envelope (version 1)
 
@@ -205,6 +209,7 @@ Fields:
 - **`fetch_runs`**:
   - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error.
   - Outcome is one of `ok`, `partial`, `failed`, `skipped_locked`, `skipped_no_account`.
+- **`alerts`**: kind (`source_failing` / `account_dead`), subject (source id or `platform/label`), raised at, cleared at, detail. At most one open alert per kind and subject.
 - **`comment_requests`**: the queue the comment sources read (parent item, requested at, done at). The pipeline fills it later. The rule for which posts get comments fetched isn't part of this spec.
 
 ### Behaviour

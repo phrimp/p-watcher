@@ -1,0 +1,206 @@
+"""Alerts and status (ingestion spec, "Status"; user stories 24–26), at the job-runner
+seam: real jobs driven by the fake scraper replaying the committed RSS recordings,
+and a fake clock, against a migrated database. What is checked is what the operator
+sees: the alert lines a job logs, and the status report.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from observe import corpus
+from observe.ingest import accounts, alerts, registry, scraper_output, status
+from observe.ingest.job import ScraperSpec, run_job
+from observe.ingest.platforms import rss
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SOURCES = registry.load_sources(REPO_ROOT / "sources.yaml")
+VNE = registry.get_source(SOURCES, "rss.vnexpress.thoi-su")  # interval 20
+TUOITRE = registry.get_source(SOURCES, "rss.tuoitre.thoi-su")  # interval 20
+FAKE_SCRAPER = Path(__file__).with_name("fake_scraper.py")
+T0 = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)
+
+
+class FakeClock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **delta: float) -> None:
+        self.now += timedelta(**delta)
+
+
+@pytest.fixture
+def ingest(admin_conn, role_conn):
+    yield role_conn("ingest_writer")
+    admin_conn.execute(
+        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        " ingest.fetch_runs, ingest.source_state, ingest.account_leases, ingest.accounts,"
+        " ingest.alerts RESTART IDENTITY CASCADE"
+    )
+
+
+@pytest.fixture
+def clock():
+    return FakeClock(T0)
+
+
+@pytest.fixture
+def recorded(tmp_path):
+    def build(fixture_id: str) -> Path:
+        body = corpus.committed().fixture(fixture_id).path.read_bytes()
+        path = tmp_path / f"{fixture_id}.jsonl"
+        scraper_output.write(path, rss.split_feed(body))
+        return path
+    return build
+
+
+def fake(*args: object, needs_account: bool = False) -> ScraperSpec:
+    return ScraperSpec(
+        command=(sys.executable, str(FAKE_SCRAPER), *map(str, args)),
+        needs_account=needs_account,
+        timeout_seconds=20,
+    )
+
+
+def run(conn, source, clock, scraper, tmp_path):
+    return run_job(conn, source, clock=clock, scraper=scraper, lock_dir=tmp_path / "locks")
+
+
+def failing_runs(conn, source, clock, tmp_path, count):
+    results = []
+    for _ in range(count):
+        results.append(run(conn, source, clock, fake("--exit", 1), tmp_path))
+        clock.advance(hours=7)  # past any backoff
+    return results
+
+
+# --- alerts -------------------------------------------------------------------------
+
+
+def test_third_failed_run_in_a_row_raises_one_alert_and_later_failures_do_not_repeat_it(
+    ingest, clock, tmp_path
+):
+    results = failing_runs(ingest, TUOITRE, clock, tmp_path, 4)
+
+    assert [r.outcome for r in results] == ["failed"] * 4
+    assert [r.alerts for r in results[:2]] == [[], []]
+    [alert] = results[2].alerts
+    assert (alert.kind, alert.subject, alert.raised_at) == (
+        "source_failing", TUOITRE.id, T0 + timedelta(hours=14),
+    )
+    assert "3 failed runs in a row" in alert.detail
+    assert "scraper error (exit 1)" in alert.detail
+    assert results[3].alerts == []
+    line = json.loads(alerts.log_line(alert))
+    assert line == {
+        "alert": "source_failing",
+        "subject": TUOITRE.id,
+        "raised_at": "2026-11-06T17:56:46Z",
+        "detail": alert.detail,
+    }
+
+
+def test_a_successful_run_clears_the_source_alert_so_a_new_streak_alerts_again(
+    ingest, clock, recorded, tmp_path
+):
+    failing_runs(ingest, TUOITRE, clock, tmp_path, 3)
+    assert [a.subject for a in alerts.open_alerts(ingest)] == [TUOITRE.id]
+
+    ok = run(ingest, TUOITRE, clock, fake("--replay", recorded("rss-tuoitre-20261106")), tmp_path)
+    clock.advance(hours=7)
+
+    assert ok.outcome == "ok"
+    assert alerts.open_alerts(ingest) == []
+    again = failing_runs(ingest, TUOITRE, clock, tmp_path, 3)
+    assert [a.subject for a in again[2].alerts] == [TUOITRE.id]
+
+
+def test_an_account_whose_session_expires_raises_one_alert(ingest, clock, recorded, tmp_path):
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("{}")
+    account_id = accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10)
+
+    expired = run(ingest, VNE, clock, fake("--exit", 2, "--requests", 1, needs_account=True), tmp_path)
+
+    assert expired.outcome == "failed"
+    [alert] = expired.alerts
+    assert (alert.kind, alert.subject) == ("account_dead", "rss/account-a")
+    assert f"account {account_id}" in alert.detail
+    assert "session expired" in alert.detail
+    # The dead account is never leased again, so later runs skip without a new alert.
+    clock.advance(hours=7)
+    skipped = run(ingest, VNE, clock, fake("--exit", 0, needs_account=True), tmp_path)
+    assert (skipped.outcome, skipped.alerts) == ("skipped_no_account", [])
+    # Refreshing the cookies (re-registering) clears it.
+    accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10)
+    assert alerts.check(ingest, now=clock()) == []
+    assert alerts.open_alerts(ingest) == []
+
+
+# --- status -------------------------------------------------------------------------
+
+
+def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, recorded, tmp_path):
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("{}")
+    accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10)
+    accounts.register(ingest, "rss", "account-b", str(cookie), hourly_budget=10)
+    replay = recorded("rss-vnexpress-20261106")
+    run(ingest, VNE, clock, fake("--replay", replay, "--requests", 4, needs_account=True), tmp_path)
+    failing_runs(ingest, TUOITRE, clock, tmp_path, 3)  # 3 failures, 7 h apart
+    ingest.execute(
+        "INSERT INTO ingest.comment_requests (raw_item_id, requested_at) VALUES (1, %s)", (T0,)
+    )
+    now = clock()  # T0 + 21 h
+
+    report = status.collect(ingest, SOURCES, now=now)
+
+    by_id = {s.source_id: s for s in report.sources}
+    vne, tuoitre = by_id[VNE.id], by_id[TUOITRE.id]
+    assert (vne.last_run_at, vne.last_success_at, vne.consecutive_failures, vne.next_due_at) == (
+        T0, T0, 0, T0 + timedelta(minutes=20),
+    )
+    assert vne.outcomes_24h == {"ok": 1}
+    assert (tuoitre.last_run_at, tuoitre.last_success_at, tuoitre.consecutive_failures) == (
+        T0 + timedelta(hours=14), None, 3,
+    )
+    # interval 20 min + backoff after the 3rd failure in a row (5 → 10 → 20 min)
+    assert tuoitre.next_due_at == T0 + timedelta(hours=14, minutes=40)
+    assert tuoitre.outcomes_24h == {"failed": 3}
+    assert tuoitre.last_error == "scraper error (exit 1)"
+    never = by_id["rss.thanhnien.thoi-su"]
+    assert (never.last_run_at, never.next_due_at, never.outcomes_24h) == (None, None, {})
+    assert by_id["rss.nld.thoi-su"].enabled is False
+
+    acc = {a.label: a for a in report.accounts}
+    # account-a was leased first (least recently ok); its 4 requests were 21 h ago.
+    assert (acc["account-a"].state, acc["account-a"].requests_this_hour,
+            acc["account-a"].last_ok_at) == ("active", 0, T0)
+    assert (acc["account-b"].state, acc["account-b"].last_ok_at) == ("active", None)
+    assert report.queues == {"comment_requests_open": 1}
+    assert [(a.kind, a.subject) for a in report.alerts] == [("source_failing", TUOITRE.id)]
+
+    text = status.render(report)
+    assert TUOITRE.id in text and "ALERT source_failing" in text
+
+
+def test_status_counts_requests_inside_the_current_hour_window(ingest, clock, recorded, tmp_path):
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("{}")
+    accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10)
+    run(ingest, VNE, clock,
+        fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 4, needs_account=True),
+        tmp_path)
+    clock.advance(minutes=30)
+
+    [acc] = status.collect(ingest, SOURCES, now=clock()).accounts
+
+    assert (acc.state, acc.requests_this_hour, acc.hourly_budget) == ("active", 4, 10)

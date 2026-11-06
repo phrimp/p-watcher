@@ -283,7 +283,7 @@ def test_pipeline_is_denied_everything_else_in_ingest(ingest, role_conn, stateme
     "table",
     [
         "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-        "fetch_runs", "comment_requests",
+        "fetch_runs", "comment_requests", "alerts",
     ],
 )
 def test_server_role_cannot_read_any_ingest_table(clean_ingest, role_conn, table):
@@ -293,7 +293,7 @@ def test_server_role_cannot_read_any_ingest_table(clean_ingest, role_conn, table
 
 def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrated_db):
     # A second disposable database, so the session database stays migrated.
-    from conftest import _run_dbmate, _with_database
+    from conftest import MIGRATIONS_DIR, _run_dbmate, _with_database
 
     name = f"{migrated_db['name']}_rb"
     admin_url = _with_database(migrated_db["admin_url"], "postgres")
@@ -302,9 +302,12 @@ def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrate
         try:
             url = _with_database(admin_url, name)
             _run_dbmate(url, "up")
-            # Newest first: the account error-count migration, then the ingest schema.
-            _run_dbmate(url, "rollback")
-            _run_dbmate(url, "rollback")
+            # Newest first, down to (and including) the ingest schema migration; later
+            # tickets add migrations on top, so count them instead of hard-coding them.
+            migrations = sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql"))
+            ingest_index = migrations.index("20261106010000_ingest_schema.sql")
+            for _ in migrations[ingest_index:]:
+                _run_dbmate(url, "rollback")
             with psycopg.connect(url) as conn:
                 assert conn.execute(
                     "SELECT count(*) FROM pg_tables WHERE schemaname = 'ingest'"
@@ -319,7 +322,7 @@ def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrate
                 }
             assert tables == {
                 "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-                "fetch_runs", "comment_requests",
+                "fetch_runs", "comment_requests", "alerts",
             }
         finally:
             admin.execute(
