@@ -7,9 +7,10 @@ Uses facebook-gql-scraper (pinned, reviewed commit; see pyproject.toml) the way 
 prototype's timeline probe did: ``Profile.from_username(ctx, ref).get_posts()``, with
 ``debug=False`` (the library's debug dump writes the session cookies to disk) and
 ``quiet=True``. The library keeps doc ids and the fb_dtsg token in a state file it writes:
-``<cookies stem>.state.json`` in ``$OBSERVE_SCRAPER_STATE_DIR`` (the ``scraper-state``
-volume), else in ``<temp dir>/observe-scraper-state``. Never next to the cookies, which
-are mounted read-only.
+``<cookies stem>-<hash of the cookie file's full path>.state.json`` in
+``$OBSERVE_SCRAPER_STATE_DIR`` (the ``scraper-state`` volume), else in
+``<temp dir>/observe-scraper-state``. Never next to the cookies, which are mounted
+read-only.
 
 Reading: newest post first, at most ``MAX_POSTS`` per run. Each post is written to the
 output file (and flushed) as soon as it is read, as a facebook_page raw item
@@ -49,6 +50,7 @@ Exit codes (scraper contract):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -175,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         state_dir.mkdir(parents=True, exist_ok=True)
         ctx = fgs.FacebookContext(
             cookies_file=str(credentials),
-            state_file=str(state_dir / f"{credentials.stem}.state.json"),
+            state_file=str(state_dir / _state_file_name(credentials)),
             quiet=True,
             debug=False,
         )
@@ -287,6 +289,14 @@ def _created_at(created: object) -> datetime | None:
         return datetime.fromtimestamp(created, tz=timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
+
+
+def _state_file_name(credentials: Path) -> str:
+    """One state file per cookie file: the state holds the account's fb_dtsg token, and two
+    accounts' files can share a stem (other folder, other extension). Keyed by a hash of the
+    full path, with the stem in front for people reading the folder."""
+    digest = hashlib.sha256(os.path.abspath(credentials).encode("utf-8")).hexdigest()[:16]
+    return f"{credentials.stem}-{digest}.state.json"
 
 
 def _state_dir() -> Path:

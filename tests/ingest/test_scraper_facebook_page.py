@@ -87,11 +87,12 @@ def program(tmp_path, monkeypatch):
     requests_file = tmp_path / "requests"
     monkeypatch.setenv("OBSERVE_REQUESTS_FILE", str(requests_file))
 
-    def run(cursor=None, budget=None):
+    def run(cursor=None, budget=None, credentials=None):
         if budget is not None:
             monkeypatch.setenv("OBSERVE_REQUEST_BUDGET", str(budget))
         output = tmp_path / "out.jsonl"
-        argv = ["--ref", "tintucvtv24", "--output", str(output), "--credentials", str(tmp_path / "c.json")]
+        credentials = credentials or tmp_path / "c.json"
+        argv = ["--ref", "tintucvtv24", "--output", str(output), "--credentials", str(credentials)]
         if cursor:
             argv += ["--cursor", cursor]
         code = scraper.main(argv)
@@ -263,8 +264,27 @@ def test_the_library_state_file_goes_in_the_state_folder_because_the_cookies_are
 
     program()
 
-    assert context_args["state_file"] == str(state_dir / "c.state.json")
+    state_file = Path(context_args["state_file"])
+    assert state_file.parent == state_dir
+    assert state_file.name.startswith("c-") and state_file.name.endswith(".state.json")
     assert context_args["cookies_file"] == str(tmp_path / "c.json")
+
+
+def test_each_cookie_file_has_its_own_state_file_even_when_their_names_match(
+    library, program, tmp_path, monkeypatch
+):
+    # The state holds the account's fb_dtsg token: two accounts must never share one.
+    monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(tmp_path / "scraper-state"))
+    context_args = library([])
+
+    def state_file(credentials):
+        program(credentials=credentials)
+        return context_args["state_file"]
+
+    first = state_file(tmp_path / "a" / "burner.json")
+    assert state_file(tmp_path / "a" / "burner.json") == first
+    assert state_file(tmp_path / "b" / "burner.json") != first
+    assert state_file(tmp_path / "a" / "burner.txt") != first
 
 
 # --- first-run operation discovery, as seen live on 2026-11-06 -------------------------
