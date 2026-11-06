@@ -36,6 +36,7 @@ VNE_FIRST_URL = (
 )
 FAKE_SCRAPER = Path(__file__).with_name("fake_scraper.py")
 T0 = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)  # the recordings' capture time
+T0_MINUTE = T0.replace(second=0)  # next due times count from the start of the minute
 
 
 class FakeClock:
@@ -129,7 +130,7 @@ def test_due_source_runs_scraper_and_ingests_its_output(ingest, clock, recorded,
     }]
     assert inbox_count(ingest, VNE.id) == 60
     assert state(ingest, VNE.id) == {
-        "next_due_at": T0 + timedelta(minutes=20), "cursor": None, "last_run_at": T0,
+        "next_due_at": T0_MINUTE + timedelta(minutes=20), "cursor": None, "last_run_at": T0,
         "last_success_at": T0, "consecutive_failures": 0,
     }
 
@@ -162,7 +163,7 @@ def test_hot_source_is_due_again_after_its_hot_interval(ingest, admin_conn, cloc
 
     job(ingest, VNE, clock, fake("--replay", replay), tmp_path)
 
-    assert state(ingest, VNE.id)["next_due_at"] == T0 + timedelta(minutes=10)
+    assert state(ingest, VNE.id)["next_due_at"] == T0_MINUTE + timedelta(minutes=10)
 
 
 def test_scraper_gets_the_contract_arguments_and_no_database_credentials(
@@ -245,12 +246,13 @@ def test_source_unavailable_fails_the_run_and_backs_off(ingest, clock, tmp_path)
     assert (run["outcome"], run["exit_code"], run["items_seen"]) == ("failed", 4, 0)
     assert "source unavailable" in run["error"]
     assert state(ingest, VNE.id) == {
-        "next_due_at": T0 + timedelta(minutes=20 + 5), "cursor": None, "last_run_at": T0,
+        "next_due_at": T0_MINUTE + timedelta(minutes=20 + 5), "cursor": None, "last_run_at": T0,
         "last_success_at": None, "consecutive_failures": 1,
     }
 
 
 def test_failures_in_a_row_grow_the_backoff_and_a_success_resets_it(ingest, clock, recorded, tmp_path):
+    clock.now = T0_MINUTE  # on the minute, so each wait is exactly the interval plus backoff
     due = []
     for _ in range(3):
         job(ingest, VNE, clock, fake("--exit", 1), tmp_path)
@@ -367,7 +369,7 @@ def test_no_account_within_budget_skips_the_job_until_the_hour_window_ends(
     assert not record.exists()
     assert fetch_runs(ingest)[-1]["outcome"] == "skipped_no_account"
     st = state(ingest, VNE.id)
-    assert (st["consecutive_failures"], st["next_due_at"]) == (0, clock.now + timedelta(minutes=20))
+    assert (st["consecutive_failures"], st["next_due_at"]) == (0, T0_MINUTE + timedelta(minutes=40))
 
     clock.advance(minutes=40)  # one hour after the window opened
     again = job(ingest, VNE, clock, fake("--replay", replay, "--requests", 1, needs_account=True), tmp_path)

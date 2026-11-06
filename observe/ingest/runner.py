@@ -49,8 +49,15 @@ class IngestResult:
     versioned: int = 0
     unchanged: int = 0
     invalid: int = 0
+    nothing_to_read: int = 0  # those of ``invalid`` the adapter skipped as nothing to read
     has_cursor: bool = False  # False: keep the stored cursor
     cursor: str | None = None
+
+    @property
+    def all_invalid(self) -> bool:
+        """Nothing could be stored and something is wrong with what was read."""
+        stored = self.new + self.versioned + self.unchanged
+        return stored == 0 and self.invalid > self.nothing_to_read
 
 
 def ingest_output(
@@ -102,6 +109,7 @@ def ingest_raw_items(
                 _error(conn, result, run_id, source, entry.line, f"adapt: {type(exc).__name__}: {exc}")
                 continue
             if isinstance(adapted, Skip):
+                result.nothing_to_read += adapted.nothing_to_read
                 _error(conn, result, run_id, source, entry.line, f"adapt: {adapted.reason}")
                 continue
             env = {**adapted, "payload": entry.value}

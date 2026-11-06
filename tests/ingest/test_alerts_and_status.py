@@ -166,14 +166,14 @@ def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, rec
     by_id = {s.source_id: s for s in report.sources}
     vne, tuoitre = by_id[VNE.id], by_id[TUOITRE.id]
     assert (vne.last_run_at, vne.last_success_at, vne.consecutive_failures, vne.next_due_at) == (
-        T0, T0, 0, T0 + timedelta(minutes=20),
+        T0, T0, 0, T0.replace(second=0) + timedelta(minutes=20),
     )
     assert vne.outcomes_24h == {"ok": 1}
     assert (tuoitre.last_run_at, tuoitre.last_success_at, tuoitre.consecutive_failures) == (
         T0 + timedelta(hours=14), None, 3,
     )
     # interval 20 min + backoff after the 3rd failure in a row (5 → 10 → 20 min)
-    assert tuoitre.next_due_at == T0 + timedelta(hours=14, minutes=40)
+    assert tuoitre.next_due_at == T0.replace(second=0) + timedelta(hours=14, minutes=40)
     assert tuoitre.outcomes_24h == {"failed": 3}
     assert tuoitre.last_error == "scraper error (exit 1)"
     never = by_id["rss.thanhnien.thoi-su"]

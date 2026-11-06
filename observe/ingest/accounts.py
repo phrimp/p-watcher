@@ -40,6 +40,20 @@ ERROR_COOLDOWN = timedelta(minutes=30)
 ERRORS_BEFORE_COOLDOWN = 3
 
 
+class CredentialPathError(ValueError):
+    """A credential_ref is not an absolute path. Cron runs jobs with cwd = $HOME, so a
+    relative one would not resolve to the file the operator meant."""
+
+
+def _absolute_credential_path(platform: str, label: str, credential_ref: str) -> Path:
+    path = Path(credential_ref)
+    if not path.is_absolute():
+        raise CredentialPathError(
+            f"account {platform}/{label}: credential path {credential_ref!r} must be absolute"
+        )
+    return path
+
+
 @dataclass(frozen=True)
 class Lease:
     id: int
@@ -53,7 +67,9 @@ def register(
     conn: psycopg.Connection, platform: str, label: str, credential_ref: str, hourly_budget: int
 ) -> int:
     """Add an account, or refresh an existing one (same platform + label): new
-    credential path and budget, state back to ``active``. Returns the account id."""
+    credential path and budget, state back to ``active``. Returns the account id.
+    Raises CredentialPathError unless ``credential_ref`` is absolute."""
+    _absolute_credential_path(platform, label, credential_ref)
     row = conn.execute(
         """
         INSERT INTO ingest.accounts (platform, label, credential_ref, hourly_budget)
@@ -109,6 +125,7 @@ def lease(
             if row is None:
                 return None
             account_id, credential_ref, budget, account_state, used = row
+            credential_path = _absolute_credential_path(platform, str(account_id), credential_ref)
             # The candidate query's snapshot predates the row lock: a job that leased
             # this account and committed in between is only visible to a new statement.
             open_lease = conn.execute(
@@ -141,7 +158,7 @@ def lease(
             return Lease(
                 id=lease_row[0],
                 account_id=account_id,
-                credential_path=Path(credential_ref),
+                credential_path=credential_path,
                 expires_at=expires_at,
                 request_budget=budget - used,
             )

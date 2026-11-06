@@ -23,8 +23,12 @@ hour window) and should write the number of requests it made to the file named b
 
 Outcomes: exit 0 with a readable output file → ``ok``. Anything else (non-zero exit,
 timeout, unreadable output file) → ``partial`` when items were ingested anyway, else
-``failed``. Only ``ok`` counts as a success; every other run increments the source's
-consecutive failures and adds backoff to its next due time.
+``failed``. A run where every item read was invalid is ``failed`` whatever the exit code
+(posts the platform marks as nothing-to-read, like photo-only ones, don't count). Only
+``ok`` counts as a success; every other run increments the source's consecutive failures
+and adds backoff to its next due time. A ``failed`` run keeps the stored cursor.
+
+Next due times count from the start of the job's minute, since ticks are minute-aligned.
 
 Times come from the injected clock (tests use a fake one), never the database's now().
 """
@@ -78,6 +82,8 @@ LEASE_MARGIN = timedelta(minutes=2)
 # After the timeout the scraper's process group gets SIGTERM, then SIGKILL after this.
 KILL_GRACE_SECONDS = 5.0
 STDERR_TAIL_CHARS = 2000
+# A stderr line starting with this is printed by the job even when the run is ok.
+SCRAPER_WARNING = "observe-warning:"
 
 
 @dataclass(frozen=True)
@@ -115,6 +121,7 @@ class JobResult:
     ingest: IngestResult | None = None
     log: list[str] = field(default_factory=list)
     alerts: list[alerts.Alert] = field(default_factory=list)  # raised by this run
+    warnings: list[str] = field(default_factory=list)  # the scraper's SCRAPER_WARNING lines
 
 
 def scraper_for(platform: str) -> ScraperSpec:
@@ -166,17 +173,24 @@ def _run_locked(
 
     held: accounts.Lease | None = None
     if spec.needs_account:
-        held = accounts.lease(
-            conn, source.platform, source.id, now=now,
-            duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
-        )
+        try:
+            held = accounts.lease(
+                conn, source.platform, source.id, now=now,
+                duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
+            )
+        except accounts.CredentialPathError as exc:
+            result = JobResult("failed", run_id, error=str(exc))
+            _update_state(conn, source.id, state, now, interval, result)
+            _finish_run(conn, run_id, now, "failed", None, None, result.error)
+            result.alerts = alerts.check(conn, now=now)
+            return result
         if held is None:
             error = f"no {source.platform} account available within budget"
             _finish_run(conn, run_id, now, "skipped_no_account", None, None, error)
             # Not a source failure: try again after the normal interval.
             conn.execute(
                 "UPDATE ingest.source_state SET next_due_at = %s, last_run_at = %s WHERE source_id = %s",
-                (now + interval, now, source.id),
+                (_minute_of(now) + interval, now, source.id),
             )
             return JobResult("skipped_no_account", run_id, error=error)
 
@@ -204,6 +218,12 @@ def _run_locked(
                     result.ingest = ingest_output(conn, source, out_path, fetched_at=finished, run_id=run_id)
                 except ScraperOutputError as exc:
                     problems.append(f"scraper output: {exc}")
+            all_invalid = result.ingest is not None and result.ingest.all_invalid
+            if all_invalid:
+                problems.append(f"all {result.ingest.seen} items invalid")
+            result.warnings = [
+                line for line in run.stderr_tail.splitlines() if line.startswith(SCRAPER_WARNING)
+            ]
             if problems and run.stderr_tail:
                 problems.append(f"stderr: {run.stderr_tail}")
             if held is not None:
@@ -212,7 +232,8 @@ def _run_locked(
                 result.outcome = "ok"
             else:
                 result.error = "; ".join(problems)
-                result.outcome = "partial" if result.ingest and result.ingest.seen else "failed"
+                read_items = result.ingest is not None and result.ingest.seen > 0 and not all_invalid
+                result.outcome = "partial" if read_items else "failed"
             account_outcome = (
                 "error" if run.timed_out else ACCOUNT_OUTCOMES.get(run.exit_code, "error")
             )
@@ -224,15 +245,27 @@ def _run_locked(
         if held is not None:
             requests_used = held.request_budget  # unknown: count the whole budget
 
-    if held is not None:
-        accounts.report(conn, held, account_outcome, requests_used, now=finished, error=result.error)
-    _update_state(conn, source.id, state, now, interval, result)
-    counts = result.ingest
-    _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error)
-    if failure is not None:
-        raise failure
-    result.alerts = alerts.check(conn, now=finished)
-    return result
+    try:
+        if held is not None:
+            accounts.report(conn, held, account_outcome, requests_used, now=finished, error=result.error)
+        _update_state(conn, source.id, state, now, interval, result)
+        counts = result.ingest
+        _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error)
+    except Exception as exc:
+        if failure is None:
+            raise
+        # The original error is the one to report; don't let this one replace it.
+        print(f"observe-job: {source.id}: could not record the failed run: {exc}", file=sys.stderr)
+    if failure is None:
+        result.alerts = alerts.check(conn, now=finished)
+        return result
+    # No result reaches main() on this path, so alerts are logged here.
+    try:
+        for alert in alerts.check(conn, now=finished):
+            print(alerts.log_line(alert), file=sys.stderr)
+    except Exception as exc:
+        print(f"observe-job: {source.id}: alert check failed: {exc}", file=sys.stderr)
+    raise failure
 
 
 # --- schedule -----------------------------------------------------------------
@@ -243,6 +276,13 @@ def effective_interval(source: Source, hot_until: datetime | None, now: datetime
     if hot_until is not None and hot_until > now and source.hot_interval_minutes is not None:
         return timedelta(minutes=source.hot_interval_minutes)
     return timedelta(minutes=source.interval_minutes)
+
+
+def _minute_of(moment: datetime) -> datetime:
+    """The start of the minute. Cron ticks are minute-aligned but a job starts some seconds
+    after its tick; next due times must not inherit those seconds, or a tick starting a
+    little earlier in its minute would find the source not yet due."""
+    return moment.replace(second=0, microsecond=0)
 
 
 def backoff(consecutive_failures: int) -> timedelta:
@@ -285,20 +325,22 @@ def _update_state(
     interval: timedelta,
     result: JobResult,
 ) -> None:
-    has_cursor = result.ingest is not None and result.ingest.has_cursor
-    cursor = result.ingest.cursor if has_cursor and result.ingest else state.cursor
+    # A failed run keeps the stored cursor: nothing it read can be trusted to move it.
+    moves_cursor = result.outcome != "failed" and result.ingest is not None and result.ingest.has_cursor
+    cursor = result.ingest.cursor if moves_cursor and result.ingest else state.cursor
+    base = _minute_of(started)
     if result.outcome == "ok":
         conn.execute(
             "UPDATE ingest.source_state SET next_due_at = %s, cursor = %s, last_run_at = %s,"
             " last_success_at = %s, consecutive_failures = 0 WHERE source_id = %s",
-            (started + interval, cursor, started, started, source_id),
+            (base + interval, cursor, started, started, source_id),
         )
         return
     failures = state.consecutive_failures + 1
     conn.execute(
         "UPDATE ingest.source_state SET next_due_at = %s, cursor = %s, last_run_at = %s,"
         " consecutive_failures = %s WHERE source_id = %s",
-        (started + interval + backoff(failures), cursor, started, failures, source_id),
+        (base + interval + backoff(failures), cursor, started, failures, source_id),
     )
 
 
@@ -461,6 +503,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     for alert in result.alerts:
         print(alerts.log_line(alert), file=sys.stderr)
+    for warning in result.warnings:
+        print(f"observe-job: {source.id}: {warning}", file=sys.stderr)
     if args.verbose:
         for line in result.log:
             print(f"observe-job: {line}", file=sys.stderr)

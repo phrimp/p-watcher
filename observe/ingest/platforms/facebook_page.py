@@ -102,7 +102,7 @@ def adapt(record: PagePost, source: Source, fetched_at: datetime) -> dict | Skip
     text = collapse_whitespace(record.text) if record.text else None
     if title is None and text is None:
         # Photo- or video-only posts: nothing the pipeline can read.
-        return Skip(f"facebook post {record.id} has no text")
+        return Skip(f"facebook post {record.id} has no text", nothing_to_read=True)
     published = (
         datetime.fromtimestamp(record.creation_time, tz=timezone.utc)
         if record.creation_time is not None

@@ -23,6 +23,9 @@ class ParseError(ValueError):
 @dataclass(frozen=True)
 class Skip:
     reason: str
+    # The item is fine, it just has nothing for the pipeline (a photo-only post). Otherwise
+    # the record is unusable, and a run where every record is unusable is a failed run.
+    nothing_to_read: bool = False
 
 
 class UnknownPlatform(LookupError):
