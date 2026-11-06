@@ -132,7 +132,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--since", required=True, type=parse_time,
                         help="replay items first seen at or after this time (ISO; UTC if no zone)")
     parser.add_argument("--until", type=parse_time, help="and before this time")
-    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=registry.default_sources_path(),
+                        help=f"path to sources.yaml (default: ${registry.SOURCES_FILE_ENV} when that file exists,"
+                             f" else {registry.LIVE_SOURCES})")
     args = parser.parse_args(argv)
 
     from observe.db import MissingDsnError, connect

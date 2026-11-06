@@ -456,7 +456,9 @@ def _aware(moment: datetime) -> datetime:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="observe-job", description="Run one source's ingestion job.")
     parser.add_argument("source_id")
-    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path, default=registry.default_sources_path(),
+                        help=f"path to sources.yaml (default: ${registry.SOURCES_FILE_ENV} when that file exists,"
+                             f" else {registry.LIVE_SOURCES})")
     parser.add_argument("--force", action="store_true", help="run even when the source is not due")
     parser.add_argument("-v", "--verbose", action="store_true", help="print the run's details")
     args = parser.parse_args(argv)

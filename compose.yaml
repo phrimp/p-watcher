@@ -37,7 +37,7 @@ x-ingest: &ingest
   logging: *logging
   networks: [data]
   secrets: [observe_ingest_password]
-  environment:
+  environment: &ingest-environment
     HOME: /tmp
     DATABASE_INGEST_URL: postgres://observe_ingest@postgres:5432/observe?sslmode=disable
     DATABASE_INGEST_PASSWORD_FILE: /run/secrets/observe_ingest_password
@@ -176,18 +176,25 @@ services:
 
   # On demand: `compose --profile tools run --rm ops <command>` (`make ops CMD=...`): status,
   # replay, account registration, manual jobs. No crontab here, and the same locks as the jobs.
+  # Commands read cron sync's accepted copy of sources.yaml, like the scheduled jobs, so a bad
+  # edit can't break them; status says when the live file differs or doesn't load. A restore
+  # runs with --no-deps instead, since the database may not exist yet.
   ops:
     <<: *ingest
     profiles: ["tools"]
     restart: "no"
+    environment:
+      <<: *ingest-environment
+      OBSERVE_SOURCES_FILE: /var/lib/observe/cron-state/sources.active.yaml
     volumes:
       - *config-mount
       - *facebook-secrets-mount
+      - cron-state:/var/lib/observe/cron-state:ro
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
       volume-init:
         condition: service_completed_successfully
 

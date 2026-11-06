@@ -6,6 +6,7 @@ content raises RegistryError naming the source id (or position) and the field.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,26 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 _REQUIRED = ("id", "platform", "ref", "interval_minutes", "enabled", "trust")
 _OPTIONAL = ("hot_interval_minutes", "label")
+
+
+# The file operators edit, mounted from the host's config folder.
+LIVE_SOURCES = Path("config/sources.yaml")
+# Names the file commands read by default instead. The ops container sets it to cron sync's
+# accepted copy, so a bad edit to the live file can't break status, replay or manual jobs.
+SOURCES_FILE_ENV = "OBSERVE_SOURCES_FILE"
+
+
+def accepted_copy() -> Path | None:
+    """The file ``$OBSERVE_SOURCES_FILE`` names, if set."""
+    configured = os.environ.get(SOURCES_FILE_ENV, "").strip()
+    return Path(configured) if configured else None
+
+
+def default_sources_path(live: Path = LIVE_SOURCES) -> Path:
+    """The sources file a command reads when not given ``--sources``: the accepted copy,
+    or the live file while there is none yet (the scheduler has never run cron sync)."""
+    accepted = accepted_copy()
+    return accepted if accepted is not None and accepted.exists() else live
 
 
 class RegistryError(ValueError):

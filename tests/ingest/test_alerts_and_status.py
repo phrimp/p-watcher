@@ -10,6 +10,7 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -204,3 +205,66 @@ def test_status_counts_requests_inside_the_current_hour_window(ingest, clock, re
     [acc] = status.collect(ingest, SOURCES, now=clock()).accounts
 
     assert (acc.state, acc.requests_this_hour, acc.hourly_budget) == ("active", 4, 10)
+
+
+# --- the status command in the ops container: the accepted sources copy ---------------
+#
+# ops runs with OBSERVE_SOURCES_FILE naming cron sync's accepted copy, and --live-sources
+# the mounted config/sources.yaml an operator edits.
+
+
+@pytest.fixture
+def sources_files(tmp_path, migrated_db, monkeypatch):
+    """The accepted copy (the repo's sources.yaml) as the default, and a live file."""
+    monkeypatch.setenv("DATABASE_INGEST_URL", migrated_db["admin_url"])
+    accepted = tmp_path / "sources.active.yaml"
+    accepted.write_text((REPO_ROOT / "config" / "sources.yaml").read_text("utf-8"), "utf-8")
+    monkeypatch.setenv("OBSERVE_SOURCES_FILE", str(accepted))
+    live = tmp_path / "sources.yaml"
+    live.write_text(accepted.read_text("utf-8"), "utf-8")
+    return SimpleNamespace(accepted=accepted, live=live)
+
+
+def status_output(sources_files, capsys) -> list[str]:
+    assert status.main(["--live-sources", str(sources_files.live)]) == 0
+    return capsys.readouterr().out.splitlines()
+
+
+def test_status_reads_the_accepted_copy_and_says_nothing_when_the_live_file_matches(
+    ingest, sources_files, capsys
+):
+    lines = status_output(sources_files, capsys)
+
+    assert lines[0].startswith("observe ingestion status at ")
+    assert any(VNE.id in line for line in lines)
+
+
+def test_status_says_at_the_top_when_the_live_file_differs_from_the_accepted_copy(
+    ingest, sources_files, capsys
+):
+    edited = sources_files.live.read_text("utf-8").replace("interval_minutes: 20", "interval_minutes: 25", 1)
+    sources_files.live.write_text(edited, "utf-8")
+
+    lines = status_output(sources_files, capsys)
+
+    assert "differs from the accepted copy" in lines[0]
+    assert str(sources_files.live) in lines[0]
+
+
+def test_a_broken_live_file_does_not_break_status_and_is_named_at_the_top(ingest, sources_files, capsys):
+    sources_files.live.write_text("sources:\n  - id: [unclosed\n", "utf-8")
+
+    lines = status_output(sources_files, capsys)
+
+    assert "does not load" in lines[0] and "not valid YAML" in lines[0]
+    assert any(VNE.id in line for line in lines)  # still the accepted copy's sources
+
+
+def test_before_the_first_cron_sync_status_reads_the_live_file_and_says_so(ingest, sources_files, capsys):
+    # The dev stack's `make up` doesn't start the scheduler, so there may be no copy yet.
+    sources_files.accepted.unlink()
+
+    lines = status_output(sources_files, capsys)
+
+    assert "no accepted copy" in lines[0] and str(sources_files.live) in lines[0]
+    assert any(VNE.id in line for line in lines)

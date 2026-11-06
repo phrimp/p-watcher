@@ -1,6 +1,6 @@
 """Status (ingestion spec, "Status"; user stories 24–26).
 
-``observe-status [--sources PATH]`` prints ingestion health:
+``observe-status [--sources PATH] [--live-sources PATH]`` prints ingestion health:
 
 - per source (every entry in sources.yaml): enabled, last run, last success,
   consecutive failures, next due time, the last failure's error, and fetch-run
@@ -8,7 +8,9 @@
 - per account: state (and cooling end), requests in its current hour window out of
   its hourly budget, last ok, last error;
 - queue sizes: open comment requests;
-- open alerts.
+- open alerts;
+- first of all, a ``CONFIG`` line when the live sources.yaml differs from the file read
+  (in ops, cron sync's accepted copy) or doesn't load.
 
 It also runs the alert check (``observe.ingest.alerts.check``) first and logs any
 newly raised alert to stderr, like the job runner does. ``collect`` builds the report,
@@ -68,6 +70,7 @@ class StatusReport:
     queues: dict[str, int] = field(default_factory=dict)
     alerts: list[alerts.Alert] = field(default_factory=list)  # open alerts
     raised: list[alerts.Alert] = field(default_factory=list)  # newly raised by this check
+    notes: list[str] = field(default_factory=list)  # printed first: the sources file in use
 
 
 def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetime) -> StatusReport:
@@ -130,7 +133,7 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
 
 
 def render(report: StatusReport) -> str:
-    lines = [f"observe ingestion status at {_t(report.now)}", ""]
+    lines = [*report.notes, f"observe ingestion status at {_t(report.now)}", ""]
     if report.alerts:
         for alert in report.alerts:
             lines.append(f"ALERT {alert.kind} {alert.subject} since {_t(alert.raised_at)}: {alert.detail}")
@@ -171,22 +174,51 @@ def _t(moment: datetime | None) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="observe-status", description="Show ingestion health.")
-    parser.add_argument("--sources", type=Path, default=Path("config/sources.yaml"), help="path to sources.yaml")
+    parser.add_argument("--sources", type=Path,
+                        help=f"path to sources.yaml (default: ${registry.SOURCES_FILE_ENV} when that"
+                             " file exists, else --live-sources)")
+    parser.add_argument("--live-sources", type=Path, default=registry.LIVE_SOURCES,
+                        help="the file operators edit, compared with --sources (default: %(default)s)")
     args = parser.parse_args(argv)
 
     from observe.db import MissingDsnError, connect
 
+    read = args.sources or registry.default_sources_path(args.live_sources)
     try:
-        sources = registry.load_sources(args.sources)
+        sources = registry.load_sources(read)
         with connect("ingest", autocommit=True) as conn:
             report = collect(conn, sources, now=datetime.now(timezone.utc))
-    except (registry.RegistryError, MissingDsnError, psycopg.Error, OSError) as exc:
+        accepted = registry.accepted_copy()
+        if args.sources is None and accepted is not None and read != accepted:
+            report.notes = [f"CONFIG no accepted copy at {accepted} yet (the scheduler has not run"
+                            f" cron sync): this report reads the live file {read}"]
+        else:
+            report.notes = config_notes(read, args.live_sources)
+    except (registry.RegistryError, MissingDsnError, psycopg.Error, OSError, UnicodeDecodeError) as exc:
         print(f"observe-status: {exc}", file=sys.stderr)
         return 1
     for alert in report.raised:
         print(alerts.log_line(alert), file=sys.stderr)
     sys.stdout.write(render(report))
     return 0
+
+
+def config_notes(read: Path, live: Path) -> list[str]:
+    """A line when the file operators edit isn't the one status read: it differs, or it
+    doesn't load. Jobs on the schedule read the accepted copy too, so either way the edit
+    is not in effect."""
+    if read.resolve() == live.resolve():
+        return []
+    try:
+        live_text = live.read_text(encoding="utf-8")
+        registry.parse_sources(live_text)
+    except (OSError, UnicodeDecodeError, registry.RegistryError) as exc:
+        return [f"CONFIG {live} does not load ({exc}); the schedule and this report use the"
+                f" accepted copy {read}"]
+    if live_text != read.read_text(encoding="utf-8"):
+        return [f"CONFIG {live} differs from the accepted copy {read} that this report and the"
+                " schedule use: cron sync takes an edit within a minute"]
+    return []
 
 
 if __name__ == "__main__":
