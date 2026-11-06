@@ -39,9 +39,11 @@ Exit codes (scraper contract):
   before any post: running out of budget is not an account error or a failed run);
 - 2: the session expired (``SessionExpiredError``): the account is marked dead;
 - 3: rate limited or blocked: HTTP 429, a GraphQL rate-limit/block error, or a
-  redirect to a checkpoint page;
+  redirect to a checkpoint page (from any host, the script host included), also when the
+  library swallowed it during operation discovery;
 - 4: the page was not found (``ProfileNotFoundError``);
-- 1: any other library error, HTTP/network error, bad cookie file, or local error.
+- 1: any other library error, HTTP/network error, bad cookie file, local error, or the
+  script download cap hit during discovery (the message says so).
 """
 
 from __future__ import annotations
@@ -96,40 +98,57 @@ class RequestCounter:
     """Wraps a requests.Session's ``send``: counts, spaces and checks account requests.
 
     Downloads from Facebook's static host pass through with their own cap. Any other
-    host counts, including one that can't be determined.
+    host counts, including one that can't be determined. Every response, static ones
+    included, is checked for a rate limit or a checkpoint.
+
+    The library swallows exceptions per script during operation discovery, so a stop
+    (spent budget, rate limit, script cap) is remembered in ``stopped``, and every later
+    send raises it again without sending: a flagged account makes no further request.
     """
 
     def __init__(self, session: requests.Session, budget: int, delay: float) -> None:
         self.used = 0
         self.static_downloads = 0
-        self.budget_stopped = False  # the library can swallow BudgetSpent: remember it
+        self.stopped: BudgetSpent | RateLimited | StaticDownloadLimit | None = None
         self._budget = budget
         self._delay = delay
         self._send = session.send
         session.send = self.send  # Session.request and redirects both go through send()
 
     def send(self, request, **kwargs):
+        if self.stopped is not None:
+            raise type(self.stopped)(f"stopped earlier: {self.stopped}")
+        try:
+            return self._checked_send(request, **kwargs)
+        except (BudgetSpent, RateLimited, StaticDownloadLimit) as exc:
+            self.stopped = exc
+            raise
+
+    def _checked_send(self, request, **kwargs):
         host = urlsplit(getattr(request, "url", None) or "").hostname or ""
         if host.endswith(_STATIC_HOST_SUFFIX):
             if self.static_downloads >= MAX_STATIC_DOWNLOADS:
-                raise StaticDownloadLimit(f"over {MAX_STATIC_DOWNLOADS} script downloads")
+                raise StaticDownloadLimit(f"the cap of {MAX_STATIC_DOWNLOADS} script downloads was hit")
             self.static_downloads += 1
-            return self._send(request, **kwargs)
+            return _check(self._send(request, **kwargs))
         if self.used >= self._budget:
-            self.budget_stopped = True
             raise BudgetSpent(f"request budget of {self._budget} spent")
         if self.used and self._delay:
             # Jitter so requests don't arrive on a fixed beat.
             time.sleep(self._delay * random.uniform(0.7, 1.5))
         self.used += 1
-        response = self._send(request, **kwargs)
-        if response.status_code == 429:
-            raise RateLimited(f"HTTP 429 from {response.url}")
-        if "/checkpoint/" in (response.headers.get("location") or "") or "/checkpoint/" in response.url:
-            raise RateLimited(f"account sent to a checkpoint ({response.url})")
-        if "/api/graphql/" in response.url and _BLOCKED_CODES.search(response.text):
-            raise RateLimited(f"GraphQL rate-limit or block error from {response.url}")
-        return response
+        return _check(self._send(request, **kwargs))
+
+
+def _check(response):
+    """Raises RateLimited when Facebook answered with a rate limit, block or checkpoint."""
+    if response.status_code == 429:
+        raise RateLimited(f"HTTP 429 from {response.url}")
+    if "/checkpoint/" in (response.headers.get("location") or "") or "/checkpoint/" in response.url:
+        raise RateLimited(f"account sent to a checkpoint ({response.url})")
+    if "/api/graphql/" in response.url and _BLOCKED_CODES.search(response.text):
+        raise RateLimited(f"GraphQL rate-limit or block error from {response.url}")
+    return response
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -220,10 +239,15 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
         # The library's session has no error handling around its HTTP calls.
         return _fail(f"{ref}: request failed: {type(exc).__name__}: {exc}")
     except (LookupError, TypeError) as exc:
-        # Operation discovery swallows errors per script, BudgetSpent included, and then
-        # raises LookupError: that's a spent budget, not a Facebook problem.
-        if counter.budget_stopped:
+        # Operation discovery swallows errors per script, our stops included, and then
+        # raises LookupError: the stop is the real reason.
+        stop = counter.stopped
+        if isinstance(stop, BudgetSpent):
             budget_spent = f"request budget spent during discovery: {exc}"
+        elif isinstance(stop, RateLimited):
+            return _fail(f"{ref}: rate limited or blocked during discovery: {stop}", EXIT_RATE_LIMITED)
+        elif isinstance(stop, StaticDownloadLimit):
+            return _fail(f"{ref}: operation discovery stopped, {stop}: {exc}")
         else:
             # The library also indexes Facebook's responses without checks, so a changed
             # response shape surfaces here too.

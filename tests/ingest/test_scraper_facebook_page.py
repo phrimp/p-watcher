@@ -48,7 +48,7 @@ def library(monkeypatch):
     """Installs a timeline; every post served costs one request. ``fail_after`` raises
     the given exception once that many posts have been served."""
 
-    def install(posts, fail_after=None, error=None, context_error=None):
+    def install(posts, fail_after=None, error=None, context_error=None, session=None):
         context_args = {}
 
         class Context:
@@ -56,7 +56,7 @@ def library(monkeypatch):
                 context_args.update(kwargs)
                 if context_error is not None:
                     raise context_error
-                self.session = Session()
+                self.session = session if session is not None else Session()
 
         class Profile:
             def __init__(self, ctx):
@@ -283,6 +283,7 @@ class Discovery:
 
     scripts = 0
     page_requests = 1
+    swallows_page_errors = False
     finds_operation = True
     posts: list = []
 
@@ -292,7 +293,11 @@ class Discovery:
     @classmethod
     def from_username(cls, ctx, username):
         for _ in range(cls.page_requests):
-            ctx.session.send(SimpleNamespace(url=PAGE_URL))
+            try:
+                ctx.session.send(SimpleNamespace(url=PAGE_URL))
+            except Exception:
+                if not cls.swallows_page_errors:
+                    raise
         for _ in range(cls.scripts):
             try:
                 ctx.session.send(SimpleNamespace(url=SCRIPT_URL))
@@ -310,8 +315,8 @@ class Discovery:
 
 @pytest.fixture
 def discovery(library, monkeypatch):
-    def install(**settings):
-        library([])
+    def install(session=None, **settings):
+        library([], session=session)
         monkeypatch.setattr(fgs, "Profile", type("Profile", (Discovery,), settings))
 
     return install
@@ -366,7 +371,76 @@ def test_runaway_script_downloads_stop_at_the_cap(discovery, program, monkeypatc
 
     assert result.code == 1
     assert result.requests == "1"
-    assert "Could not discover" in capfd.readouterr().err
+    assert "cap of 5 script downloads was hit" in capfd.readouterr().err
+
+
+class RecordingSession:
+    """Answers 200, or ``answers[url]`` when given; records every request that went out."""
+
+    def __init__(self, answers=None):
+        self.answers = answers or {}
+        self.sent = []
+
+    def send(self, request, **kwargs):
+        url = getattr(request, "url", None) or "https://www.facebook.com/"
+        self.sent.append(url)
+        status, location = self.answers.get(url, (200, None))
+        return SimpleNamespace(status_code=status, url=url, headers={"location": location} if location else {}, text="")
+
+
+@pytest.mark.parametrize("answer", [(429, None), (302, "https://www.facebook.com/checkpoint/828281030927956/")],
+                         ids=["429", "checkpoint"])
+def test_a_rate_limit_from_the_script_host_swallowed_by_discovery_exits_3(discovery, program, capfd, answer):
+    discovery(session=RecordingSession({SCRIPT_URL: answer}), scripts=4, finds_operation=False)
+
+    result = program(budget=10)
+
+    assert result.code == 3
+    assert "rate limited" in capfd.readouterr().err
+
+
+def test_a_rate_limit_swallowed_by_discovery_exits_3(library, program, capfd, monkeypatch):
+    class SwallowingProfile(Discovery):
+        @classmethod
+        def from_username(cls, ctx, username):
+            try:
+                ctx.session.send(SimpleNamespace(url=PAGE_URL))
+            except Exception:
+                pass
+            raise LookupError("Could not discover the operation")
+
+    library([], session=RecordingSession({PAGE_URL: (429, None)}))
+    monkeypatch.setattr(fgs, "Profile", SwallowingProfile)
+
+    result = program(budget=10)
+
+    assert (result.code, result.requests) == (3, "1")
+    assert "rate limited" in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("answers, budget", [
+    ({PAGE_URL: (429, None)}, 10),
+    ({}, 0),
+], ids=["rate limited", "budget spent"])
+def test_after_a_stop_no_further_request_goes_out(discovery, program, answers, budget):
+    # Discovery keeps looping over scripts after a swallowed stop: on a flagged account,
+    # none of those may reach Facebook.
+    session = RecordingSession(answers)
+    discovery(session=session, scripts=20, swallows_page_errors=True, finds_operation=False)
+
+    program(budget=budget)
+
+    assert session.sent == ([PAGE_URL] if budget else [])
+
+
+def test_after_the_script_cap_no_further_download_goes_out(discovery, program, monkeypatch):
+    monkeypatch.setattr(scraper, "MAX_STATIC_DOWNLOADS", 5)
+    session = RecordingSession()
+    discovery(session=session, scripts=8, page_requests=1, finds_operation=False)
+
+    program(budget=10)
+
+    assert session.sent == [PAGE_URL] + [SCRIPT_URL] * 5
 
 
 def test_a_request_to_an_unknown_host_is_charged_to_the_budget(library, program):
