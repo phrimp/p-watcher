@@ -7,3 +7,6 @@
 !observe/
 **/__pycache__
 **/*.pyc
+**/.env*
+**/secrets
+**/corpus-local
