@@ -111,12 +111,26 @@ EOF
 
 say "project $project: building images"
 "${compose[@]}" --profile tools build ingest-cron ops >"$log" 2>&1 || fail "image build"
-# The nightly dump, soon: step 6 sees it fire on the clock. Containers run in UTC.
-export OBSERVE_BACKUP_TIME_UTC=$(date -u -d '+2 minutes' +%H:%M)
+
+say "0. ops on a stack nothing else has started"
+# ops brings up the database, migrations and login users itself. No cron sync has run yet,
+# so there is no accepted copy of sources.yaml: status reads the live file and says so.
+output=$("${ops[@]}" observe-status 2>>"$log") || fail "status on a fresh stack: $output"
+contains "status before any cron sync names the live file" "no accepted copy" "$(head -1 <<<"$output")"
+contains "and lists the source" "$VNE" "$output"
+
+# The nightly time an hour ago: no clock dump while the stack starts. Containers run in UTC.
+export OBSERVE_BACKUP_TIME_UTC=$(date -u -d '-1 hour' +%H:%M)
 "${compose[@]}" up -d --wait ingest-cron backup >>"$log" 2>&1 || fail "stack did not come up"
 ok "ingest-cron and backup are healthy"
 expect "dumps made at first start" 1 \
   "$("${compose[@]}" exec -T backup find "$BACKUPS" -maxdepth 1 -name 'observe-*.dump' | wc -l)"
+# Now the stack is up, the nightly dump comes due at least 3 minutes from now (the time is
+# whole minutes): step 6 sees it fire.
+backup_due=$(( $(date -u -d '+4 minutes' +%s) / 60 * 60 ))
+export OBSERVE_BACKUP_TIME_UTC=$(date -u -d "@$backup_due" +%H:%M)
+"${compose[@]}" up -d --wait --no-deps backup >>"$log" 2>&1 || fail "restart backup with its new time"
+ok "backup restarted with its nightly time at $OBSERVE_BACKUP_TIME_UTC UTC"
 
 say "1. a manual job, verbose"
 output=$("${ops[@]}" observe-job -v --force "$VNE" 2>>"$log") || fail "manual job: $output"
@@ -127,6 +141,21 @@ say "2. status"
 output=$("${ops[@]}" observe-status 2>>"$log") || fail "status: $output"
 contains "status lists the source with its 24-hour runs" "runs_24h: ok=1" "$output"
 contains "status has an accounts section" "(none)" "$output"
+
+say "2b. a broken sources.yaml doesn't break ops"
+cp "$config/sources.yaml" "$workdir/sources.good.yaml"
+printf 'sources:\n  - id: [unclosed\n' >"$config/sources.yaml"
+output=$("${ops[@]}" observe-status 2>>"$log") || fail "status with a broken live file: $output"
+contains "status names the broken file at the top" "does not load" "$(head -1 <<<"$output")"
+contains "and still reports the accepted sources" "$VNE" "$output"
+output=$("${ops[@]}" observe-replay --source "$VNE" --since 2026-01-01 2>>"$log") \
+  || fail "replay with a broken live file: $output"
+contains "replay reads the accepted copy" "replayed=60" "$output"
+if output=$("${ops[@]}" touch /var/lib/observe/cron-state/probe 2>&1); then
+  fail "ops could write to cron-state"
+fi
+ok "ops can't write to cron-state"
+cp "$workdir/sources.good.yaml" "$config/sources.yaml"
 
 say "3. replay"
 output=$("${ops[@]}" observe-replay --source "$VNE" --since 2026-01-01 2>>"$log") || fail "replay: $output"
@@ -179,27 +208,30 @@ expect "re-registering revives it" "active|" "$(sql 'SELECT state, last_error FR
 expect "and adds no second account" 1 "$(sql 'SELECT count(*) FROM ingest.accounts')"
 
 say "6. the nightly dump fires at its time; retention"
-tries=0
 until [ "$("${compose[@]}" exec -T backup find "$BACKUPS" -maxdepth 1 -name 'observe-*.dump' </dev/null | wc -l)" -ge 2 ]; do
-  tries=$((tries + 1))
-  [ "$tries" -lt 60 ] || fail "no dump at $OBSERVE_BACKUP_TIME_UTC UTC"
+  [ "$(date -u +%s)" -lt $((backup_due + 120)) ] || fail "no dump at $OBSERVE_BACKUP_TIME_UTC UTC"
   sleep 3
 done
 ok "the service dumped again at $OBSERVE_BACKUP_TIME_UTC UTC, with nobody asking"
-"${compose[@]}" exec -T backup sh -c "touch -d '15 days ago' $BACKUPS/observe-past-retention.dump
+"${compose[@]}" exec -T backup sh -c "touch -d '15 days ago' $BACKUPS/observe-past-retention.dump \
+    $BACKUPS/observe-past-retention.globals.sql
   touch -d '13 days ago' $BACKUPS/observe-within-retention.dump"
 "${backup[@]}" once >>"$log" 2>&1 || fail "a dump on demand"
 listing=$("${compose[@]}" exec -T backup ls -A "$BACKUPS")
-if grep -q past-retention <<<"$listing"; then fail "a 15-day-old dump survived: $listing"; fi
+if grep -q past-retention <<<"$listing"; then fail "a 15-day-old dump or its roles survived: $listing"; fi
 contains "a 13-day-old dump is kept" within-retention "$listing"
 if grep -q '\.tmp$' <<<"$listing"; then fail "a temporary file is left: $listing"; fi
-expect "dump file mode" 600 "$("${compose[@]}" exec -T backup sh -c "stat -c %a $BACKUPS/observe-2*.dump | sort -u")"
+expect "dump and roles file mode" 600 \
+  "$("${compose[@]}" exec -T backup sh -c "stat -c %a $BACKUPS/observe-2*.dump $BACKUPS/observe-2*.globals.sql | sort -u")"
+expect "every dump has its roles next to it" \
+  "$("${compose[@]}" exec -T backup sh -c "cd $BACKUPS && ls observe-2*.dump | sed 's/\.dump\$//'")" \
+  "$("${compose[@]}" exec -T backup sh -c "cd $BACKUPS && ls observe-2*.globals.sql | sed 's/\.globals\.sql\$//'")"
 "${compose[@]}" exec -T backup rm "$BACKUPS/observe-within-retention.dump"
 
 say "7. restore into an empty database, on the same server"
 "${compose[@]}" stop --timeout 60 ingest-cron >>"$log" 2>&1 || fail "stop ingest-cron"
 "${backup[@]}" once >>"$log" 2>&1 || fail "the dump to restore"
-dump=$("${compose[@]}" exec -T backup sh -c "ls -t $BACKUPS | grep '^observe-2' | head -1")
+dump=$("${compose[@]}" exec -T backup sh -c "ls -t $BACKUPS | grep '^observe-2.*[.]dump$' | head -1")
 before=$(fingerprint observe)
 say "source database:"; sed 's/^/         /' <<<"$before"
 [ "$(grep -c ' [1-9]' <<<"$before")" -ge 4 ] || fail "the database to back up looks empty: $before"
@@ -221,6 +253,11 @@ say "8. disaster: a brand-new server, no roles, then the dump"
 "${compose[@]}" up -d --wait --no-deps postgres >>"$log" 2>&1 || fail "start a new postgres"
 expect "login roles on the new server" 0 "$(sql "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'observe_%'" postgres)"
 "${compose[@]}" run --rm --no-deps -T backup restore "$dump" observe >>"$log" 2>&1 || fail "restore onto the new server"
+expect "group roles and login roles, with memberships, replayed from the saved roles" \
+  "ingest_writer|observe_ingest" \
+  "$(sql "SELECT g.rolname || '|' || m.rolname FROM pg_auth_members a
+          JOIN pg_roles g ON g.oid = a.roleid JOIN pg_roles m ON m.oid = a.member
+          WHERE m.rolname = 'observe_ingest'" postgres)"
 "${compose[@]}" run --rm -T db-init >>"$log" 2>&1 || fail "db-init after the restore"
 expect "row counts and inbox hash after the disaster restore" "$before" "$(fingerprint observe)"
 
