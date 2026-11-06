@@ -36,14 +36,12 @@ Times come from the injected clock (tests use a fake one), never the database's 
 from __future__ import annotations
 
 import argparse
-import contextlib
-import fcntl
 import os
 import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -51,6 +49,7 @@ from pathlib import Path
 import psycopg
 
 from observe.ingest import accounts, alerts, registry
+from observe.ingest.locks import default_lock_dir, source_lock
 from observe.ingest.registry import Source
 from observe.ingest.runner import IngestResult, ingest_output
 from observe.ingest.scraper_output import ScraperOutputError
@@ -146,8 +145,7 @@ def run_job(
     if not conn.autocommit:
         raise ValueError("run_job needs a connection in autocommit mode")
     spec = scraper if scraper is not None else scraper_for(source.platform)
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    with _source_lock(lock_dir / f"{source.id}.lock") as held:
+    with source_lock(lock_dir, source.id) as held:
         if not held:
             now = _aware(clock())
             run_id = _insert_run(conn, source.id, now)
@@ -446,21 +444,6 @@ def _requests_used(path: Path, held: accounts.Lease, log: list[str]) -> int:
     return used
 
 
-@contextlib.contextmanager
-def _source_lock(path: Path) -> Iterator[bool]:
-    """flock on the source's lock file; yields False when another job holds it."""
-    with path.open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-
-
 def _aware(moment: datetime) -> datetime:
     if moment.tzinfo is None:
         raise ValueError("the job clock must return timezone-aware datetimes")
@@ -468,11 +451,6 @@ def _aware(moment: datetime) -> datetime:
 
 
 # --- CLI ------------------------------------------------------------------------
-
-
-def default_lock_dir() -> Path:
-    configured = os.environ.get("OBSERVE_LOCK_DIR", "").strip()
-    return Path(configured) if configured else Path(tempfile.gettempdir()) / "observe-jobs"
 
 
 def main(argv: Sequence[str] | None = None) -> int:

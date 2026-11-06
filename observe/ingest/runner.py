@@ -6,7 +6,9 @@ write it to ``ingest.raw_items``:
 
 - new (source_id, external_id) → version 1 (``new``);
 - a known item whose title + text hash is new → the next version (``versioned``);
-- a known hash → engagement and ``fetched_at`` updated in place (``unchanged``).
+- a known hash → engagement and ``fetched_at`` updated in place (``unchanged``); in
+  replay, the parser-derived envelope fields instead (``refreshed`` when one changed,
+  else ``unchanged``), since engagement and ``fetched_at`` belong to the latest fetch.
 
 Anything that cannot become a stored envelope (unreadable line, parser or adapter
 failure, adapter skip, schema violation, a value the database refuses) is written to
@@ -47,6 +49,7 @@ class IngestResult:
     seen: int = 0  # raw items (lines) in the output, readable or not
     new: int = 0
     versioned: int = 0
+    refreshed: int = 0  # replay only: same content, envelope fields corrected
     unchanged: int = 0
     invalid: int = 0
     nothing_to_read: int = 0  # those of ``invalid`` the adapter skipped as nothing to read
@@ -56,7 +59,7 @@ class IngestResult:
     @property
     def all_invalid(self) -> bool:
         """Nothing could be stored and something is wrong with what was read."""
-        stored = self.new + self.versioned + self.unchanged
+        stored = self.new + self.versioned + self.refreshed + self.unchanged
         return stored == 0 and self.invalid > self.nothing_to_read
 
 
@@ -83,8 +86,9 @@ def ingest_raw_items(
     *,
     fetched_at: datetime,
     run_id: int | None = None,
+    replay: bool = False,
 ) -> IngestResult:
-    """Ingest raw items (also the entry point for replay over stored payloads)."""
+    """Ingest raw items; ``replay=True`` for stored payloads parsed again."""
     if fetched_at.tzinfo is None:
         raise ValueError("fetched_at must be timezone-aware")
     platform = platforms.get(source.platform)
@@ -118,7 +122,7 @@ def ingest_raw_items(
                 _error(conn, result, run_id, source, entry.line, "envelope: " + "; ".join(problems))
                 continue
             try:
-                outcome = _store(conn, env)
+                outcome = _store(conn, env, replay=replay)
             except _ITEM_STORE_ERRORS as exc:
                 _error(conn, result, run_id, source, entry.line, f"store: {type(exc).__name__}: {exc}")
                 continue
@@ -126,7 +130,7 @@ def ingest_raw_items(
     return result
 
 
-def _store(conn: psycopg.Connection, env: dict[str, Any]) -> str:
+def _store(conn: psycopg.Connection, env: dict[str, Any], *, replay: bool) -> str:
     content_hash = envelope_schema.content_hash(env["title"], env["text"])
     key = (env["source_id"], env["external_id"])
     with conn.transaction():
@@ -136,6 +140,8 @@ def _store(conn: psycopg.Connection, env: dict[str, Any]) -> str:
             key,
         ).fetchall()
         if any(h == content_hash for _, h in versions):
+            if replay:
+                return "refreshed" if _refresh(conn, env, content_hash) else "unchanged"
             conn.execute(
                 "UPDATE ingest.raw_items SET engagement = %s, fetched_at = %s"
                 " WHERE source_id = %s AND external_id = %s AND content_hash = %s",
@@ -160,6 +166,38 @@ def _store(conn: psycopg.Connection, env: dict[str, Any]) -> str:
             ),
         )
         return "new" if version == 1 else "versioned"
+
+
+def _refresh(conn: psycopg.Connection, env: dict[str, Any], content_hash: str) -> bool:
+    """Set the parser-derived fields of the row with this content; True if one changed.
+    An estimated time stays the row's own: it was dated by the first fetch, and the
+    fetch time replay is given is the latest one."""
+    published = (
+        "CASE WHEN %(estimated)s::boolean AND published_at_estimated THEN published_at"
+        " ELSE %(published_at)s::timestamptz END"
+    )
+    return conn.execute(
+        f"""
+        UPDATE ingest.raw_items SET
+               schema_version = %(schema_version)s, item_kind = %(item_kind)s,
+               parent_external_id = %(parent)s, url = %(url)s, published_at = {published},
+               published_at_estimated = %(estimated)s, author_label = %(author)s,
+               media_urls = %(media)s
+         WHERE source_id = %(source)s AND external_id = %(external_id)s AND content_hash = %(hash)s
+           AND (schema_version, item_kind, parent_external_id, url, published_at,
+                published_at_estimated, author_label, media_urls)
+               IS DISTINCT FROM
+               (%(schema_version)s::integer, %(item_kind)s::text, %(parent)s::text, %(url)s::text,
+                {published}, %(estimated)s::boolean, %(author)s::text, %(media)s::text[])
+        """,
+        {
+            "schema_version": env["schema_version"], "item_kind": env["item_kind"],
+            "parent": env["parent_external_id"], "url": env["url"],
+            "published_at": env["published_at"], "estimated": env["published_at_estimated"],
+            "author": env["author_label"], "media": env["media_urls"],
+            "source": env["source_id"], "external_id": env["external_id"], "hash": content_hash,
+        },
+    ).rowcount > 0
 
 
 def _error(
