@@ -139,6 +139,7 @@ in `sources.yaml`. Nothing downstream changes.
   - It receives no database access (the job strips `DATABASE_*` from its environment).
   - Invocation (`observe/ingest/job.py`): `<command> --ref REF --output PATH [--cursor CURSOR] [--credentials PATH]`.
   - With a leased account it also gets `OBSERVE_REQUEST_BUDGET` (requests left in the account's hour window) and should write the number of requests it made to the file named by `OBSERVE_REQUESTS_FILE`. A scraper that doesn't is charged its whole budget.
+  - A stderr line starting with `observe-warning:` is printed by the job even when the run is `ok`.
   - Timeout: the scraper runs in its own process group; past its limit the group gets SIGTERM, then SIGKILL after 5 s.
 - **Scraper output file** (`observe/ingest/scraper_output.py` reads and writes it):
   - JSON Lines, UTF-8, `\n`-separated; blank lines are ignored. Each line is one JSON object, exactly one of:
@@ -147,10 +148,10 @@ in `sources.yaml`. Nothing downstream changes.
   - Scrapers write and flush items as they go. When a scraper is killed or exits non-zero, every complete line is still ingested (`partial`). An unreadable or truncated line becomes an ingest error; the rest of the file is kept.
   - An empty file is valid: no items, cursor unchanged. A missing or non-UTF-8 file, or two cursor lines, fails the whole file.
   - `rss` raw item: `{"xml": "<item>…</item>"}`, the feed's `<item>` element serialized on its own with its namespace declarations (`observe.ingest.platforms.rss.split_feed` builds these from a feed body; a body that isn't RSS raises `FeedError`, which the scraper reports as exit code 4).
-  - `facebook_page` raw item: one timeline post as facebook-gql-scraper's `Profile.get_posts()` returns it (`id`, `creation_time` epoch seconds, `url`, `title`, `text`, `attachments`, `share_count`, `comments_count`, `reactions{total, breakdown}`), without its `author` block; only `id` is required (`observe/ingest/platforms/facebook_page.py`). The scraper (`observe/ingest/scrapers/facebook_page.py`) writes the cursor `{"cursor": "<newest creation time, UTC ISO>"}` only after a finished read, re-reads posts up to 6 hours older than it so engagement updates in place, and maps `SessionExpiredError` → 2, HTTP 429 / GraphQL rate-limit or block / checkpoint → 3, page not found → 4, other library or HTTP errors → 1.
+  - `facebook_page` raw item: one timeline post as facebook-gql-scraper's `Profile.get_posts()` returns it (`id`, `creation_time` epoch seconds, `url`, `title`, `text`, `attachments`, `share_count`, `comments_count`, `reactions{total, breakdown}`), without its `author` block; only `id` is required (`observe/ingest/platforms/facebook_page.py`). The scraper (`observe/ingest/scrapers/facebook_page.py`) writes the cursor `{"cursor": "<newest creation time, UTC ISO>"}` only after a read that reached the overlap point or the end of the timeline, re-reads posts up to 6 hours older than it so engagement updates in place, and maps `SessionExpiredError` → 2, HTTP 429 / GraphQL rate-limit or block / checkpoint → 3, page not found → 4, other library or HTTP errors and unexpected exceptions → 1. A read stopped early by the post limit (30) or the request budget keeps the stored cursor and prints an `observe-warning:` line; it exits 0 if it read any post, else 1. Reading always starts from the newest post, so while more than 30 posts lie between the cursor and the newest one (always the case for a busy page with no cursor yet), every run reads the newest 30 and the cursor stays where it is.
 - **Platform modules (parser + adapter)**:
   - One per platform, selected by the source's platform.
-  - `parse(raw item)` returns platform records. `adapt(record, source, fetched_at)` returns an envelope (without `payload`, which ingest sets to the raw item) or a skip with a reason. A skip is recorded as an ingest error.
+  - `parse(raw item)` returns platform records. `adapt(record, source, fetched_at)` returns an envelope (without `payload`, which ingest sets to the raw item) or a skip with a reason. A skip is recorded as an ingest error. A skip marked `nothing_to_read` (a photo-only post) is about an item with nothing for the pipeline, not a broken one.
   - The author label comes from the source's optional `label` in `sources.yaml` (page or outlet name), never from the item.
   - The first two platforms are `rss` and `facebook_page`, which gives the seam two adapters. `facebook_group` and `web` (Scrapling) follow.
 - **Ingest**:
@@ -164,10 +165,11 @@ in `sources.yaml`. Nothing downstream changes.
   - Selection uses row locking that skips rows already locked by another job, so concurrent jobs never get the same account. The open lease is re-checked once the row lock is held; a lease past its expiry (a job that died) is released and the account reused.
   - Budget: a fixed one-hour window starting at the first reported request after the previous window ended. An account is usable while its window's requests are below `hourly_budget`.
   - Health: `ok` → active, error count reset. `expired` → `dead` until re-registered. `rate_limited` → cooling for 1 hour. `error` → after 3 in a row, cooling for 30 minutes. Exit 4 (source unavailable) reports `ok`; a timeout reports `error`.
-- **Replay** (`observe-replay --source ID --since WHEN [--until WHEN]`, `observe/ingest/replay.py`): re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions.
-  - The range is on `first_seen_at`. Only each item's latest version in the range is replayed, with the `fetched_at` stored on its row.
+- **Replay** (`observe-replay --source ID --since WHEN [--until WHEN]`, `observe/ingest/replay.py`): re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions. The same content updates the parser-derived envelope fields in place (`refreshed` in the report when one changed, else `unchanged`), leaving engagement and `fetched_at` alone; an estimated `published_at` keeps its first-fetch time.
+  - Each item replays only its latest version, and only if that version's `first_seen_at` is in the range, with the `fetched_at` stored on its row.
+  - Takes the job runner's per-source lock and refuses (exit 1) while a job for the source runs. Cron and the operator's shell must share the lock folder (`OBSERVE_LOCK_DIR`, else `<temp dir>/observe-jobs`).
   - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
-- **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
+- **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, and `raw_content` on ingest errors whose `created_at` is, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
 - **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error and outcome counts over 24 hours. Per account: state, requests in the current hour window, last ok. Queue sizes (open comment requests) and open alerts.
 - **Alerts** (`observe/ingest/alerts.py`, table `ingest.alerts`): 3 failed runs in a row for a source, or an account turning `dead`. The job runner checks after every run, and so does status. A new condition opens one alert row and logs one JSON line to stderr (`{"alert", "subject", "raised_at", "detail"}`). It's not repeated while open, and it's cleared when the condition ends (a successful run, a re-registered account). Push notifications come later.
 
@@ -200,7 +202,7 @@ Fields:
   - Unique on source id + external id + content hash, and on source id + external id + version.
   - A changed hash inserts the next version. The same hash updates engagement and `fetched_at` in place.
   - A retention job nulls `payload` after 30 days and keeps the envelope.
-- **`ingest_errors`**: run id, source id, raw content, error reason, created at.
+- **`ingest_errors`**: run id, source id, raw content (nulled by retention after 30 days), error reason, created at. An identical error for the same source and raw content is not recorded again; a `nothing_to_read` skip matches on its reason alone, because the raw line changes with engagement. Re-read items still count as invalid in the fetch run.
 - **`source_state`**:
   - Columns: source id, next due at, cursor, last run at, last success at, consecutive failures, `hot_until`.
   - The pipeline writes `hot_until` later; the job runner only reads it to choose the interval.
@@ -215,7 +217,7 @@ Fields:
 
 ### Behaviour
 
-- **Effective interval:** the hot interval while `hot_until` is in the future, else the normal interval. On success, `next_due_at = now + effective interval`. On failure, the same, plus backoff: 5 minutes, doubled for each further failure in a row, at most 6 hours. Only `ok` is a success; `partial` and `failed` count as failures. `skipped_no_account` sets the next due time without counting a failure; `skipped_locked` changes nothing. The job creates the source's `source_state` row on its first run.
+- **Effective interval:** the hot interval while `hot_until` is in the future, else the normal interval. On success, `next_due_at = the start of the job's minute + effective interval` (ticks are minute-aligned; jobs start some seconds after theirs). On failure, the same, plus backoff: 5 minutes, doubled for each further failure in a row, at most 6 hours. Only `ok` is a success; `partial` and `failed` count as failures. A run that read items but stored none, with at least one item actually invalid (`nothing_to_read` skips don't count), is `failed` with "all N items invalid", whatever the exit code. A `failed` run keeps the stored cursor. A job that dies on an unexpected exception is recorded as `failed` and alerts are still checked. `skipped_no_account` sets the next due time without counting a failure; `skipped_locked` changes nothing. The job creates the source's `source_state` row on its first run.
 - **Exit code mapping:**
 
   | Exit code | Account | Run |
@@ -225,6 +227,9 @@ Fields:
   | 4 | — | `failed`, with the "source unavailable" reason |
 
   Parsed items are always ingested, even when the exit code isn't 0 or the scraper timed out. That gives a `partial` outcome when at least one item was read, else `failed`. A timed-out run records no exit code.
+- **One bad item:** anything wrong with one item (parser or adapter failure, schema violation, a value Postgres refuses) becomes an ingest error and the rest of the run continues. NUL characters are stripped from text and payloads. Database failures not about the item's values (connection lost, disk full, privileges) fail the run.
+- **Credential paths:** `credential_ref` must be absolute (cron's working directory is `$HOME`). Registering a relative one is refused; a relative one already stored fails the job with a clear error.
+- **Known limitation, reverted content:** content that changes A → B → A updates the old v1 row in place, because the unique constraint on the content hash forbids a new row for A. B therefore stays the latest version, and the pipeline keeps seeing B until the content changes again. Reverts are rare, so this is accepted.
 - **Ingest runner language:** Python, reusing the prototype's working code (the Facebook direct search and timeline reading, date and HTML fixes). Scrapers may be in any language.
 - **Migrations:** one ordered set of SQL migrations in the repo owns every table. The Go server and the pipeline use the same database, but only the pipeline's read views are meant for Go (pipeline spec).
 - **Secrets:** cookie files and the Google service account stay in the git-ignored secrets folder. Tables only hold paths.
