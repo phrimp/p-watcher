@@ -1,0 +1,103 @@
+# Source registry: every source we follow. Editing this file is the reload:
+# observe-cron-sync runs every minute and regenerates the managed crontab block
+# when this file's hash changes. Spec: docs/specs/ingestion.md (Source registry).
+#
+# Fields per source:
+#   id                    unique; letters, digits, '.', '_' or '-' (used in the cron line)
+#   platform              rss | facebook_page | facebook_group | web
+#   ref                   feed/page URL, Facebook username or group id
+#   interval_minutes      normal polling interval (positive integer)
+#   hot_interval_minutes  optional, shorter interval while a linked area is hot
+#   enabled               true | false
+#   trust                 official | outlet | community | unknown (read by the pipeline)
+
+sources:
+  # News outlets, national "thoi-su" sections (tier 2)
+  - id: rss.vnexpress.thoi-su
+    platform: rss
+    ref: https://vnexpress.net/rss/thoi-su.rss
+    interval_minutes: 20
+    hot_interval_minutes: 10
+    enabled: true
+    trust: outlet
+
+  - id: rss.tuoitre.thoi-su
+    platform: rss
+    ref: https://tuoitre.vn/rss/thoi-su.rss
+    interval_minutes: 20
+    hot_interval_minutes: 10
+    enabled: true
+    trust: outlet
+
+  - id: rss.thanhnien.thoi-su
+    platform: rss
+    ref: https://thanhnien.vn/rss/thoi-su.rss
+    interval_minutes: 20
+    hot_interval_minutes: 10
+    enabled: true
+    trust: outlet
+
+  - id: rss.nld.thoi-su
+    platform: rss
+    ref: https://nld.com.vn/rss/thoi-su.rss
+    interval_minutes: 20
+    hot_interval_minutes: 10
+    enabled: true
+    trust: outlet
+
+  - id: rss.sggp.thoi-su
+    platform: rss
+    ref: https://www.sggp.org.vn/rss/thoi-su-2.rss
+    interval_minutes: 20
+    hot_interval_minutes: 10
+    enabled: true
+    trust: outlet
+
+  # Facebook pages (tier 1, minutes)
+  - id: fb.tintucvtv24
+    platform: facebook_page
+    ref: tintucvtv24
+    interval_minutes: 10
+    hot_interval_minutes: 5
+    enabled: true
+    trust: outlet
+
+  - id: fb.thongtinchinhphu
+    platform: facebook_page
+    ref: thongtinchinhphu
+    interval_minutes: 30
+    enabled: true
+    trust: official
+
+  - id: fb.cauduongvietnam
+    platform: facebook_page
+    ref: cauduongvietnam.vn
+    interval_minutes: 10
+    hot_interval_minutes: 5
+    enabled: true
+    trust: outlet
+
+  - id: fb.sgct1
+    platform: facebook_page
+    ref: SGCT1
+    interval_minutes: 10
+    hot_interval_minutes: 5
+    enabled: true
+    trust: community
+
+  - id: fb.atgt-vhgt
+    platform: facebook_page
+    ref: atgt.vhgt
+    interval_minutes: 10
+    hot_interval_minutes: 5
+    enabled: true
+    trust: community
+
+  # VOV Giao thông has no RSS; it needs the `web` platform (Scrapling), slice 1.7.
+  - id: web.vovgiaothong
+    platform: web
+    ref: https://vovgiaothong.vn/
+    interval_minutes: 10
+    hot_interval_minutes: 5
+    enabled: false
+    trust: outlet
