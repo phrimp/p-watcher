@@ -17,16 +17,20 @@ Cursor: the newest ``creation_time`` read so far, as UTC ISO text
 (``2026-11-04T07:00:51Z``). With a cursor, reading stops after ``OLD_IN_A_ROW`` posts in a
 row older than the cursor minus ``OVERLAP`` (pinned posts and out-of-order timelines
 make a single old post no reason to stop); posts in the overlap are read again so
-their engagement counts are updated in place. The cursor line is written only when
-the read finished (exit 0); a failed run keeps the stored cursor.
+their engagement counts are updated in place. The cursor line is written only when the
+read reached the overlap point or the end of the timeline. A read stopped early (by the
+post limit or the request budget) keeps the stored cursor, since older posts are still
+unread, and says so in an ``observe-warning:`` stderr line, which the job prints.
 
 Requests: every HTTP request the library sends is counted (redirect hops included) and
-the count is written to ``$OBSERVE_REQUESTS_FILE`` whatever the outcome. No request is
-sent past ``$OBSERVE_REQUEST_BUDGET`` (default ``DEFAULT_BUDGET``): reading stops there,
-which is a normal end (exit 0). Requests are spaced by a jittered delay.
+the count is written to ``$OBSERVE_REQUESTS_FILE`` whatever the outcome; if the program
+fails while setting up the library, the count is unknown and nothing is written. No
+request is sent past ``$OBSERVE_REQUEST_BUDGET`` (default ``DEFAULT_BUDGET``): reading stops
+there. Requests are spaced by a jittered delay.
 
 Exit codes (scraper contract):
-- 0: read finished (also when stopped by the post limit or the request budget);
+- 0: posts were read, or the read finished with none (a read stopped early exits 0 only
+  if it read at least one post);
 - 2: the session expired (``SessionExpiredError``): the account is marked dead;
 - 3: rate limited or blocked: HTTP 429, a GraphQL rate-limit/block error, or a
   redirect to a checkpoint page;
@@ -113,22 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         return _fail(str(exc))
 
-    counter: RequestCounter | None = None
+    credentials = args.credentials
     try:
-        with args.output.open("w", encoding="utf-8") as out:
-            code, counter = _scrape(args.ref, args.credentials, since, budget, out)
-    except OSError as exc:
-        code = _fail(f"cannot write {args.output}: {exc}")
-    finally:
-        _report_requests(counter.used if counter else 0)
-    return code
+        import facebook_gql_scraper as fgs
 
-
-def _scrape(ref: str, credentials: Path, since: datetime | None, budget: int, out):
-    """Read the timeline into ``out``. Returns (exit code, request counter or None)."""
-    import facebook_gql_scraper as fgs
-
-    try:
         ctx = fgs.FacebookContext(
             cookies_file=str(credentials),
             state_file=str(credentials.with_name(credentials.stem + ".state.json")),
@@ -136,20 +128,36 @@ def _scrape(ref: str, credentials: Path, since: datetime | None, budget: int, ou
             debug=False,
         )
     except (FileNotFoundError, ValueError) as exc:  # missing or malformed cookie file
-        return _fail(f"cannot load cookies: {exc}"), None
-    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS)
+        _report_requests(0)  # read before anything is sent
+        return _fail(f"cannot load cookies: {exc}")
+    except Exception as exc:
+        # It may have sent requests no counter saw: report nothing, the job charges the
+        # whole budget.
+        return _fail(f"{args.ref}: cannot set up the library: {type(exc).__name__}: {exc}")
 
+    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS)
+    try:
+        with args.output.open("w", encoding="utf-8") as out:
+            return _scrape(fgs, ctx, counter, args.ref, since, out)
+    except Exception as exc:
+        return _fail(f"{args.ref}: unexpected error: {type(exc).__name__}: {exc}")
+    finally:
+        _report_requests(counter.used)
+
+
+def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None, out) -> int:
+    """Read the timeline into ``out``. Returns the exit code."""
     stop_before = since - OVERLAP if since else None
     newest = since
     written = old_in_a_row = 0
+    stopped_early: str | None = None
     try:
         profile = fgs.Profile.from_username(ctx, username=ref)
         for post in profile.get_posts():
             # The timeline page already carries every field; read the model's data
             # directly, since its properties fetch the post again when a field is null.
             data = post._data
-            created = data.get("creation_time")
-            created_at = datetime.fromtimestamp(created, tz=timezone.utc) if created else None
+            created_at = _created_at(data.get("creation_time"))
             if stop_before and created_at and created_at < stop_before:
                 old_in_a_row += 1
                 if old_in_a_row >= OLD_IN_A_ROW:
@@ -162,29 +170,50 @@ def _scrape(ref: str, credentials: Path, since: datetime | None, budget: int, ou
             if created_at and (newest is None or created_at > newest):
                 newest = created_at
             if written >= MAX_POSTS:
+                stopped_early = f"post limit of {MAX_POSTS} reached"
                 break
     except BudgetSpent as exc:
-        print(f"facebook_page scraper: {ref}: stopped early: {exc}", file=sys.stderr)
+        stopped_early = str(exc)
     except fgs.SessionExpiredError as exc:
-        return _fail(f"{ref}: session expired: {exc}", EXIT_SESSION_EXPIRED), counter
+        return _fail(f"{ref}: session expired: {exc}", EXIT_SESSION_EXPIRED)
     except RateLimited as exc:
-        return _fail(f"{ref}: rate limited or blocked: {exc}", EXIT_RATE_LIMITED), counter
+        return _fail(f"{ref}: rate limited or blocked: {exc}", EXIT_RATE_LIMITED)
     except fgs.ProfileNotFoundError as exc:
-        return _fail(f"{ref}: page not found: {exc}", EXIT_SOURCE_UNAVAILABLE), counter
+        return _fail(f"{ref}: page not found: {exc}", EXIT_SOURCE_UNAVAILABLE)
     except fgs.FacebookGqlScraperException as exc:
-        return _fail(f"{ref}: facebook-gql-scraper failed: {type(exc).__name__}: {exc}"), counter
+        return _fail(f"{ref}: facebook-gql-scraper failed: {type(exc).__name__}: {exc}")
     except requests.exceptions.RequestException as exc:
         # The library's session has no error handling around its HTTP calls.
-        return _fail(f"{ref}: request failed: {type(exc).__name__}: {exc}"), counter
+        return _fail(f"{ref}: request failed: {type(exc).__name__}: {exc}")
     except (KeyError, TypeError) as exc:
         # The library indexes Facebook's responses without checks: a changed response
         # shape surfaces as a lookup error.
-        return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}"), counter
+        return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}")
 
-    if newest is not None:
-        out.write(json.dumps({"cursor": _iso(newest)}) + "\n")
+    if stopped_early is None:
+        if newest is not None:
+            out.write(json.dumps({"cursor": _iso(newest)}) + "\n")
+    elif written == 0:
+        return _fail(f"{ref}: read stopped early before any post was read: {stopped_early}")
+    else:
+        print(
+            f"observe-warning: {ref}: read stopped early ({stopped_early}) after {written} posts;"
+            " cursor not moved, older posts are still unread",
+            file=sys.stderr,
+        )
     print(f"facebook_page scraper: {ref}: {written} posts, {counter.used} requests", file=sys.stderr)
-    return EXIT_OK, counter
+    return EXIT_OK
+
+
+def _created_at(created: object) -> datetime | None:
+    """The post's time, or None when unusable: the post is still written, so the ingest
+    runner records it as an ingest error instead of one post ending the whole read."""
+    if not created:
+        return None
+    try:
+        return datetime.fromtimestamp(created, tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def _cursor_time(cursor: str | None) -> datetime | None:

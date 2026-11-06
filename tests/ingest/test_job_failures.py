@@ -237,6 +237,27 @@ def test_a_read_holding_only_photo_only_posts_is_not_a_failure(ingest, clock, tm
     assert (after["consecutive_failures"], after["cursor"]) == (0, "moved")
 
 
+# --- scraper warnings ------------------------------------------------------------------
+
+
+def test_a_read_stopped_early_stays_ok_keeps_the_cursor_and_its_warning_reaches_the_job(
+    ingest, clock, tmp_path
+):
+    out = tmp_path / "out.jsonl"
+    scraper_output.write(out, vne_items()[:2])  # a stopped read has no cursor line
+    warning = "observe-warning: read stopped early (post limit of 30 reached)"
+
+    result = job(
+        ingest, VNE, clock,
+        fake("--replay", out, "--stderr", "another line", "--stderr", warning),
+        tmp_path,
+    )
+
+    assert result.outcome == "ok"
+    assert result.warnings == [warning]
+    assert state(ingest, VNE.id)["cursor"] is None
+
+
 # --- account credentials ---------------------------------------------------------------
 
 

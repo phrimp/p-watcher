@@ -1,0 +1,209 @@
+"""The facebook_page scraper program, at its boundary with facebook-gql-scraper: the
+library's session and timeline are replaced by stand-ins that serve the recorded VTV24
+timeline, so nothing here talks to Facebook. What is checked is the scraper contract:
+exit code, output file, requests file and stderr.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import facebook_gql_scraper as fgs
+import pytest
+
+from observe import corpus
+from observe.ingest.scrapers import facebook_page as scraper
+
+from facebook_captures import raw_items
+
+
+def timeline() -> list[dict]:
+    """The recorded posts, newest first, each 2 hours older than the last so the overlap
+    point falls at a known post (the recording itself spans less than the overlap)."""
+    posts = sorted(
+        raw_items(corpus.committed().fixture("facebook_page-tintucvtv24-20261104").path),
+        key=lambda post: post["creation_time"],
+        reverse=True,
+    )
+    newest = posts[0]["creation_time"]
+    return [{**post, "creation_time": newest - n * 7200} for n, post in enumerate(posts)]
+
+
+def iso(epoch: int) -> str:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class Session:
+    """What the program needs from requests.Session: a send() answering 200."""
+
+    def send(self, request, **kwargs):
+        return SimpleNamespace(status_code=200, url="https://www.facebook.com/", headers={}, text="")
+
+
+@pytest.fixture
+def library(monkeypatch):
+    """Installs a timeline; every post served costs one request. ``fail_after`` raises
+    the given exception once that many posts have been served."""
+
+    def install(posts, fail_after=None, error=None, context_error=None):
+        class Context:
+            def __init__(self, **kwargs):
+                if context_error is not None:
+                    raise context_error
+                self.session = Session()
+
+        class Profile:
+            def __init__(self, ctx):
+                self.ctx = ctx
+
+            @classmethod
+            def from_username(cls, ctx, username):
+                return cls(ctx)
+
+            def get_posts(self):
+                for n, post in enumerate(posts):
+                    if n == fail_after:
+                        raise error
+                    self.ctx.session.send(None)
+                    yield SimpleNamespace(_data=post)
+
+        monkeypatch.setattr(fgs, "FacebookContext", Context)
+        monkeypatch.setattr(fgs, "Profile", Profile)
+
+    monkeypatch.setattr(scraper, "REQUEST_DELAY_SECONDS", 0)
+    return install
+
+
+@pytest.fixture
+def program(tmp_path, monkeypatch):
+    """Runs the program; returns its exit code, items, cursor lines and requests file."""
+    requests_file = tmp_path / "requests"
+    monkeypatch.setenv("OBSERVE_REQUESTS_FILE", str(requests_file))
+
+    def run(cursor=None, budget=None):
+        if budget is not None:
+            monkeypatch.setenv("OBSERVE_REQUEST_BUDGET", str(budget))
+        output = tmp_path / "out.jsonl"
+        argv = ["--ref", "tintucvtv24", "--output", str(output), "--credentials", str(tmp_path / "c.json")]
+        if cursor:
+            argv += ["--cursor", cursor]
+        code = scraper.main(argv)
+        lines = [json.loads(l) for l in output.read_text("utf-8").splitlines()] if output.exists() else []
+        return SimpleNamespace(
+            code=code,
+            items=[l["item"] for l in lines if "item" in l],
+            cursors=[l["cursor"] for l in lines if "cursor" in l],
+            requests=requests_file.read_text().strip() if requests_file.exists() else None,
+        )
+
+    return run
+
+
+# --- when the cursor moves -------------------------------------------------------------
+
+
+def test_a_read_reaching_the_end_of_the_timeline_advances_the_cursor(library, program, capfd):
+    posts = timeline()
+    library(posts)
+
+    result = program(budget=40)
+
+    assert (result.code, len(result.items)) == (0, 15)
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+    assert "observe-warning" not in capfd.readouterr().err
+
+
+def test_a_read_reaching_the_overlap_point_advances_the_cursor(library, program):
+    posts = timeline()
+    library(posts)
+
+    # Cursor at posts[2]: the 6-hour overlap ends at posts[5] (exactly 6 h older is still
+    # inside it), and three posts in a row older than that stop the read.
+    result = program(cursor=iso(posts[2]["creation_time"]), budget=40)
+
+    assert result.code == 0
+    assert [p["id"] for p in result.items] == [p["id"] for p in posts[:6]]
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+    assert result.requests == "9"
+
+
+def test_stopping_at_the_post_limit_keeps_the_cursor_and_says_so(library, program, monkeypatch, capfd):
+    posts = timeline()
+    library(posts)
+    monkeypatch.setattr(scraper, "MAX_POSTS", 4)
+
+    result = program(cursor=iso(posts[-1]["creation_time"]), budget=40)
+
+    assert (result.code, len(result.items), result.cursors) == (0, 4, [])
+    assert "observe-warning: tintucvtv24: read stopped early" in capfd.readouterr().err
+
+
+def test_stopping_at_the_request_budget_keeps_the_cursor_and_says_so(library, program, capfd):
+    posts = timeline()
+    library(posts)
+
+    result = program(cursor=iso(posts[-1]["creation_time"]), budget=3)
+
+    assert (result.code, len(result.items), result.cursors, result.requests) == (0, 3, [], "3")
+    assert "observe-warning: tintucvtv24: read stopped early" in capfd.readouterr().err
+
+
+def test_a_budget_spent_before_any_post_was_read_is_an_error(library, program, capfd):
+    library(timeline())
+
+    result = program(budget=0)
+
+    assert (result.code, result.items, result.cursors, result.requests) == (1, [], [], "0")
+    assert "read stopped early" in capfd.readouterr().err
+
+
+def test_a_post_with_a_creation_time_too_large_for_a_date_is_still_written(library, program):
+    posts = timeline()
+    posts[1] = {**posts[1], "creation_time": 10**30}
+    library(posts)
+
+    result = program(budget=40)
+
+    assert (result.code, len(result.items)) == (0, 15)
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+
+
+# --- requests are always reported ------------------------------------------------------
+
+
+def test_an_unexpected_error_keeps_the_real_request_count_and_exits_1(library, program, capfd):
+    library(timeline(), fail_after=2, error=ZeroDivisionError("library bug"))
+
+    result = program(budget=40)
+
+    assert (result.code, len(result.items), result.cursors, result.requests) == (1, 2, [], "2")
+    assert "ZeroDivisionError: library bug" in capfd.readouterr().err
+
+
+def test_when_the_count_cannot_be_known_nothing_is_reported(library, program, capfd):
+    # The library blew up while setting up: it may have sent requests no counter saw.
+    library(timeline(), context_error=ZeroDivisionError("library bug"))
+
+    result = program(budget=40)
+
+    assert (result.code, result.requests) == (1, None)
+    assert "ZeroDivisionError: library bug" in capfd.readouterr().err
+
+
+def test_a_session_that_expires_keeps_its_count(library, program):
+    library(timeline(), fail_after=2, error=fgs.SessionExpiredError("logged out"))
+
+    result = program(budget=40)
+
+    assert (result.code, result.requests, result.cursors) == (2, "2", [])
+
+
+def test_a_cookie_file_that_cannot_be_loaded_reports_zero_requests(library, program):
+    library(timeline(), context_error=FileNotFoundError("c.json"))
+
+    result = program(budget=40)
+
+    assert (result.code, result.requests) == (1, "0")

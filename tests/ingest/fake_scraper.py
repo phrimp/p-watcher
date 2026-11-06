@@ -11,6 +11,7 @@ test) instead of talking to a source. Test-only knobs:
   --record PATH       write the contract arguments and environment facts as JSON
   --wait-for PATH     block until PATH exists (keeps the job running for lock tests)
   --sleep SECONDS     sleep after writing (timeout tests)
+  --stderr LINE       print a line on stderr
 """
 
 from __future__ import annotations
@@ -36,7 +37,11 @@ def main() -> int:
     p.add_argument("--record")
     p.add_argument("--wait-for")
     p.add_argument("--sleep", type=float, default=0.0)
+    p.add_argument("--stderr", help="a line to print on stderr")
     args = p.parse_args()
+
+    if args.stderr:
+        print(args.stderr, file=sys.stderr)
 
     if args.record:
         Path(args.record).write_text(json.dumps({
