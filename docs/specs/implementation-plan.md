@@ -5,6 +5,7 @@ Terms: see `GLOSSARY.md`. Implements:
 - `docs/specs/system.md`
 - `docs/specs/ingestion.md`
 - `docs/specs/pipeline.md`
+- `docs/specs/containers.md`: everything below runs in containers
 
 ## Problem Statement
 
@@ -53,7 +54,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 9. As a developer, I want a record mode for scrapers that saves a real run's raw output into the corpus, so that adding a fixture is one command.
 10. As a developer, I want a record/replay adapter for the Places API, so that place-resolver tests use real Places answers without paying for calls on every test run.
 11. As a developer, I want a golden set of labelled items made from real posts and my reviews, so that understanding and resolution are measured against reality.
-12. As a developer, I want a disposable local Postgres + PostGIS with all migrations applied for every test run, so that database behaviour is real, not mocked.
+12. As a developer, I want a throwaway containerized Postgres + PostGIS with all migrations applied for every test run, so that database behaviour is real, not mocked.
 13. As a developer, I want a snapshot of the real read schema from the pipeline's acceptance run, so that server and client tests use real stories and places.
 14. As a developer, I want one command that runs a stage's tests, so that checking a slice is quick.
 15. As a developer, I want fixtures containing private people's content kept out of the repo, so that personal data isn't committed.
@@ -71,8 +72,10 @@ becomes the next stage's test data, so the corpus grows with the system.
 
 - **Choose and set up the migration tool.** Create the `ingest`, `pipeline` and
   `read` schemas and the three database roles (system spec).
-- **Disposable local Postgres + PostGIS** (container) for tests and development, with
-  one command to start it, migrate it and tear it down.
+- **Containers for everything** (`docs/specs/containers.md`, slices C1–C6): Python
+  images, Compose stacks, tests in containers, the cron container, the ops container.
+  The host needs only Docker. These come before the remaining stage-1 work and the
+  72-hour run.
 - **Real-data corpus:**
   - **Contents:** recorded scraper outputs, recorded Places responses, the golden set
     and read-model snapshots. Each fixture records its source, capture time and the
@@ -99,12 +102,12 @@ becomes the next stage's test data, so the corpus grows with the system.
 | 1.1 | `ingest` schema migrations: inbox, ingest errors, source state, accounts, leases, fetch runs | migrations apply and roll forward on a clean database |
 | 1.2 | Envelope schema v1 + `rss` platform (parser, adapter) + ingest runner | real recorded output of the 5 RSS feeds ingests correctly, every quirk handled; re-ingesting the same output creates no duplicates; changed text creates a new version |
 | 1.3 | Job runner: due check, per-source lock, scraper timeout, exit-code mapping, source state, fetch runs | fake scraper scripts replaying real recorded outputs produce the right states and run records; overlapping ticks skip |
-| 1.4 | Cron sync from `sources.yaml` (managed crontab block, reload by hash) | the real `sources.yaml` with the tested pages and feeds generates the expected block; invalid YAML keeps the old block |
+| 1.4 | Cron sync from `sources.yaml` (managed crontab block in the cron container, reload by hash) | the real `sources.yaml` with the tested pages and feeds generates the expected block; invalid YAML keeps the old block |
 | 1.5 | `facebook_page` platform + account pool (lease, budget, health) | recorded real page timelines ingest; leases never double-assign under parallel jobs; an expired-session exit marks the account dead |
 | 1.6 | Replay, payload retention, `status`, alerts | replay of a recorded source after a parser change versions only changed items; status shows the live soak state |
 | 1.7 | `facebook_group` and `web` (Scrapling, VOV Giao thông) platforms | recorded real group and web outputs ingest (local corpus for groups) |
 
-**Exit criteria (72 h live run, ≥ 10 real sources: RSS feeds, outlet and page sources, at least 1 group if accounts allow):**
+**Exit criteria (72 h live run in the Compose stack, ≥ 10 real sources: RSS feeds, outlet and page sources, at least 1 group if accounts allow):**
 - ≥ 99% of due runs executed, and no overlapping runs for any source
 - every failure has a recorded reason; no unhandled exceptions
 - invalid items < 1% of items seen, each with a reason
@@ -164,7 +167,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 - role isolation verified
 - the interface documented for client developers
 
-**Blocking decision:** the hosting setup for the first deploy (before the exit run).
+**Blocking decision:** the hosting provider for the first deploy (before the exit run).
 
 ### Stage 4: Client side
 
@@ -210,8 +213,8 @@ becomes the next stage's test data, so the corpus grows with the system.
   - **Allowed:** the human review queue is scripted with **real answers** (from the
     golden set and examples), never invented ones. Scrapers in job-runner tests are
     replaced by scripts that **replay real recorded output**.
-  - **Never mocked:** the database. Every database test uses the disposable local
-    Postgres + PostGIS.
+  - **Never mocked:** the database. Every database test uses the test stack's throwaway
+    containerized Postgres + PostGIS.
 - **Live acceptance runs** are separate from tests. They run on real sources (stages 1
   and 2), on realistic load (stage 3), or with real people (stage 4), and are judged
   against each stage's exit criteria. Their results are written up in the repo.
@@ -227,7 +230,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 - The ML scorer.
 - Push notifications, user accounts and personalization.
 - Multi-city support and horizontal scaling.
-- CI setup. Tests run with local commands for now; adding CI is a follow-up once
+- CI setup. Tests run in containers through local commands for now; adding CI is a follow-up once
   stage 1 exists.
 
 ## Further Notes
@@ -247,11 +250,10 @@ becomes the next stage's test data, so the corpus grows with the system.
   git-ignored. Committed fixtures are from public outlets and pages and are trimmed.
   Read-model snapshots are already scrubbed by the publisher.
 - **Running decisions list** (each blocks one slice; see the stages):
-  - the migration tool
   - Facebook accounts and groups
   - the administrative-unit dataset
   - human-review fallback confirmation
   - name detection for scrubbing
-  - the hosting setup
+  - the hosting provider
   - map tiles
   - the mobile framework

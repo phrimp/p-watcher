@@ -21,7 +21,8 @@ codebase, and nothing records which source ran, what it found, or why it failed.
 
 ## Solution
 
-**Each source runs as its own isolated cron job.** A job runs the source's scraper
+**Each source runs as its own isolated cron job, inside the `ingest-cron` container**
+(`docs/specs/containers.md`). A job runs the source's scraper
 program, which can be any tool in any language. The job's ingest runner then parses
 the raw output, adapts it into one standard envelope, and writes it to a Postgres
 (PostGIS) inbox table. The job stops there. A separate pipeline, specified later, reads
@@ -31,7 +32,7 @@ the inbox.
 in `sources.yaml`. Nothing downstream changes.
 
 **Operations are covered by:**
-- **Configuration:** the crontab is generated from `sources.yaml`, and editing the YAML is the reload.
+- **Configuration:** the crontab is generated from `sources.yaml` (in the mounted `config` directory), and editing the YAML on the host is the reload.
 - **Account pool:** login accounts are shared through a pool with hourly budgets and session health.
 - **Records:** every run is recorded.
 - **Replay:** raw payloads are kept for 30 days, so a parser fix can be re-applied to history.
@@ -110,7 +111,7 @@ in `sources.yaml`. Nothing downstream changes.
   - Re-read at the start of every job, with no long-lived process.
   - Invalid YAML fails loudly. The cron-sync module keeps the last good crontab.
 - **Cron sync**:
-  - Generates one cron line per enabled source inside a marked, tool-managed block of the crontab.
+  - Generates one cron line per enabled source inside a marked, tool-managed block of the crontab. The crontab is a file on the `cron-state` volume, run by supercronic. Cron sync replaces it atomically and triggers the scheduler's reload.
   - The tick is the source's hot interval, or its interval if it has no hot interval.
   - A cron line runs cron sync every minute. It does nothing when the YAML's hash is unchanged, which is how reload works.
 - **Job runner**: the only module cron calls. For one source, in order:
@@ -171,7 +172,7 @@ in `sources.yaml`. Nothing downstream changes.
   - Health: `ok` → active, error count reset. `expired` → `dead` until re-registered. `rate_limited` → cooling for 1 hour. `error` → after 3 in a row, cooling for 30 minutes. Exit 4 (source unavailable) reports `ok`; a timeout reports `error`.
 - **Replay** (`observe-replay --source ID --since WHEN [--until WHEN]`, `observe/ingest/replay.py`): re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions. The same content updates the parser-derived envelope fields in place (`refreshed` in the report when one changed, else `unchanged`), leaving engagement and `fetched_at` alone; an estimated `published_at` keeps its first-fetch time.
   - Each item replays only its latest version, and only if that version's `first_seen_at` is in the range, with the `fetched_at` stored on its row.
-  - Takes the job runner's per-source lock and refuses (exit 1) while a job for the source runs. Cron and the operator's shell must share the lock folder (`OBSERVE_LOCK_DIR`, else `<temp dir>/observe-jobs`).
+  - Takes the job runner's per-source lock and refuses (exit 1) while a job for the source runs. `ingest-cron` and `ops` share the lock folder through the `job-locks` volume (`OBSERVE_LOCK_DIR`).
   - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
 - **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, and `raw_content` on ingest errors whose `created_at` is, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
 - **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error and outcome counts over 24 hours. Per account: state, requests in the current hour window, last ok. Queue sizes (open comment requests) and open alerts.
@@ -232,18 +233,18 @@ Fields:
 
   Parsed items are always ingested, even when the exit code isn't 0 or the scraper timed out. That gives a `partial` outcome when at least one item was read, else `failed`. A timed-out run records no exit code.
 - **One bad item:** anything wrong with one item (parser or adapter failure, schema violation, a value Postgres refuses) becomes an ingest error and the rest of the run continues. NUL characters are stripped from text and payloads. Database failures not about the item's values (connection lost, disk full, privileges) fail the run.
-- **Credential paths:** `credential_ref` must be absolute (cron's working directory is `$HOME`). Registering a relative one is refused; a relative one already stored fails the job with a clear error.
+- **Credential paths:** `credential_ref` must be an absolute path inside the container. Registering a relative one is refused; a relative one already stored fails the job with a clear error.
 - **Known limitation, reverted content:** content that changes A → B → A updates the old v1 row in place, because the unique constraint on the content hash forbids a new row for A. B therefore stays the latest version, and the pipeline keeps seeing B until the content changes again. Reverts are rare, so this is accepted.
 - **Known limitation, lost post text:** a Facebook format change that loses all post text looks like photo-only posts and won't alert. The 72 h live run must check text yield per page.
 - **Ingest runner language:** Python, reusing the prototype's working code (the Facebook direct search and timeline reading, date and HTML fixes). Scrapers may be in any language.
 - **Migrations:** one ordered set of SQL migrations in the repo owns every table. The Go server and the pipeline use the same database, but only the pipeline's read views are meant for Go (pipeline spec).
-- **Secrets:** cookie files and the Google service account stay in the git-ignored secrets folder. Tables only hold paths.
+- **Secrets:** cookie files and the Google service account stay in the git-ignored secrets folder on the host, mounted read-only into only the containers that need them. Tables only hold container paths. Writable library state lives on the `scraper-state` volume, not next to the cookies.
 
 ## Testing Decisions
 
 - **A good test uses a module's interface and checks results a caller can see:** inbox rows, fetch-run records, exit outcomes, generated crontab text. It never checks internal calls or private helpers. Expected values come from real saved samples and hand-checked literals, not from re-computing them the way the code does.
 - **Seams under test** (to confirm with the user before coding):
-  1. **Ingest (main seam):** saved raw scraper output for a source → inbox rows and ingest errors, against a real local Postgres. Covers parsers, adapters, validation, dedupe, versioning, in-place engagement updates, comments with parents, and the per-feed quirks (Tuổi Trẻ dates, SGGP's missing zone, Thanh Niên HTML entities, an empty NLĐ response).
+  1. **Ingest (main seam):** saved raw scraper output for a source → inbox rows and ingest errors, against a real Postgres in the test stack. Covers parsers, adapters, validation, dedupe, versioning, in-place engagement updates, comments with parents, and the per-feed quirks (Tuổi Trẻ dates, SGGP's missing zone, Thanh Niên HTML entities, an empty NLĐ response).
   2. **Job runner:** a fake scraper program (a small script with a chosen exit code and output) plus a fake clock. Covers due and not-due, lock contention, account leasing and budget exhaustion, the exit-code → account and source-state mapping, timeouts and fetch-run records.
   3. **Cron sync:** `sources.yaml` content → the generated crontab block. Covers enabled and disabled sources, tick choice, the managed-block markers, invalid YAML keeping the old block, and no change when the hash matches.
 - **Platform samples:** for each platform, saved raw outputs captured from real runs, kept in the test fixtures. The Facebook page timelines and the five RSS feeds from the 2026-11-04 test are the first set.
@@ -266,4 +267,4 @@ Fields:
 - **Why the job stops at the inbox:** running the pipeline inside each job would mean many copies racing each other (duplicate geocoding calls, conflicting story grouping and hot-area counts). One pipeline worker reads the inbox instead.
 - **Platform risk:** reading Facebook with logged-in accounts breaks Facebook's terms, and accounts can be lost at any time (one expired after about a day in testing). The pool's budgets and dead-account handling limit the damage. They don't remove the risk. Prefer RSS and websites whenever a source publishes there too.
 - **Personal data:** posts and comments can contain personal data covered by Vietnam's PDPL and Decree 13. Ingestion stores author labels only for pages and outlets, and the 30-day payload retention limits how long raw content is kept.
-- **Not decided yet (doesn't block this spec):** the migration tool, the container setup for local Postgres, and where cron runs (one host or a container with cron).
+- **Runtime:** everything runs in containers, including cron and all commands (see `docs/specs/containers.md`). Migrations use dbmate.

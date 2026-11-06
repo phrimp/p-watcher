@@ -92,7 +92,7 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 30. As an operator, I want the read views versioned, so that the pipeline and the server can be deployed independently.
 31. As an operator, I want health endpoints and status commands for every part, so that I can see at a glance what's working.
 32. As an operator, I want structured logs from every part, so that problems can be searched and correlated.
-33. As an operator, I want to run everything on one host with containers to start, so that the system is cheap and simple until load requires more.
+33. As an operator, I want every part to run in a container, on one host to start, so that what we test is what we deploy, and the system stays cheap and simple until load requires more.
 34. As an operator, I want secrets (cookies, service account, database passwords, API keys) kept out of the repo and out of tables, so that leaks are limited.
 35. As an operator, I want the server to keep responses fast under load with short-lived caching, so that popular areas don't hammer the database.
 36. As an operator, I want rate limits per API key and per client address, so that one client can't exhaust the server.
@@ -111,9 +111,9 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 
 | Part | Language | Runs as | Writes | Reads |
 |---|---|---|---|---|
-| Ingestion | Python ingest runner; scrapers in any language | one cron job per source, plus cron sync | `ingest` schema | `sources.yaml`, `ingest` |
-| Pipeline | Python | long-running stage workers, plus CLI commands | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.comment_requests` (signals only) | `ingest.raw_items`, `pipeline` |
-| Go data-access server | Go | long-running HTTP server | nothing | `read` views only |
+| Ingestion | Python ingest runner; scrapers in any language | one cron job per source, plus cron sync, in the `ingest-cron` container | `ingest` schema | `sources.yaml`, `ingest` |
+| Pipeline | Python | long-running stage workers in the `pipeline` container, plus commands through `ops` | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.comment_requests` (signals only) | `ingest.raw_items`, `pipeline` |
+| Go data-access server | Go | long-running HTTP server in the `server` container | nothing | `read` views only |
 | Postgres + PostGIS | — | one database, three schemas | — | — |
 
 - **One database, three schemas** (`ingest`, `pipeline`, `read`), with one role per
@@ -181,18 +181,24 @@ instances can run behind a proxy when needed.
 
 ### Deployment (start)
 
-- **Hosting:** one host with containers: Postgres + PostGIS, the pipeline workers, the
-  Go server behind a reverse proxy with TLS, and a cron container running ingestion
-  jobs. The scrapers' tools (facebook-gql-scraper, Scrapling, …) live in the ingestion
-  image.
+**Every part runs in a container, in development, tests and production.** The host needs
+only Docker, the repo, the secrets files and the mounted configuration. Images, Compose
+stacks, networks, volumes and the cron container are specified in
+`docs/specs/containers.md`.
+
+- **Hosting:** one host running Compose: Postgres + PostGIS, one-shot `migrate` and
+  `db-init`, `ingest-cron`, `ops`, `backup`, `pipeline`, `server`, `proxy` with TLS, and
+  `web`. Only `proxy` publishes ports.
 - **Configuration:**
-  - `sources.yaml` (ingestion)
-  - the quality configuration and seed rules (pipeline)
-  - environment variables for the database connection, keys and origins (all parts)
-- **Secrets:** a mounted secrets folder (cookie files, Google service account) and
-  per-role database passwords. None of them in the repo or in tables.
-- **Logs:** structured JSON lines from every part, including the source id, item
-  version or story id where relevant.
+  - a mounted `config` directory: `sources.yaml` (ingestion), quality configuration and
+    seed rules (pipeline)
+  - environment variables set per service by Compose: database URL for that service's
+    role, keys and origins
+- **Secrets:** a host folder mounted read-only per service, plus per-role database
+  passwords. None of them in images, the repo or tables.
+- **Logs:** structured JSON lines to stdout and stderr, read through `docker compose
+  logs` with rotation limits, including the source id, item version or story id where
+  relevant.
 
 ### Freshness target
 
@@ -219,7 +225,7 @@ instances can run behind a proxy when needed.
   the test.
 - **Seams under test for this spec** (to confirm with the user):
   1. **Go data-access server (main seam for this spec):**
-     - HTTP requests against a real local Postgres + PostGIS whose `read` schema is
+     - HTTP requests against a real Postgres + PostGIS in the test stack, whose `read` schema is
        filled with fixture rows.
      - Covers every query, clustering on large boxes, radius ordering, paging,
        changes-since cursors, ETags, auth, CORS, limits and error codes.
@@ -233,8 +239,8 @@ instances can run behind a proxy when needed.
 - **The ingestion and pipeline seams** are defined in their own specs and aren't
   repeated here.
 - **Prior art:** none in Go yet. The Python prototype's tests show the
-  inputs-in, outputs-asserted style. Postgres-backed tests share the disposable local
-  database set up for the ingestion spec.
+  inputs-in, outputs-asserted style. All tests run in the containerized test stack with
+  its throwaway database (`docs/specs/containers.md`).
 
 ## Out of Scope
 
@@ -265,7 +271,6 @@ instances can run behind a proxy when needed.
 - **Original use case:** "pick a spot → latest information" is the "near a spot"
   query: one call returns stories around the point, newest first.
 - **Open decisions:**
-  - the migration tool
   - the hosting provider
   - Google Maps vs OSM tiles for public display
   - the LLM provider and model (pipeline fallback)

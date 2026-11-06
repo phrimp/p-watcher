@@ -10,7 +10,7 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Platform**: the kind of service a source lives on (`facebook_page`, `facebook_group`, `rss`, `web`, `tiktok`, …). The platform decides which scraper, parser and adapter a job uses.
 
-**Job**: one cron-triggered run for one source: due check → lock → account lease → scraper → ingest → bookkeeping. Each source has its own cron line. Jobs are isolated from each other.
+**Job**: one cron-triggered run for one source: due check → lock → account lease → scraper → ingest → bookkeeping. Each source has its own cron line. Jobs run as separate processes inside the cron container and are isolated from each other.
 
 **Scraper**: an external program, in any language, that talks to the source and writes its raw response (HTML, JSON or XML items) plus the next cursor. It holds no database credentials.
 
@@ -39,6 +39,16 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 **Fetch run**: the logged record of one job that actually ran: outcome, counts, error.
 
 **Replay**: re-running parser and adapter over stored payloads, for example after a parser fix.
+
+## Runtime
+
+**Cron container** (`ingest-cron`): the container running the scheduler (supercronic), cron sync and every job.
+
+**Ops container** (`ops`): the on-demand container for operator commands: status, replay, account registration, review and manual jobs.
+
+**Test stack**: the Compose stack tests run in, with its own throwaway Postgres on tmpfs and a unique project name per run.
+
+**Stack smoke test**: brings up a clean stack with a recorded real feed served from a container, and checks real scheduler ticks reach the inbox.
 
 ## Pipeline
 

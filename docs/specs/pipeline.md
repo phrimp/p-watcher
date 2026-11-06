@@ -388,6 +388,9 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 
 ### Commands
 
+Workers run in the `pipeline` container. Every command below runs through the `ops`
+container (`docs/specs/containers.md`).
+
 | Command | Does |
 |---|---|
 | `pipeline work [--stage S]` | run stage workers |
@@ -408,7 +411,7 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
   1. **Pipeline (main seam):**
      - Inbox rows go in; the published views come out, along with item states and
        quarantine reasons.
-     - It runs on a real local Postgres with PostGIS, using a scripted fallback
+     - It runs on a real Postgres with PostGIS in the test stack, using a scripted fallback
        adapter (fixed answers per item) and a fake Places adapter (recorded candidates).
      - Covers normalization, quality verdicts, duplicate linking, rule routing, alias
        reuse, not-in-city rejection, story grouping and lifecycle, corroboration,
@@ -425,8 +428,8 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
      case lists are long and change often.
 - **Prior art:** the prototype's tests (extraction parsing; the event pipeline with
   a fake geocoder; GeoJSON export) use the same style of real-looking inputs and
-  asserted outputs only. Postgres-backed tests share the disposable local database
-  planned in the ingestion spec.
+  asserted outputs only. All tests run in the containerized test stack with its
+  throwaway database (`docs/specs/containers.md`).
 
 ## Out of Scope
 
