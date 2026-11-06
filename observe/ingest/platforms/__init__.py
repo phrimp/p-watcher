@@ -29,7 +29,10 @@ class UnknownPlatform(LookupError):
     pass
 
 
-_MODULES = {"rss": "observe.ingest.platforms.rss"}
+_MODULES = {
+    "rss": "observe.ingest.platforms.rss",
+    "facebook_page": "observe.ingest.platforms.facebook_page",
+}
 
 
 def get(platform: str) -> ModuleType:

@@ -87,12 +87,17 @@ class ScraperSpec:
     timeout_seconds: float = 300.0
 
 
-# Scraper program per platform. facebook_page and facebook_group come with ticket 1.5.
+# Scraper program per platform. facebook_group and web come with ticket 1.7.
 SCRAPERS: dict[str, ScraperSpec] = {
     "rss": ScraperSpec(
         command=(sys.executable, "-m", "observe.ingest.scrapers.rss"),
         needs_account=False,
         timeout_seconds=120.0,
+    ),
+    "facebook_page": ScraperSpec(
+        command=(sys.executable, "-m", "observe.ingest.scrapers.facebook_page"),
+        needs_account=True,
+        timeout_seconds=300.0,
     ),
 }
 
