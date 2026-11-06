@@ -1,0 +1,235 @@
+# Spec: Source ingestion (sources → inbox)
+
+Status: ready for implementation · 2026-11-06
+Terms: see `GLOSSARY.md`. This replaces §4 (Sources) and the `run` command in §15 of
+`docs/design-v0.3.md`. The rest of v0.3 (review, places, stories, map) becomes the
+pipeline, which gets its own spec later.
+
+## Problem Statement
+
+We want to know everything useful happening in Ho Chi Minh City as soon as it's
+published. Useful information is spread over many platforms: Facebook pages and groups,
+news sites and their RSS feeds, and later TikTok, YouTube, Telegram and Zalo. Each
+platform needs a different tool to read it and has its own format quirks:
+- Tuổi Trẻ's dates are US-style, SGGP's dates have no timezone, Thanh Niên's titles are HTML-encoded.
+- Facebook sessions expire, and NLĐ sometimes returns an empty feed.
+
+The prototype coordinated everything through loose files and one command-line program,
+so a failure in one source affected the others. Login sessions (Facebook) also died
+after about a day of unmanaged use. Adding a new platform means touching the whole
+codebase, and nothing records which source ran, what it found, or why it failed.
+
+## Solution
+
+**Each source runs as its own isolated cron job.** A job runs the source's scraper
+program, which can be any tool in any language. The job's ingest runner then parses
+the raw output, adapts it into one standard envelope, and writes it to a Postgres
+(PostGIS) inbox table. The job stops there. A separate pipeline, specified later, reads
+the inbox.
+
+**Adding a platform** means adding one scraper and one parser/adapter, plus a few lines
+in `sources.yaml`. Nothing downstream changes.
+
+**Operations are covered by:**
+- **Configuration:** the crontab is generated from `sources.yaml`, and editing the YAML is the reload.
+- **Account pool:** login accounts are shared through a pool with hourly budgets and session health.
+- **Records:** every run is recorded.
+- **Replay:** raw payloads are kept for 30 days, so a parser fix can be re-applied to history.
+
+## User Stories
+
+### Operator: sources and configuration
+
+1. As an operator, I want to declare every source in one `sources.yaml` file, so that the list of what we follow is in one reviewable place.
+2. As an operator, I want each source entry to name its platform, reference (URL, username or group id), interval, hot interval and whether it's enabled, so that I control each source without touching code.
+3. As an operator, I want my edits to `sources.yaml` to take effect automatically within about a minute, so that adding or disabling a source doesn't need a deploy or a restart.
+4. As an operator, I want an invalid `sources.yaml` to be rejected with a clear error while the previous crontab keeps running, so that a typo doesn't stop all polling.
+5. As an operator, I want disabling a source to remove its cron line and stop its jobs, so that a misbehaving source can be switched off quickly.
+6. As an operator, I want the generated crontab section to be clearly marked and managed only by the tool, so that hand-written cron lines on the same machine are never touched.
+7. As an operator, I want to add a new source on an existing platform with only a YAML entry, so that following a new Facebook page or RSS feed takes minutes.
+8. As an operator, I want to add a new platform by adding one scraper program and one parser/adapter module, so that new platforms don't require changes to jobs, the inbox or the pipeline.
+
+### Operator: running and isolation
+
+9. As an operator, I want every source to run in its own cron job, so that one source failing, hanging or crashing never affects the others.
+10. As an operator, I want a job that's still running when its next tick arrives to make the new tick skip, so that runs for the same source never overlap.
+11. As an operator, I want jobs to run only when the source is due, so that cron can tick often while each source still polls at its own interval.
+12. As an operator, I want a source's interval to shorten to its hot interval while its area is hot, and to go back afterwards, so that busy places get fresher information without editing cron.
+13. As an operator, I want a scraper that runs past its time limit to be stopped and the run recorded as failed, so that a stuck tool can't block its source forever.
+14. As an operator, I want scrapers to run without database credentials, so that a third-party scraping tool can't read or damage our data.
+15. As an operator, I want to use third-party scraping tools in any language as scrapers, so that we can use the best tool for each platform (facebook-gql-scraper, Scrapling, TikTok and Telegram clients).
+
+### Operator: login accounts
+
+16. As an operator, I want platform login accounts kept in one shared account pool, so that several sources on the same platform share accounts safely.
+17. As an operator, I want each account to have an hourly request budget that all jobs respect together, so that parallel jobs can't overload one account.
+18. As an operator, I want a job that can't get an account within budget to end as "skipped (no account)" rather than "failed", so that budget limits don't look like errors.
+19. As an operator, I want an account whose session has expired to be marked dead immediately and never used again until I refresh it, so that we don't keep hitting a flagged session.
+20. As an operator, I want an account that fails repeatedly for other reasons to cool down for a while, so that temporary problems don't kill the account.
+21. As an operator, I want account credentials (cookie files) to stay on disk in the secrets folder, with only a reference stored in the database, so that secrets aren't copied into tables or backups.
+22. As an operator, I want to add an account by dropping a cookie file in and registering it, so that refreshing an expired account is quick.
+
+### Operator: visibility
+
+23. As an operator, I want every job that actually ran to leave a fetch-run record (outcome, times, scraper exit code, items seen, new, versioned and invalid, error), so that I can see what each source did.
+24. As an operator, I want one status command that shows each source's last run, last success, consecutive failures and next due time, so that I can find broken sources at a glance.
+25. As an operator, I want the status command to show each account's state, requests in the last hour and last success, so that I know when to refresh cookies.
+26. As an operator, I want an alert after 3 failed runs in a row for a source, or when an account session expires, so that problems surface without me watching logs.
+27. As an operator, I want runs that skip because the source isn't due to leave no record, so that the run log isn't flooded every minute.
+28. As an operator, I want items that fail validation to be recorded with the reason and their raw content, so that I can fix the parser or adapter instead of losing data silently.
+
+### Data quality
+
+29. As the pipeline, I want every inbox item to have the same envelope shape regardless of platform, so that I never need to know where an item came from to process it.
+30. As the pipeline, I want each item identified by source and external id, so that the same post fetched twice is stored once.
+31. As the pipeline, I want a new version when an item's title or text changes, so that updated articles and edited posts can update their story.
+32. As the pipeline, I want engagement-only changes (reactions, comments, views) to update the latest version in place, so that busy posts don't create endless versions.
+33. As the pipeline, I want every item's publication time in UTC, with a flag when it was estimated from the fetch time, so that time windows and lifetimes are correct.
+34. As the pipeline, I want text and titles HTML-unescaped and whitespace-normalized by the adapter, so that platform encoding quirks never reach me.
+35. As the pipeline, I want comments to arrive as their own items linked to their parent post, so that I can use them for location without special handling.
+36. As the pipeline, I want URLs canonicalized (tracking parameters removed), so that the same article shared with different links matches.
+37. As the pipeline, I want author labels only for pages and outlets, never private people's names, so that we don't store personal data we don't need.
+38. As the pipeline, I want new inbox items marked so I can claim them safely, so that I process each version exactly once even if I run more than one worker later.
+
+### Developer
+
+39. As a developer, I want to re-run parser and adapter over stored payloads for a source and time range, so that a parser fix applies to history without fetching again.
+40. As a developer, I want raw payloads kept for 30 days and envelopes kept longer, so that replay is possible without storing raw HTML forever.
+41. As a developer, I want the envelope defined as a versioned JSON schema, so that an out-of-process adapter in another language can produce valid envelopes later.
+42. As a developer, I want each scraper to resume from a cursor stored per source, so that platforms with paging (Facebook, TikTok) fetch only what's new.
+43. As a developer, I want scrapers to report outcomes through documented exit codes (ok, session expired, rate limited, error), so that the job can update the account pool and source state without understanding the tool.
+44. As a developer, I want to run one source's job by hand with verbose output, so that I can debug a scraper or parser on real data.
+45. As a developer, I want to test a parser and adapter on a saved raw sample without network or database, so that each platform's quirks have tests.
+
+## Implementation Decisions
+
+### Modules
+
+- **Source registry**:
+  - Loads and validates `sources.yaml`, and answers "what is source X's config".
+  - Re-read at the start of every job, with no long-lived process.
+  - Invalid YAML fails loudly. The cron-sync module keeps the last good crontab.
+- **Cron sync**:
+  - Generates one cron line per enabled source inside a marked, tool-managed block of the crontab.
+  - The tick is the source's hot interval, or its interval if it has no hot interval.
+  - A cron line runs cron sync every minute. It does nothing when the YAML's hash is unchanged, which is how reload works.
+- **Job runner**: the only module cron calls. For one source, in order:
+  1. Read config.
+  2. Take a per-source file lock. If it's held, end as `skipped_locked`.
+  3. Check the source is due. If not, exit with no record.
+  4. Lease an account if the platform needs one. If none is available, end as `skipped_no_account`.
+  5. Run the scraper with a timeout.
+  6. Run ingest.
+  7. Report the account outcome.
+  8. Update source state (next due time, failure counter, cursor).
+  9. Write the fetch run.
+- **Scraper contract**:
+  - An executable invoked with the source reference, the last cursor, a credential file path (when leased) and an output path.
+  - It writes raw items (one per line) and the next cursor to the output location.
+  - Exit codes:
+
+    | Code | Meaning |
+    |---|---|
+    | 0 | ok |
+    | 2 | session expired |
+    | 3 | rate limited or blocked |
+    | 4 | source unavailable (empty or invalid response) |
+    | other | error |
+
+  - It receives no database access.
+- **Platform modules (parser + adapter)**:
+  - One per platform, selected by the source's platform.
+  - `parse(raw output)` yields platform records. `adapt(record, source)` returns an envelope or a skip with a reason.
+  - The first two platforms are `rss` and `facebook_page`, which gives the seam two adapters. `facebook_group` and `web` (Scrapling) follow.
+- **Ingest**:
+  - Validates envelopes against the JSON schema.
+  - Writes valid ones to the inbox (dedupe, versioning, in-place engagement updates).
+  - Records invalid ones in the ingest-error table with the reason and raw content.
+  - Returns counts to the job runner.
+- **Account pool**:
+  - `lease(platform)` returns a lease (account id, credential path, expiry) or "none available".
+  - `report(lease, ok | expired | rate_limited | error, requests_used)` updates budgets and health.
+  - Selection uses row locking that skips rows already locked by another job, so concurrent jobs never get the same account.
+- **Replay**: re-runs parse and adapt over stored payloads for a source and time range, then goes through ingest. Changed content becomes new versions.
+- **Status**: reads source state, fetch runs and accounts, and prints health. It also writes alert lines (3 failures in a row, expired session) to the log. Push notifications come later.
+
+### Envelope (version 1)
+
+Fields:
+- `schema_version`
+- `source_id`
+- `item_kind`: `post` or `comment`
+- `external_id`, which is stable within the source
+- `parent_external_id`, for comments
+- `url`, canonical
+- `title`, `text`
+- `published_at` (UTC) and `published_at_estimated` (true or false)
+- `author_label`: page or outlet name only; null for private people
+- `engagement`: reactions, comments, shares and views, each optional
+- `media_urls`
+- `fetched_at`
+- `payload`: the raw item as received
+
+### Schema (Postgres with PostGIS enabled; ingestion tables need no geometry)
+
+- **`raw_items`, the inbox**:
+  - Columns: id, the envelope fields, `content_hash` (title + text), `version`, `first_seen_at`, `pipeline_status` (`new` → `claimed` → `done` / `failed`), and `payload`.
+  - Unique on source id + external id + content hash.
+  - A changed hash inserts the next version. The same hash updates engagement and `fetched_at` in place.
+  - A retention job nulls `payload` after 30 days and keeps the envelope.
+- **`ingest_errors`**: run id, source id, raw content, error reason, created at.
+- **`source_state`**:
+  - Columns: source id, next due at, cursor, last run at, last success at, consecutive failures, `hot_until`.
+  - The pipeline writes `hot_until` later; the job runner only reads it to choose the interval.
+- **`accounts`**:
+  - Columns: id, platform, label, credential reference (a file path), state (`active` / `cooling` / `dead`), cooling until, hourly budget, requests in the current hour window, last ok at, last error.
+- **`account_leases`**: lease id, account id, source id, leased at, expires at, released at.
+- **`fetch_runs`**:
+  - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error.
+  - Outcome is one of `ok`, `partial`, `failed`, `skipped_locked`, `skipped_no_account`.
+- **`comment_requests`**: the queue the comment sources read (parent item, requested at, done at). The pipeline fills it later. The rule for which posts get comments fetched isn't part of this spec.
+
+### Behaviour
+
+- **Effective interval:** the hot interval while `hot_until` is in the future, else the normal interval. On success, `next_due_at = now + effective interval`. On failure, the same, plus backoff.
+- **Exit code mapping:**
+
+  | Exit code | Account | Run |
+  |---|---|---|
+  | 2 | account → dead | failed |
+  | 3 | account cools down | failed |
+  | 4 | — | `failed`, with the "source unavailable" reason |
+
+  Parsed items are always ingested, even when the exit code isn't 0. That gives a `partial` outcome.
+- **Ingest runner language:** Python, reusing the prototype's working code (the Facebook direct search and timeline reading, date and HTML fixes). Scrapers may be in any language.
+- **Migrations:** one ordered set of SQL migrations in the repo owns every table. The Go server and the pipeline use the same database, but only the pipeline's read views are meant for Go (pipeline spec).
+- **Secrets:** cookie files and the Google service account stay in the git-ignored secrets folder. Tables only hold paths.
+
+## Testing Decisions
+
+- **A good test uses a module's interface and checks results a caller can see:** inbox rows, fetch-run records, exit outcomes, generated crontab text. It never checks internal calls or private helpers. Expected values come from real saved samples and hand-checked literals, not from re-computing them the way the code does.
+- **Seams under test** (to confirm with the user before coding):
+  1. **Ingest (main seam):** saved raw scraper output for a source → inbox rows and ingest errors, against a real local Postgres. Covers parsers, adapters, validation, dedupe, versioning, in-place engagement updates, comments with parents, and the per-feed quirks (Tuổi Trẻ dates, SGGP's missing zone, Thanh Niên HTML entities, an empty NLĐ response).
+  2. **Job runner:** a fake scraper program (a small script with a chosen exit code and output) plus a fake clock. Covers due and not-due, lock contention, account leasing and budget exhaustion, the exit-code → account and source-state mapping, timeouts and fetch-run records.
+  3. **Cron sync:** `sources.yaml` content → the generated crontab block. Covers enabled and disabled sources, tick choice, the managed-block markers, invalid YAML keeping the old block, and no change when the hash matches.
+- **Platform samples:** for each platform, saved raw outputs captured from real runs, kept in the test fixtures. The Facebook page timelines and the five RSS feeds from the 2026-11-04 test are the first set.
+- **Prior art:** the prototype's pure-module tests (extraction parsing; the event pipeline with a fake geocoder; GeoJSON export) show the style: real-looking inputs and asserted outputs only. Postgres-backed tests are new, and need a disposable local database (a container).
+
+## Out of Scope
+
+- **The pipeline:** review and place extraction, geocoding, mentions, stories, hot-area computation (writing `hot_until`), the comment-request rule, and the read model. That's a separate spec.
+- **The Go data-access server** and its interface for mobile and web.
+- **The map page and mobile app.**
+- **LLM extraction and ML scoring.**
+- **Platforms beyond the first set** (`rss`, `facebook_page`, then `facebook_group`, `web`): TikTok, YouTube, Telegram, Zalo. The design allows them without changes.
+- **Out-of-process adapters in other languages.** The envelope's JSON schema is published so they can be added later.
+- **Push notifications** (Telegram or Zalo) for alerts.
+- **Migrating the prototype's JSONL data:** the prototype's files are test data, not production data.
+
+## Further Notes
+
+- **Why one cron per source:** chosen deliberately for isolation (one source's crash, hang or broken dependency never affects others), at the cost of more cron lines. The fastest-tick-plus-due-check model and cron sync make up for cron's static schedule.
+- **Why the job stops at the inbox:** running the pipeline inside each job would mean many copies racing each other (duplicate geocoding calls, conflicting story grouping and hot-area counts). One pipeline worker reads the inbox instead.
+- **Platform risk:** reading Facebook with logged-in accounts breaks Facebook's terms, and accounts can be lost at any time (one expired after about a day in testing). The pool's budgets and dead-account handling limit the damage. They don't remove the risk. Prefer RSS and websites whenever a source publishes there too.
+- **Personal data:** posts and comments can contain personal data covered by Vietnam's PDPL and Decree 13. Ingestion stores author labels only for pages and outlets, and the 30-day payload retention limits how long raw content is kept.
+- **Not decided yet (doesn't block this spec):** the migration tool, the container setup for local Postgres, and where cron runs (one host or a container with cron).
