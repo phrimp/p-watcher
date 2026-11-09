@@ -21,8 +21,8 @@ from facebook_captures import raw_items
 
 
 def timeline() -> list[dict]:
-    """The recorded posts, newest first, each 2 hours older than the last so the overlap
-    point falls at a known post (the recording itself spans less than the overlap)."""
+    """The recorded posts, newest first, each 2 hours older than the last, so every post
+    has its own creation time and a cursor can sit exactly on any one of them."""
     posts = sorted(
         raw_items(corpus.committed().fixture("facebook_page-tintucvtv24-20261104").path),
         key=lambda post: post["creation_time"],
@@ -121,18 +121,40 @@ def test_a_read_reaching_the_end_of_the_timeline_advances_the_cursor(library, pr
     assert "observe-warning" not in capfd.readouterr().err
 
 
-def test_a_read_reaching_the_overlap_point_advances_the_cursor(library, program):
+def test_a_read_stops_after_three_posts_in_a_row_that_were_already_stored(library, program):
     posts = timeline()
     library(posts)
 
-    # Cursor at posts[2]: the 6-hour overlap ends at posts[5] (exactly 6 h older is still
-    # inside it), and three posts in a row older than that stop the read.
+    # Cursor at posts[2]: posts[2] (same time as the cursor), [3] and [4] were stored by
+    # an earlier run, so the read stops there instead of paging further back.
     result = program(cursor=iso(posts[2]["creation_time"]), budget=40)
 
     assert result.code == 0
-    assert [p["id"] for p in result.items] == [p["id"] for p in posts[:6]]
+    # Stored posts already fetched are still written: their engagement refresh is free.
+    assert [p["id"] for p in result.items] == [p["id"] for p in posts[:5]]
     assert result.cursors == [iso(posts[0]["creation_time"])]
-    assert result.requests == "9"
+    assert result.requests == "5"
+
+
+def test_a_run_with_nothing_new_stops_after_three_posts(library, program):
+    posts = timeline()
+    library(posts)
+
+    result = program(cursor=iso(posts[0]["creation_time"]), budget=40)
+
+    assert (result.code, len(result.items), result.requests) == (0, 3, "3")
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+
+
+def test_a_pinned_old_post_on_top_does_not_stop_the_read(library, program):
+    posts = timeline()
+    pinned = {**posts[-1], "id": "pinned"}
+    library([pinned, *posts])
+
+    result = program(cursor=iso(posts[2]["creation_time"]), budget=40)
+
+    assert [p["id"] for p in result.items] == ["pinned", *[p["id"] for p in posts[:5]]]
+    assert result.cursors == [iso(posts[0]["creation_time"])]
 
 
 def test_a_first_run_stopped_at_the_post_limit_sets_the_cursor(library, program, monkeypatch):

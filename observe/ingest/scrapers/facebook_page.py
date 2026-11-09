@@ -17,11 +17,13 @@ output file (and flushed) as soon as it is read, as a facebook_page raw item
 (``observe.ingest.platforms.facebook_page``).
 
 Cursor: the newest ``creation_time`` read so far, as UTC ISO text
-(``2026-11-04T07:00:51Z``). With a cursor, reading stops after ``OLD_IN_A_ROW`` posts in a
-row older than the cursor minus ``OVERLAP`` (pinned posts and out-of-order timelines
-make a single old post no reason to stop); posts in the overlap are read again so
-their engagement counts are updated in place. A read reaching the overlap point or the
-end of the timeline moves the cursor to the newest post. So does a first run (no stored
+(``2026-11-04T07:00:51Z``). A post created at or before the cursor was stored by an
+earlier run. With a cursor, reading stops after ``OLD_IN_A_ROW`` stored posts in a row
+(pinned posts and out-of-order timelines make a single old post no reason to stop), so a
+run pages back only as far as the posts it hasn't seen: it spends the account's requests
+on new posts. Stored posts that came on a page already fetched are still written, since
+refreshing their engagement costs nothing. A read reaching stored posts or the end of the
+timeline moves the cursor to the newest post. So does a first run (no stored
 cursor), however it stopped: there is no backfill. With a stored cursor, stopping at the
 post limit still moves it (freshness beats completeness for a live feed, and more than
 ``MAX_POSTS`` posts between runs only follows a long outage), with an ``observe-warning:``
@@ -58,7 +60,7 @@ import re
 import sys
 import tempfile
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from urllib.parse import urlsplit
@@ -70,7 +72,6 @@ from observe.ingest.platforms.facebook_page import raw_item
 EXIT_OK, EXIT_ERROR, EXIT_SESSION_EXPIRED, EXIT_RATE_LIMITED, EXIT_SOURCE_UNAVAILABLE = 0, 1, 2, 3, 4
 
 MAX_POSTS = 30
-OVERLAP = timedelta(hours=6)
 OLD_IN_A_ROW = 3
 DEFAULT_BUDGET = 20
 REQUEST_DELAY_SECONDS = 2.0
@@ -201,7 +202,6 @@ def main(argv: list[str] | None = None) -> int:
 
 def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None, out) -> int:
     """Read the timeline into ``out``. Returns the exit code."""
-    stop_before = since - OVERLAP if since else None
     newest = since
     written = old_in_a_row = 0
     budget_spent: str | None = None
@@ -213,17 +213,15 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
             # directly, since its properties fetch the post again when a field is null.
             data = post._data
             created_at = _created_at(data.get("creation_time"))
-            if stop_before and created_at and created_at < stop_before:
-                old_in_a_row += 1
-                if old_in_a_row >= OLD_IN_A_ROW:
-                    break
-                continue
-            old_in_a_row = 0
+            stored = since is not None and created_at is not None and created_at <= since
+            old_in_a_row = old_in_a_row + 1 if stored else 0
             out.write(json.dumps({"item": raw_item(data)}, ensure_ascii=False) + "\n")
             out.flush()
             written += 1
             if created_at and (newest is None or created_at > newest):
                 newest = created_at
+            if old_in_a_row >= OLD_IN_A_ROW:
+                break
             if written >= MAX_POSTS:
                 post_limit_hit = True
                 break

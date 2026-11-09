@@ -118,3 +118,22 @@ def test_a_budget_that_is_not_positive_is_refused(ingest, secrets_root):
     with pytest.raises(SystemExit) as refused:
         register(secrets_root, cookie_file(secrets_root), budget="0")
     assert refused.value.code == 2
+
+
+def test_a_raised_budget_can_keep_the_old_one_as_its_fallback(ingest, secrets_root, capsys):
+    path = cookie_file(secrets_root)
+
+    assert register(secrets_root, path, "--fallback-budget", "20", budget="120") == 0
+
+    row = ingest.execute("SELECT hourly_budget, fallback_hourly_budget FROM ingest.accounts").fetchone()
+    assert row == (120, 20)
+    assert "fallback_hourly_budget=20" in capsys.readouterr().out
+
+
+def test_a_fallback_budget_not_below_the_budget_is_refused(ingest, secrets_root, capsys):
+    path = cookie_file(secrets_root)
+
+    assert register(secrets_root, path, "--fallback-budget", "40", budget="40") == 1
+
+    assert "below" in capsys.readouterr().err
+    assert ingest.execute("SELECT count(*) FROM ingest.accounts").fetchone() == (0,)

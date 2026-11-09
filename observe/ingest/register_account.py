@@ -90,6 +90,9 @@ def main(argv: Sequence[str] | None = None, *, secrets_root: Path = SECRETS_ROOT
                         help="the cookie file's path in this container, under /secrets/facebook/")
     parser.add_argument("--hourly-budget", required=True, type=_positive,
                         help="requests per hour all jobs together may make with this account")
+    parser.add_argument("--fallback-budget", type=_positive,
+                        help="a lower budget (typically the old one) the account drops to for an"
+                             " hour after Facebook warns it, instead of stopping")
     parser.add_argument("--platform", default="facebook_page", choices=sorted(CREDENTIAL_FOLDERS),
                         help="the platform of the sources it serves (default: %(default)s)")
     args = parser.parse_args(argv)
@@ -101,14 +104,16 @@ def main(argv: Sequence[str] | None = None, *, secrets_root: Path = SECRETS_ROOT
         check_credential_file(args.platform, args.credentials, secrets_root=secrets_root)
         with connect("ingest", autocommit=True) as conn:
             account_id = accounts.register(
-                conn, args.platform, args.label, args.credentials, args.hourly_budget
+                conn, args.platform, args.label, args.credentials, args.hourly_budget,
+                args.fallback_budget,
             )
-    except (accounts.CredentialPathError, CredentialFileError, MissingDsnError, psycopg.Error, OSError) as exc:
+    except (ValueError, CredentialFileError, MissingDsnError, psycopg.Error, OSError) as exc:
         print(f"observe-register-account: {account}: {exc}", file=sys.stderr)
         return 1
     print(
         f"observe-register-account: {account} (id {account_id}) is active:"
         f" credential_ref={args.credentials} hourly_budget={args.hourly_budget}"
+        + (f" fallback_hourly_budget={args.fallback_budget}" if args.fallback_budget else "")
     )
     return 0
 

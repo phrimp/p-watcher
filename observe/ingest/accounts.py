@@ -12,10 +12,16 @@ Rules:
 - Budget: a fixed one-hour window starting at the first reported request after the
   previous window ended. ``Lease.request_budget`` is what is left in the window; the
   job hands it to the scraper.
+- Fallback budget: an account may carry a lower ``fallback_hourly_budget`` (typically
+  the budget it had before it was raised). Until ``fallback_until`` the fallback is its
+  budget instead of ``hourly_budget``.
 - Outcomes: ``ok`` → active, errors reset; ``expired`` → ``dead`` until an operator
-  refreshes the cookies (re-registers, ``observe-register-account``); ``rate_limited`` → cools for
-  ``RATE_LIMIT_COOLDOWN``; ``error`` → after ``ERRORS_BEFORE_COOLDOWN`` in a row, cools
-  for ``ERROR_COOLDOWN``.
+  refreshes the cookies (re-registers, ``observe-register-account``); ``rate_limited``
+  (Facebook warned: rate limit, block, checkpoint) → with a fallback budget and not on it
+  yet, the account stays active on the fallback budget for ``FALLBACK_PERIOD``; otherwise
+  (no fallback, or warned again while on it) it cools for ``RATE_LIMIT_COOLDOWN`` and,
+  with a fallback, comes back on it for another ``FALLBACK_PERIOD``; ``error`` → after
+  ``ERRORS_BEFORE_COOLDOWN`` in a row, cools for ``ERROR_COOLDOWN``.
 - Concurrency: candidates are claimed with ``FOR UPDATE SKIP LOCKED``, and the open
   lease is re-checked after the row lock is held, so two jobs never hold the same
   account (the unique index on open leases is the last guard).
@@ -36,6 +42,7 @@ import psycopg
 OUTCOMES = ("ok", "expired", "rate_limited", "error")
 HOUR = timedelta(hours=1)
 RATE_LIMIT_COOLDOWN = timedelta(hours=1)
+FALLBACK_PERIOD = timedelta(hours=1)
 ERROR_COOLDOWN = timedelta(minutes=30)
 ERRORS_BEFORE_COOLDOWN = 3
 
@@ -64,23 +71,36 @@ class Lease:
 
 
 def register(
-    conn: psycopg.Connection, platform: str, label: str, credential_ref: str, hourly_budget: int
+    conn: psycopg.Connection,
+    platform: str,
+    label: str,
+    credential_ref: str,
+    hourly_budget: int,
+    fallback_hourly_budget: int | None = None,
 ) -> int:
     """Add an account, or refresh an existing one (same platform + label): new
-    credential path and budget, state back to ``active``. Returns the account id.
-    Raises CredentialPathError unless ``credential_ref`` is absolute."""
+    credential path, budget and fallback budget, state back to ``active`` and off the
+    fallback. Returns the account id. Raises CredentialPathError unless ``credential_ref``
+    is absolute, ValueError unless the fallback budget is positive and below the budget."""
     _absolute_credential_path(platform, label, credential_ref)
+    if fallback_hourly_budget is not None and not 0 < fallback_hourly_budget < hourly_budget:
+        raise ValueError(
+            f"account {platform}/{label}: fallback budget {fallback_hourly_budget} must be"
+            f" positive and below the hourly budget {hourly_budget}"
+        )
     row = conn.execute(
         """
-        INSERT INTO ingest.accounts (platform, label, credential_ref, hourly_budget)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO ingest.accounts (platform, label, credential_ref, hourly_budget,
+                                     fallback_hourly_budget)
+        VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (platform, label) DO UPDATE SET
             credential_ref = EXCLUDED.credential_ref,
             hourly_budget = EXCLUDED.hourly_budget,
+            fallback_hourly_budget = EXCLUDED.fallback_hourly_budget, fallback_until = NULL,
             state = 'active', cooling_until = NULL, consecutive_errors = 0, last_error = NULL
         RETURNING id
         """,
-        (platform, label, credential_ref, hourly_budget),
+        (platform, label, credential_ref, hourly_budget, fallback_hourly_budget),
     ).fetchone()
     assert row is not None  # INSERT ... RETURNING always returns the row
     return row[0]
@@ -103,7 +123,10 @@ def lease(
         with conn.transaction():
             row = conn.execute(
                 """
-                SELECT a.id, a.credential_ref, a.hourly_budget, a.state,
+                SELECT a.id, a.credential_ref,
+                       CASE WHEN a.fallback_until > %(now)s THEN a.fallback_hourly_budget
+                            ELSE a.hourly_budget END AS budget,
+                       a.state,
                        CASE WHEN a.hour_window_start IS NULL OR a.hour_window_start <= %(window)s
                             THEN 0 ELSE a.requests_this_hour END AS used
                   FROM ingest.accounts a
@@ -111,7 +134,9 @@ def lease(
                    AND a.state <> 'dead'
                    AND (a.state = 'active' OR a.cooling_until <= %(now)s)
                    AND (a.hour_window_start IS NULL OR a.hour_window_start <= %(window)s
-                        OR a.requests_this_hour < a.hourly_budget)
+                        OR a.requests_this_hour < CASE WHEN a.fallback_until > %(now)s
+                                                       THEN a.fallback_hourly_budget
+                                                       ELSE a.hourly_budget END)
                    AND NOT (a.id = ANY(%(skipped)s))
                    AND NOT EXISTS (SELECT 1 FROM ingest.account_leases l
                                     WHERE l.account_id = a.id AND l.released_at IS NULL
@@ -181,13 +206,14 @@ def report(
         raise ValueError("requests_used must not be negative")
     with conn.transaction():
         row = conn.execute(
-            "SELECT hour_window_start, requests_this_hour, consecutive_errors"
+            "SELECT hour_window_start, requests_this_hour, consecutive_errors,"
+            " fallback_hourly_budget, fallback_until"
             " FROM ingest.accounts WHERE id = %s FOR UPDATE",
             (held.account_id,),
         ).fetchone()
         if row is None:
             raise LookupError(f"account {held.account_id} no longer exists")
-        window_start, requests, errors = row
+        window_start, requests, errors, fallback_budget, fallback_until = row
         if requests_used:
             if window_start is None or window_start <= now - HOUR:
                 window_start, requests = now, requests_used
@@ -211,11 +237,23 @@ def report(
                 (error or "session expired", held.account_id),
             )
         elif outcome == "rate_limited":
-            conn.execute(
-                "UPDATE ingest.accounts SET state = 'cooling', cooling_until = %s, last_error = %s"
-                " WHERE id = %s",
-                (now + RATE_LIMIT_COOLDOWN, error or "rate limited or blocked", held.account_id),
-            )
+            warning = error or "rate limited or blocked"
+            on_fallback = fallback_until is not None and fallback_until > now
+            if fallback_budget is not None and not on_fallback:
+                # Slow down instead of stopping; back to the normal budget after the period.
+                conn.execute(
+                    "UPDATE ingest.accounts SET state = 'active', cooling_until = NULL,"
+                    " fallback_until = %s, last_error = %s WHERE id = %s",
+                    (now + FALLBACK_PERIOD, warning, held.account_id),
+                )
+            else:
+                cooling_until = now + RATE_LIMIT_COOLDOWN
+                conn.execute(
+                    "UPDATE ingest.accounts SET state = 'cooling', cooling_until = %s,"
+                    " fallback_until = CASE WHEN fallback_hourly_budget IS NULL THEN NULL"
+                    " ELSE %s END, last_error = %s WHERE id = %s",
+                    (cooling_until, cooling_until + FALLBACK_PERIOD, warning, held.account_id),
+                )
         else:
             errors += 1
             if errors >= ERRORS_BEFORE_COOLDOWN:

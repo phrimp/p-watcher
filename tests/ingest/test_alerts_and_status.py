@@ -207,6 +207,26 @@ def test_status_counts_requests_inside_the_current_hour_window(ingest, clock, re
     assert (acc.state, acc.requests_this_hour, acc.hourly_budget) == ("active", 4, 10)
 
 
+def test_status_shows_an_account_on_its_fallback_budget_and_requests_per_source(
+    ingest, clock, recorded, tmp_path
+):
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("{}")
+    accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10,
+                      fallback_hourly_budget=3)
+    run(ingest, VNE, clock, fake("--exit", 3, "--requests", 2, needs_account=True), tmp_path)
+    clock.advance(minutes=30)
+
+    report = status.collect(ingest, SOURCES, now=clock())
+
+    [acc] = report.accounts
+    assert (acc.hourly_budget, acc.fallback_until) == (3, T0 + timedelta(hours=1))
+    assert {s.source_id: s.requests_24h for s in report.sources}[VNE.id] == 2
+    text = status.render(report)
+    assert "requests_this_hour=2/3" in text and "fallback budget until" in text
+    assert "requests_24h=2" in text
+
+
 # --- the status command in the ops container: the accepted sources copy ---------------
 #
 # ops runs with OBSERVE_SOURCES_FILE naming cron sync's accepted copy, and --live-sources

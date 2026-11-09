@@ -423,6 +423,75 @@ def test_rate_limited_account_cools_down_then_is_leased_again(ingest, account, c
     assert account_row(ingest, account_id)["state"] == "active"
 
 
+@pytest.fixture
+def account_with_fallback(ingest, tmp_path):
+    cookie = tmp_path / "cookies-f.json"
+    cookie.write_text("[]")
+    return accounts.register(
+        ingest, "rss", "account-f", str(cookie), hourly_budget=10, fallback_hourly_budget=3
+    )
+
+
+def test_a_warned_account_drops_to_its_fallback_budget_for_an_hour_then_returns(
+    ingest, account_with_fallback, clock, recorded, tmp_path
+):
+    account_id = account_with_fallback
+    replay = recorded("rss-vnexpress-20261106")
+
+    job(ingest, VNE, clock, fake("--exit", 3, "--requests", 1, needs_account=True), tmp_path)
+
+    row = account_row(ingest, account_id)
+    assert (row["state"], row["cooling_until"]) == ("active", None)  # no pause, a smaller budget
+    assert fallback_until(ingest, account_id) == T0 + timedelta(hours=1)
+    clock.now = state(ingest, VNE.id)["next_due_at"]
+    record = tmp_path / "args.json"
+    job(ingest, VNE, clock, fake("--replay", replay, "--requests", 1, "--record", record,
+                                 needs_account=True), tmp_path)
+    assert json.loads(record.read_text())["request_budget"] == "2"  # fallback 3, 1 used
+
+    clock.now = T0 + timedelta(hours=1)  # fallback hour and budget window both over
+    clock.now = max(clock.now, state(ingest, VNE.id)["next_due_at"])
+    job(ingest, VNE, clock, fake("--replay", replay, "--requests", 1, "--record", record,
+                                 needs_account=True), tmp_path)
+    assert json.loads(record.read_text())["request_budget"] == "10"
+
+
+def test_a_warning_while_on_the_fallback_budget_cools_the_account_down(
+    ingest, account_with_fallback, clock, tmp_path
+):
+    account_id = account_with_fallback
+    job(ingest, VNE, clock, fake("--exit", 3, "--requests", 1, needs_account=True), tmp_path)
+    clock.now = state(ingest, VNE.id)["next_due_at"]
+    warned_again = clock.now
+
+    job(ingest, VNE, clock, fake("--exit", 3, "--requests", 1, needs_account=True), tmp_path)
+
+    row = account_row(ingest, account_id)
+    assert (row["state"], row["cooling_until"]) == ("cooling", warned_again + timedelta(hours=1))
+    # After the pause it comes back on the fallback budget for another hour.
+    assert fallback_until(ingest, account_id) == warned_again + timedelta(hours=2)
+
+
+def test_a_fallback_budget_must_be_below_the_normal_budget(ingest, tmp_path):
+    with pytest.raises(ValueError, match="below"):
+        accounts.register(ingest, "rss", "account-x", str(tmp_path / "c.json"),
+                          hourly_budget=10, fallback_hourly_budget=10)
+
+
+def test_each_run_records_the_requests_it_made(ingest, account, clock, recorded, tmp_path):
+    job(ingest, VNE, clock,
+        fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 3, needs_account=True),
+        tmp_path)
+
+    assert ingest.execute("SELECT requests_used FROM ingest.fetch_runs").fetchone()[0] == 3
+
+
+def fallback_until(conn, account_id):
+    return conn.execute(
+        "SELECT fallback_until FROM ingest.accounts WHERE id = %s", (account_id,)
+    ).fetchone()[0]
+
+
 def test_repeated_errors_cool_the_account_down(ingest, account, clock, tmp_path):
     account_id, _ = account
     for _ in range(3):

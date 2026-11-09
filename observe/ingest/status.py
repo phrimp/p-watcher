@@ -4,9 +4,10 @@
 
 - per source (every entry in sources.yaml): enabled, last run, last success,
   consecutive failures, next due time, the last failure's error, and fetch-run
-  outcome counts over the last 24 hours;
+  outcome counts and account requests made over the last 24 hours;
 - per account: state (and cooling end), requests in its current hour window out of
-  its hourly budget, last ok, last error;
+  the budget in force now (the fallback budget while it is on it, with its end), last
+  ok, last error;
 - queue sizes: open comment requests;
 - open alerts;
 - first of all, a ``CONFIG`` line when the live sources.yaml differs from the file read
@@ -47,6 +48,7 @@ class SourceStatus:
     next_due_at: datetime | None
     last_error: str | None  # the error of the most recent failed or partial run
     outcomes_24h: dict[str, int]
+    requests_24h: int = 0  # account requests made by its runs
 
 
 @dataclass(frozen=True)
@@ -57,9 +59,10 @@ class AccountStatus:
     state: str
     cooling_until: datetime | None
     requests_this_hour: int  # 0 once the hour window has ended
-    hourly_budget: int
+    hourly_budget: int  # the budget in force now: the fallback one until fallback_until
     last_ok_at: datetime | None
     last_error: str | None
+    fallback_until: datetime | None  # set only while the account is on its fallback budget
 
 
 @dataclass
@@ -92,6 +95,12 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
             """
         ).fetchall()
     }
+    requests = dict(conn.execute(
+        "SELECT source_id, sum(requests_used) FROM ingest.fetch_runs"
+        " WHERE requests_used IS NOT NULL AND started_at > %s AND started_at <= %s"
+        " GROUP BY source_id",
+        (now - OUTCOME_WINDOW, now),
+    ).fetchall())
     outcomes: dict[str, dict[str, int]] = {}
     for source_id, outcome, count in conn.execute(
         "SELECT source_id, outcome, count(*) FROM ingest.fetch_runs"
@@ -108,7 +117,7 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
             source_id=source.id, platform=source.platform, enabled=source.enabled,
             last_run_at=last_run, last_success_at=last_success, consecutive_failures=failures,
             next_due_at=next_due, last_error=last_error if failures else None,
-            outcomes_24h=outcomes.get(source.id, {}),
+            outcomes_24h=outcomes.get(source.id, {}), requests_24h=int(requests.get(source.id, 0)),
         ))
 
     for row in conn.execute(
@@ -116,10 +125,12 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
         SELECT id, platform, label, state, cooling_until,
                CASE WHEN hour_window_start IS NULL OR hour_window_start <= %s
                     THEN 0 ELSE requests_this_hour END,
-               hourly_budget, last_ok_at, last_error
+               CASE WHEN fallback_until > %s THEN fallback_hourly_budget ELSE hourly_budget END,
+               last_ok_at, last_error,
+               CASE WHEN fallback_until > %s THEN fallback_until END
           FROM ingest.accounts ORDER BY platform, label
         """,
-        (now - HOUR,),
+        (now - HOUR, now, now),
     ).fetchall():
         report.accounts.append(AccountStatus(*row))
 
@@ -145,7 +156,7 @@ def render(report: StatusReport) -> str:
             f"  {s.source_id} [{s.platform}{'' if s.enabled else ', disabled'}]"
             f" last_run={_t(s.last_run_at)} last_ok={_t(s.last_success_at)}"
             f" failures_in_a_row={s.consecutive_failures} next_due={_t(s.next_due_at)}"
-            f" runs_24h: {counts}"
+            f" runs_24h: {counts}" + (f" requests_24h={s.requests_24h}" if s.requests_24h else "")
         )
         if s.last_error:
             lines.append(f"    last error: {s.last_error}")
@@ -158,8 +169,9 @@ def render(report: StatusReport) -> str:
         lines.append(
             f"  {a.platform}/{a.label} (id {a.id}) {state}"
             f" requests_this_hour={a.requests_this_hour}/{a.hourly_budget} last_ok={_t(a.last_ok_at)}"
+            + (f" (fallback budget until {_t(a.fallback_until)})" if a.fallback_until else "")
         )
-        if a.last_error and a.state != "active":
+        if a.last_error and (a.state != "active" or a.fallback_until):
             lines.append(f"    last error: {a.last_error}")
     lines.append("")
     lines.append("QUEUES")

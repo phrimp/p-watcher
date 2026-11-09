@@ -150,7 +150,7 @@ def run_job(
             now = _aware(clock())
             run_id = _insert_run(conn, source.id, now)
             _finish_run(conn, run_id, now, "skipped_locked", None, None,
-                        "another job for this source is still running")
+                        "another job for this source is still running", None)
             return JobResult("skipped_locked", run_id, error="another job for this source is still running")
         return _run_locked(conn, source, spec, clock, force)
 
@@ -179,12 +179,12 @@ def _run_locked(
         except accounts.CredentialPathError as exc:
             result = JobResult("failed", run_id, error=str(exc))
             _update_state(conn, source.id, state, now, interval, result)
-            _finish_run(conn, run_id, now, "failed", None, None, result.error)
+            _finish_run(conn, run_id, now, "failed", None, None, result.error, None)
             result.alerts = alerts.check(conn, now=now)
             return result
         if held is None:
             error = f"no {source.platform} account available within budget"
-            _finish_run(conn, run_id, now, "skipped_no_account", None, None, error)
+            _finish_run(conn, run_id, now, "skipped_no_account", None, None, error, None)
             # Not a source failure: try again after the normal interval.
             conn.execute(
                 "UPDATE ingest.source_state SET next_due_at = %s, last_run_at = %s WHERE source_id = %s",
@@ -248,7 +248,8 @@ def _run_locked(
             accounts.report(conn, held, account_outcome, requests_used, now=finished, error=result.error)
         _update_state(conn, source.id, state, now, interval, result)
         counts = result.ingest
-        _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error)
+        _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error,
+                    requests_used if held is not None else None)
     except Exception as exc:
         if failure is None:
             raise
@@ -359,16 +360,19 @@ def _finish_run(
     exit_code: int | None,
     counts: IngestResult | None,
     error: str | None,
+    requests_used: int | None,
 ) -> None:
+    """``requests_used``: the account requests the run was charged; None without an account."""
     counts = counts or IngestResult()
     conn.execute(
         """
         UPDATE ingest.fetch_runs SET finished_at = %s, outcome = %s, exit_code = %s,
-               items_seen = %s, items_new = %s, items_versioned = %s, items_invalid = %s, error = %s
+               items_seen = %s, items_new = %s, items_versioned = %s, items_invalid = %s, error = %s,
+               requests_used = %s
          WHERE id = %s
         """,
         (finished, outcome, exit_code, counts.seen, counts.new, counts.versioned,
-         counts.invalid, error, run_id),
+         counts.invalid, error, requests_used, run_id),
     )
 
 
