@@ -1,0 +1,2 @@
+# Wider than the default 100: SQL strings and long assertions read better on one line.
+max_width = 110

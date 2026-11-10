@@ -1,0 +1,24 @@
+//! The pipeline: inbox items → read model (docs/specs/pipeline.md), in Rust
+//! (docs/specs/pipeline-rust.md).
+//!
+//! Slice 2.1 (walking skeleton): the stage runner moves every inbox item version through
+//! the stage states with stub stages, up to a stub published view.
+//! - [`intake`] picks up new inbox versions;
+//! - [`Pipeline`] runs the stages: claiming, advancing, retries, dead letter;
+//! - [`replay`] resets ranges of items to a stage's input state;
+//! - [`schema`] checks the database is migrated far enough for this build.
+
+pub mod clock;
+pub mod db;
+pub mod intake;
+pub mod replay;
+pub mod runner;
+pub mod schema;
+pub mod stage;
+pub mod stages;
+pub mod state;
+pub mod work;
+
+pub use runner::Pipeline;
+pub use stage::{Item, Stage, StageError};
+pub use state::State;

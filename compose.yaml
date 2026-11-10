@@ -44,6 +44,28 @@ x-ingest: &ingest
     OBSERVE_LOCK_DIR: /var/lib/observe/job-locks
     OBSERVE_SCRAPER_STATE_DIR: /var/lib/observe/scraper-state
 
+# What pipeline and pipeline-ops share: the Rust image, the pipeline role's database login.
+# No internet access is needed yet; the Claude API and Places come with slices 2.6 and 2.8.
+x-pipeline: &pipeline
+  image: ${OBSERVE_PIPELINE_IMAGE:-observe-pipeline:local}
+  build:
+    context: .
+    dockerfile: pipeline/Dockerfile
+    target: runtime
+  user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  networks: [data]
+  secrets: [observe_pipeline_password]
+  environment:
+    DATABASE_PIPELINE_URL: postgres://observe_pipeline@postgres:5432/observe?sslmode=disable
+    DATABASE_PIPELINE_PASSWORD_FILE: /run/secrets/observe_pipeline_password
+  depends_on:
+    db-init:
+      condition: service_completed_successfully
+
 x-config-mount: &config-mount
   type: bind
   source: ${OBSERVE_CONFIG_DIR:-./config}
@@ -197,6 +219,29 @@ services:
         condition: service_completed_successfully
       volume-init:
         condition: service_completed_successfully
+
+  # The Rust pipeline's stage workers (docs/specs/pipeline-rust.md): intake plus one worker
+  # per stage, as the pipeline role. Stops cleanly on SIGTERM: each worker finishes its item.
+  pipeline:
+    <<: *pipeline
+    restart: unless-stopped
+    command: ["work"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/observe-pipeline", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    mem_limit: 512m
+
+  # On demand: `compose --profile tools run --rm pipeline-ops <command>` (`make pipeline
+  # CMD=...`): replay, and later review, rules, golden set, metrics, LLM eval. Same image as
+  # the workers, so a command never disagrees with them.
+  pipeline-ops:
+    <<: *pipeline
+    profiles: ["tools"]
+    restart: "no"
 
   # A dump a night into the backups volume, 14 days kept: see db/backup.sh. Dumps as the
   # superuser, since it reads every schema and role grant. pg_dump comes from the same image

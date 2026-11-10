@@ -1,0 +1,4 @@
+# The toolchain the pipeline image is built with (pipeline/Dockerfile pins the same image).
+[toolchain]
+channel = "1.93.1"
+components = ["rustfmt", "clippy"]

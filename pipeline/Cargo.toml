@@ -1,0 +1,37 @@
+# The pipeline: inbox items → read model (docs/specs/pipeline.md, docs/specs/pipeline-rust.md).
+# Every crate here is a deliberate choice; add one only with the reason in its commit.
+[package]
+name = "observe-pipeline"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+[[bin]]
+name = "observe-pipeline"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"                  # error context at the binary's edges
+async-trait = "0.1"           # object-safe async Stage trait (stages are chosen at run time)
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"               # catch_unwind: a panicking stage fails one item, not the worker
+serde_json = "1"              # jsonb columns
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json"] }
+thiserror = "2"               # typed errors per module
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+# No error is swallowed (repository rule): no unwrap/expect outside tests, no discarded
+# results. A justified exception carries #[allow] with a comment saying why it can't fail.
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+let_underscore_must_use = "deny"
+let_underscore_future = "deny"

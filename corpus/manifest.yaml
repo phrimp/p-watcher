@@ -233,3 +233,18 @@ fixtures:
     path: golden/facebook_page-cauduongvietnam-vn-20261104.yaml
     platform: facebook_page
     source: {name: Cầu Đường Việt Nam, url: "https://www.facebook.com/cauduongvietnam.vn"}
+
+  # --- Inbox: rows of the stage-1 soak's ingest.raw_items, as the pipeline reads them
+  - id: inbox-soak-20261109
+    kind: recording
+    path: inbox/soak-20261109.jsonl
+    platform: inbox
+    source: {name: stage-1 soak inbox (public sources only)}
+    captured_at: "2026-11-10T09:30:00Z"
+    privacy: public
+    quirks:
+      - one JSON object per line, the raw_items columns except id and payload
+      - every public source's rows first seen 2026-11-09 09:00-12:00 UTC
+      - plus every version of the 14 items that got a second version (changed text) during the soak
+      - community pages (fb.sgct1, fb.atgt-vhgt) left out; they belong in corpus-local
+    notes: Exported with psql from the live inbox; ordered by first_seen_at, id.

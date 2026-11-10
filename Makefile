@@ -13,25 +13,33 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore test smoke ops-check lock
+.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust rust-volumes rust-lock rust-fmt smoke ops-check lock
 
 ## Build the images.
 build:
 	$(COMPOSE) --profile tools build
 
 ## Build, start the stack, migrate the database, create the login users, start nightly backups.
-## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it.
-## STACK=base starts it too. Nothing waits on backup: its health needs a first dump, which
+## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it,
+## and `make pipeline-up` the pipeline. STACK=base starts both. Nothing waits on backup: its health needs a first dump, which
 ## can take a while on a big database; `docker compose ps` shows it once there.
 up: build
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) run --rm db-init
 	$(COMPOSE) up -d backup
-	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron)
+	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron pipeline)
 
 ## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
 cron:
 	$(COMPOSE) up -d --wait --build ingest-cron
+
+## Start the pipeline's stage workers (built from the working tree).
+pipeline-up:
+	$(COMPOSE) up -d --wait --build pipeline
+
+## A pipeline operator command: make pipeline CMD="replay --stage understand --since ... --reason ..."
+pipeline:
+	$(COMPOSE) --profile tools run --rm --build pipeline-ops $(CMD)
 
 ## Stop the stack. Volumes are kept.
 down:
@@ -74,13 +82,46 @@ restore:
 	$(COMPOSE) run --rm --no-deps backup restore $(DUMP) $(DB)
 	$(if $(filter observe,$(DB)),$(COMPOSE) run --rm db-init)
 
-## Run the tests in a throwaway stack with a unique name. One file: make test T=path
-test:
+## Run every test (Python and Rust), each in a throwaway stack with a unique name.
+test: test-python test-rust
+
+# Runs $(1) in a throwaway test stack, removed afterwards with its own volumes.
+define in_test_stack
 	@project="observe-test-$$$$-$$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; \
 	compose="docker compose -p $$project $(TEST_COMPOSE_FILES)"; \
 	cleanup() { $$compose down -v --remove-orphans --timeout 5; }; \
 	trap cleanup EXIT; trap 'exit 130' INT TERM; \
-	$$compose run --rm --build test python -m pytest -q -p no:cacheprovider $(T)
+	$(1)
+endef
+
+## The Python tests. One file: make test-python T=path
+# compose.test.yaml declares the Rust cache volumes as external: they must exist for any test run.
+test-python: rust-volumes
+	$(call in_test_stack,$$compose run --rm --build test python -m pytest -q -p no:cacheprovider $(T))
+
+## The Rust pipeline's format check, lints and tests. Some tests: make test-rust R=name_filter
+test-rust: rust-volumes
+	$(call in_test_stack,$$compose run --rm --build -e RUST_TEST_ARGS="$(R)" test-rust)
+
+# The cargo registry and target dir: named volumes outside the test stacks, kept between runs.
+rust-volumes:
+	@docker volume inspect observe-rust-cargo-home >/dev/null 2>&1 || docker volume create observe-rust-cargo-home >/dev/null
+	@docker volume inspect observe-rust-target >/dev/null 2>&1 || docker volume create observe-rust-target >/dev/null
+
+# cargo in the rust dev image on the working tree's pipeline/ (writable): lock file, formatting.
+RUST_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -e CARGO_HOME=/cache/cargo-home \
+	-v observe-rust-cargo-home:/cache/cargo-home -v $(CURDIR)/pipeline:/src/pipeline -w /src/pipeline \
+	observe-rust-dev:local
+
+## Regenerate pipeline/Cargo.lock from pipeline/Cargo.toml, in a container.
+rust-lock: rust-volumes
+	docker compose $(TEST_COMPOSE_FILES) build test-rust
+	$(RUST_RUN) cargo generate-lockfile
+
+## Format the Rust sources in place, in a container.
+rust-fmt:
+	docker compose $(TEST_COMPOSE_FILES) build test-rust
+	$(RUST_RUN) cargo fmt
 
 ## The stack smoke test: a clean stack, real scheduler ticks, recorded feeds. Several minutes.
 smoke:

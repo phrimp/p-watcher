@@ -1,0 +1,4 @@
+# Allow-list for pipeline/Dockerfile: only the pipeline's sources reach the build.
+*
+!pipeline/
+pipeline/target

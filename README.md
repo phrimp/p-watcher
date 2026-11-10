@@ -14,6 +14,7 @@ host apart from Docker, Compose and `make`.
 | `docs/specs/containers.md` | how everything runs in containers |
 | `docs/specs/ingestion.md` | sources → inbox |
 | `docs/specs/pipeline.md` | inbox → read model |
+| `docs/specs/pipeline-rust.md` | how the pipeline is built in Rust (`pipeline/`) |
 | `docs/specs/implementation-plan.md` | build order and exit criteria |
 | `GLOSSARY.md` | the project's terms |
 
@@ -47,11 +48,15 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 
 | Command | Does |
 |---|---|
-| `make up` | build images, start the database, migrate it (`STACK=base` also starts the scheduler) |
+| `make up` | build images, start the database, migrate it (`STACK=base` also starts the scheduler and the pipeline) |
 | `make cron` | start the scheduler in the dev stack: it polls the real sources in `config/sources.yaml` |
 | `make psql` | a superuser `psql` on the `observe` database, in the container |
-| `make test` | run the whole test suite in the test stack |
-| `make test T=tests/ingest/test_job_runner.py` | run one test file |
+| `make test` | run every test (Python and Rust) in throwaway test stacks |
+| `make test-python T=tests/ingest/test_job_runner.py` | the Python tests, or one file |
+| `make test-rust`, `make test-rust R="--test schema"` | the Rust pipeline's format check, lints, dependency audit and tests (`R`: cargo test arguments) |
+| `make rust-fmt`, `make rust-lock` | format the Rust sources; regenerate `pipeline/Cargo.lock` (both in a container) |
+| `make pipeline-up` | start the pipeline's stage workers in the dev stack |
+| `make pipeline CMD="replay --stage understand --source ID --since 2026-11-09T00:00:00Z --reason why"` | a pipeline operator command (`CMD=--help` lists them) |
 | `make test CORPUS_LOCAL=/path/to/corpus-local` | test with a private corpus from elsewhere, such as from a worktree; without one its tests skip |
 | `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` |
 | `make smoke` | the stack smoke test (about 10 minutes, real scheduler ticks, recorded feeds on an internal network) |
@@ -62,7 +67,7 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 | `make ops-check` | check the ops commands and a backup restore in a throwaway stack (about 3 minutes, recorded feeds) |
 | `make backup-list`, `make backup-now` | list the dumps in the `backups` volume; take one now |
 | `make restore DUMP=observe-20261106T190000Z.dump [DB=name]` | restore a dump into an empty or missing database |
-| `docker compose logs -f ingest-cron` | follow the jobs' logs |
+| `docker compose logs -f ingest-cron` | follow the jobs' logs (`pipeline` for the pipeline's) |
 | `make down` | stop the stack; volumes are kept |
 
 Under `make up` the dev database is on `127.0.0.1:54329`. `OBSERVE_DB_PORT` picks another

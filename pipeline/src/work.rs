@@ -1,0 +1,164 @@
+//! The long-running workers (`observe-pipeline work`): intake plus one worker per stage,
+//! each polling for ready items, until the shutdown signal. A worker finishes the item in
+//! hand before it stops. Database errors are logged and retried with a growing pause (up to
+//! a minute), so a database restart pauses the pipeline instead of ending it.
+//!
+//! A worker that ends without a shutdown (a panic outside a stage's own code, which the
+//! runner can't contain) stops every other worker and makes `work` return an error, so the
+//! process exits and the container's restart policy starts it again, rather than leaving
+//! one stage silently dead in a process that looks healthy.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use sqlx::PgPool;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+
+use crate::clock::Clock;
+use crate::intake::intake;
+use crate::runner::{Pipeline, PipelineError};
+
+pub struct WorkOptions {
+    /// Only this stage (and intake); `None`: every stage.
+    pub stage: Option<String>,
+    /// Pause when there's nothing to do.
+    pub poll: Duration,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WorkError {
+    #[error(transparent)]
+    Pipeline(#[from] PipelineError),
+    #[error("the {worker} worker stopped unexpectedly: {reason}")]
+    WorkerDied { worker: String, reason: String },
+}
+
+const MAX_ERROR_PAUSE: Duration = Duration::from_secs(60);
+
+pub async fn work(
+    pipeline: Arc<Pipeline>,
+    pool: PgPool,
+    clock: Arc<dyn Clock>,
+    options: WorkOptions,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(), WorkError> {
+    let stages: Vec<String> = match &options.stage {
+        Some(name) => vec![pipeline.stage(name)?.name().to_string()],
+        None => pipeline.stages().iter().map(|s| s.name().to_string()).collect(),
+    };
+    let mut tasks: JoinSet<String> = JoinSet::new();
+    let mut names = std::collections::HashMap::new();
+    {
+        let (pool, clock, mut shutdown) = (pool.clone(), clock.clone(), shutdown.clone());
+        let poll = options.poll;
+        let handle = tasks.spawn(async move {
+            let mut errors = 0u32;
+            while !*shutdown.borrow() {
+                let pause_for = match intake(&pool, clock.as_ref()).await {
+                    Ok(added) => {
+                        errors = 0;
+                        if added > 0 {
+                            tracing::info!(added, "intake");
+                        }
+                        poll
+                    }
+                    Err(err) => {
+                        errors += 1;
+                        tracing::error!(%err, errors, "intake failed");
+                        error_pause(poll, errors)
+                    }
+                };
+                if pause(pause_for, &mut shutdown).await {
+                    break;
+                }
+            }
+            "intake".to_string()
+        });
+        names.insert(handle.id(), "intake".to_string());
+    }
+    for stage in stages {
+        let (pipeline, pool, clock, mut shutdown) =
+            (pipeline.clone(), pool.clone(), clock.clone(), shutdown.clone());
+        let poll = options.poll;
+        let name = stage.clone();
+        let handle = tasks.spawn(async move {
+            let mut errors = 0u32;
+            while !*shutdown.borrow() {
+                let pause_for = match pipeline.run_once(&pool, &stage, clock.as_ref()).await {
+                    Ok(Some(_)) => {
+                        errors = 0;
+                        continue;
+                    }
+                    Ok(None) => {
+                        errors = 0;
+                        poll
+                    }
+                    Err(err) => {
+                        errors += 1;
+                        tracing::error!(%err, stage, errors, "stage worker failed");
+                        error_pause(poll, errors)
+                    }
+                };
+                if pause(pause_for, &mut shutdown).await {
+                    break;
+                }
+            }
+            tracing::info!(stage, "stage worker stopped");
+            stage
+        });
+        names.insert(handle.id(), name);
+    }
+
+    while let Some(joined) = tasks.join_next_with_id().await {
+        let died = match joined {
+            Ok((_, _)) if *shutdown.borrow() => None,
+            Ok((_, worker)) => Some((worker, "it returned before any shutdown signal".to_string())),
+            Err(err) => {
+                let worker = names
+                    .get(&err.id())
+                    .cloned()
+                    .unwrap_or_else(|| "unknown".to_string());
+                Some((worker, err.to_string()))
+            }
+        };
+        if let Some((worker, reason)) = died {
+            tracing::error!(
+                worker,
+                reason,
+                "a worker died: stopping every worker so the process restarts"
+            );
+            tasks.abort_all();
+            while let Some(other) = tasks.join_next().await {
+                if let Err(err) = other
+                    && !err.is_cancelled()
+                {
+                    tracing::error!(%err, "another worker ended abnormally while stopping");
+                }
+            }
+            return Err(WorkError::WorkerDied { worker, reason });
+        }
+    }
+    Ok(())
+}
+
+fn error_pause(poll: Duration, errors: u32) -> Duration {
+    poll.saturating_mul(1 << errors.min(6)).min(MAX_ERROR_PAUSE)
+}
+
+/// Sleeps for `duration`, or less if shutdown is signalled meanwhile. Returns whether the
+/// worker should stop.
+async fn pause(duration: Duration, shutdown: &mut watch::Receiver<bool>) -> bool {
+    tokio::select! {
+        () = tokio::time::sleep(duration) => *shutdown.borrow(),
+        changed = shutdown.changed() => match changed {
+            Ok(()) => *shutdown.borrow(),
+            Err(_) => {
+                // The sender is gone: nobody can signal shutdown any more, so stop now
+                // rather than run unstoppable.
+                tracing::warn!("shutdown signal sender dropped; stopping");
+                true
+            }
+        },
+    }
+}

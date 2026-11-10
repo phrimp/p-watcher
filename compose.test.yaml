@@ -34,6 +34,45 @@ services:
       postgres:
         condition: service_healthy
 
+  # The Rust pipeline's checks: format, lints, tests. Sources are read-only; the cargo
+  # registry and target dir live in named volumes outside the test stack (created by
+  # `make rust-volumes`), so they survive its teardown and rebuilds stay fast.
+  test-rust:
+    image: observe-rust-dev:local
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+      target: dev
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    working_dir: /src/pipeline
+    command: ["sh", "-c", "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo deny --locked check && cargo test --locked $${RUST_TEST_ARGS:-}"]
+    environment:
+      HOME: /tmp
+      CARGO_HOME: /cache/cargo-home
+      CARGO_TARGET_DIR: /cache/target
+      OBSERVE_MIGRATIONS_DIR: /src/db/migrations
+      OBSERVE_CORPUS_DIR: /src/corpus
+    volumes:
+      - ./pipeline:/src/pipeline:ro
+      - ./db:/src/db:ro
+      - ./corpus:/src/corpus:ro
+      - rust-cargo-home:/cache/cargo-home
+      - rust-target:/cache/target
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  rust-cargo-home:
+    name: observe-rust-cargo-home
+    external: true
+  rust-target:
+    name: observe-rust-target
+    external: true
+
 secrets:
   postgres_password:
     file: ./db/dev-secrets/postgres_password
