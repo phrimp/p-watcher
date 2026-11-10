@@ -91,7 +91,9 @@ def program(tmp_path, monkeypatch):
         if budget is not None:
             monkeypatch.setenv("OBSERVE_REQUEST_BUDGET", str(budget))
         output = tmp_path / "out.jsonl"
-        credentials = credentials or tmp_path / "c.json"
+        if credentials is None:
+            credentials = tmp_path / "c.json"
+            credentials.write_text("[]")
         argv = ["--ref", "tintucvtv24", "--output", str(output), "--credentials", str(credentials)]
         if cursor:
             argv += ["--cursor", cursor]
@@ -299,7 +301,9 @@ def test_each_cookie_file_has_its_own_state_file_even_when_their_names_match(
     monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(tmp_path / "scraper-state"))
     context_args = library([])
 
-    def state_file(credentials):
+    def state_file(credentials, cookies="[]"):
+        credentials.parent.mkdir(parents=True, exist_ok=True)
+        credentials.write_text(cookies)
         program(credentials=credentials)
         return context_args["state_file"]
 
@@ -307,6 +311,31 @@ def test_each_cookie_file_has_its_own_state_file_even_when_their_names_match(
     assert state_file(tmp_path / "a" / "burner.json") == first
     assert state_file(tmp_path / "b" / "burner.json") != first
     assert state_file(tmp_path / "a" / "burner.txt") != first
+
+
+def test_renewed_cookies_get_a_fresh_state_file(library, program, tmp_path, monkeypatch):
+    # Seen live on 2026-11-10: the old session's fb_dtsg token, sent with renewed cookies
+    # from the same path, made Facebook answer with something that wasn't JSON.
+    monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(tmp_path / "scraper-state"))
+    context_args = library([])
+    cookies = tmp_path / "burner.json"
+
+    cookies.write_text('[{"name": "xs", "value": "old-session"}]')
+    program(credentials=cookies)
+    expired = context_args["state_file"]
+    cookies.write_text('[{"name": "xs", "value": "new-session"}]')
+    program(credentials=cookies)
+
+    assert context_args["state_file"] != expired
+
+
+def test_an_unreadable_cookie_file_fails_before_any_request(library, program, tmp_path, capfd):
+    library(timeline())
+
+    result = program(credentials=tmp_path / "missing.json")
+
+    assert (result.code, result.requests) == (1, "0")
+    assert "cannot load cookies" in capfd.readouterr().err
 
 
 # --- first-run operation discovery, as seen live on 2026-11-06 -------------------------

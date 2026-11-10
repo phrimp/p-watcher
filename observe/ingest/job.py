@@ -5,7 +5,11 @@
 1. read its config from sources.yaml (cron lines pass cron sync's accepted copy);
 2. take the per-source file lock (held → ``skipped_locked`` run);
 3. check it is due (not due → exit, no record; ``--force`` skips this check);
-4. lease an account if the platform needs one (none → ``skipped_no_account`` run);
+4. lease an account if the platform needs one. While another job holds one of the
+   platform's accounts, wait for it (polling every ``LEASE_POLL_SECONDS``) for up to
+   ``lease_wait`` (the CLI uses ``LEASE_WAIT``): sources due on the same tick share one
+   account in turn. None after that, or none usable and none held →
+   ``skipped_no_account`` run;
 5. run the scraper with a timeout (scraper contract below);
 6. ingest its output file (``observe.ingest.runner.ingest_output``);
 7. report the account outcome to the pool;
@@ -41,6 +45,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -78,6 +83,10 @@ BACKOFF_BASE = timedelta(minutes=5)
 BACKOFF_MAX = timedelta(hours=6)
 # A lease outlives the scraper's timeout by this much, for ingest and bookkeeping.
 LEASE_MARGIN = timedelta(minutes=2)
+# A Facebook page run takes about 30 s, and ticks are 5 minutes apart: a few sources due
+# together get the account in turn, and a job never waits into the next tick.
+LEASE_WAIT = timedelta(minutes=3)
+LEASE_POLL_SECONDS = 5.0
 # After the timeout the scraper's process group gets SIGTERM, then SIGKILL after this.
 KILL_GRACE_SECONDS = 5.0
 STDERR_TAIL_CHARS = 2000
@@ -140,8 +149,11 @@ def run_job(
     lock_dir: Path,
     scraper: ScraperSpec | None = None,
     force: bool = False,
+    lease_wait: timedelta = timedelta(0),
+    sleep: Callable[[float], None] = time.sleep,
 ) -> JobResult:
-    """Run one job for ``source``. ``conn`` acts as ingest_writer, in autocommit mode."""
+    """Run one job for ``source``. ``conn`` acts as ingest_writer, in autocommit mode.
+    ``lease_wait``: how long to wait for an account another job holds (step 4)."""
     if not conn.autocommit:
         raise ValueError("run_job needs a connection in autocommit mode")
     spec = scraper if scraper is not None else scraper_for(source.platform)
@@ -152,7 +164,7 @@ def run_job(
             _finish_run(conn, run_id, now, "skipped_locked", None, None,
                         "another job for this source is still running", None)
             return JobResult("skipped_locked", run_id, error="another job for this source is still running")
-        return _run_locked(conn, source, spec, clock, force)
+        return _run_locked(conn, source, spec, clock, force, lease_wait, sleep)
 
 
 def _run_locked(
@@ -161,6 +173,8 @@ def _run_locked(
     spec: ScraperSpec,
     clock: Callable[[], datetime],
     force: bool,
+    lease_wait: timedelta,
+    sleep: Callable[[float], None],
 ) -> JobResult:
     now = _aware(clock())
     state = _load_state(conn, source.id)
@@ -172,10 +186,7 @@ def _run_locked(
     held: accounts.Lease | None = None
     if spec.needs_account:
         try:
-            held = accounts.lease(
-                conn, source.platform, source.id, now=now,
-                duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
-            )
+            held = _lease_waiting(conn, source, spec, clock, now, lease_wait, sleep)
         except accounts.CredentialPathError as exc:
             result = JobResult("failed", run_id, error=str(exc))
             _update_state(conn, source.id, state, now, interval, result)
@@ -343,6 +354,27 @@ def _update_state(
     )
 
 
+def _lease_waiting(
+    conn: psycopg.Connection,
+    source: Source,
+    spec: ScraperSpec,
+    clock: Callable[[], datetime],
+    now: datetime,
+    lease_wait: timedelta,
+    sleep: Callable[[float], None],
+) -> accounts.Lease | None:
+    deadline = now + lease_wait
+    while True:
+        held = accounts.lease(
+            conn, source.platform, source.id, now=now,
+            duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
+        )
+        if held is not None or now >= deadline or not accounts.busy(conn, source.platform, now=now):
+            return held
+        sleep(LEASE_POLL_SECONDS)
+        now = _aware(clock())
+
+
 def _insert_run(conn: psycopg.Connection, source_id: str, started: datetime) -> int:
     row = conn.execute(
         "INSERT INTO ingest.fetch_runs (source_id, started_at) VALUES (%s, %s) RETURNING id",
@@ -477,7 +509,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         with connect("ingest", autocommit=True) as conn:
             result = run_job(conn, source, clock=lambda: datetime.now(timezone.utc),
-                             lock_dir=default_lock_dir(), force=args.force)
+                             lock_dir=default_lock_dir(), force=args.force, lease_wait=LEASE_WAIT)
     except (registry.RegistryError, JobError, MissingDsnError, psycopg.Error, OSError) as exc:
         print(f"observe-job: {args.source_id}: {exc}", file=sys.stderr)
         return 1

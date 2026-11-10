@@ -189,6 +189,22 @@ def lease(
             )
 
 
+def busy(conn: psycopg.Connection, platform: str, *, now: datetime) -> bool:
+    """Whether another job holds one of the platform's usable accounts right now: a job
+    that found no account can then wait for that lease to end, instead of skipping a run
+    the account has budget for."""
+    row = conn.execute(
+        """
+        SELECT EXISTS (SELECT 1 FROM ingest.account_leases l JOIN ingest.accounts a ON a.id = l.account_id
+                        WHERE a.platform = %s AND a.state <> 'dead'
+                          AND l.released_at IS NULL AND l.expires_at > %s)
+        """,
+        (platform, now),
+    ).fetchone()
+    assert row is not None  # SELECT EXISTS always returns a row
+    return row[0]
+
+
 def report(
     conn: psycopg.Connection,
     held: Lease,

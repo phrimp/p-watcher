@@ -7,7 +7,8 @@ Uses facebook-gql-scraper (pinned, reviewed commit; see pyproject.toml) the way 
 prototype's timeline probe did: ``Profile.from_username(ctx, ref).get_posts()``, with
 ``debug=False`` (the library's debug dump writes the session cookies to disk) and
 ``quiet=True``. The library keeps doc ids and the fb_dtsg token in a state file it writes:
-``<cookies stem>-<hash of the cookie file's full path>.state.json`` in
+``<cookies stem>-<hash of the cookie file's full path and contents>.state.json`` (renewed
+cookies start a new state: the old session's token doesn't work with them) in
 ``$OBSERVE_SCRAPER_STATE_DIR`` (the ``scraper-state`` volume), else in
 ``<temp dir>/observe-scraper-state``. Never next to the cookies, which are mounted
 read-only.
@@ -176,9 +177,14 @@ def main(argv: list[str] | None = None) -> int:
 
         state_dir = _state_dir()
         state_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            state_name = _state_file_name(credentials)
+        except OSError as exc:
+            _report_requests(0)  # read before anything is sent
+            return _fail(f"cannot load cookies: {exc}")
         ctx = fgs.FacebookContext(
             cookies_file=str(credentials),
-            state_file=str(state_dir / _state_file_name(credentials)),
+            state_file=str(state_dir / state_name),
             quiet=True,
             debug=False,
         )
@@ -290,11 +296,16 @@ def _created_at(created: object) -> datetime | None:
 
 
 def _state_file_name(credentials: Path) -> str:
-    """One state file per cookie file: the state holds the account's fb_dtsg token, and two
-    accounts' files can share a stem (other folder, other extension). Keyed by a hash of the
-    full path, with the stem in front for people reading the folder."""
-    digest = hashlib.sha256(os.path.abspath(credentials).encode("utf-8")).hexdigest()[:16]
-    return f"{credentials.stem}-{digest}.state.json"
+    """One state file per cookie file and session: the state holds the session's fb_dtsg
+    token, which the library doesn't refresh. Two accounts' files can share a stem (other
+    folder, other extension), and renewed cookies replace the file at the same path, so the
+    name hashes the full path and the file's contents, with the stem in front for people
+    reading the folder. Raises OSError when the cookie file can't be read."""
+    digest = hashlib.sha256()
+    digest.update(os.path.abspath(credentials).encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(credentials.read_bytes())
+    return f"{credentials.stem}-{digest.hexdigest()[:16]}.state.json"
 
 
 def _state_dir() -> Path:

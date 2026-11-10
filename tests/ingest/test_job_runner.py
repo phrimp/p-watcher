@@ -486,6 +486,55 @@ def test_each_run_records_the_requests_it_made(ingest, account, clock, recorded,
     assert ingest.execute("SELECT requests_used FROM ingest.fetch_runs").fetchone()[0] == 3
 
 
+def test_a_job_waits_for_an_account_another_job_is_using(ingest, account, clock, recorded, tmp_path):
+    # One account, several sources due on the same tick: seen live on 2026-11-10, all but
+    # one were skipped although the account had budget left.
+    other = accounts.lease(ingest, "rss", "rss.other", now=clock(), duration=timedelta(minutes=5))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        clock.advance(seconds=seconds)
+        if len(waits) == 2:  # the other job finishes
+            accounts.report(ingest, other, "ok", 1, now=clock())
+
+    result = job(ingest, VNE, clock,
+                 fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 1, needs_account=True),
+                 tmp_path, lease_wait=timedelta(minutes=3), sleep=sleep)
+
+    assert result.outcome == "ok"
+    assert len(waits) == 2
+
+
+def test_a_job_stops_waiting_for_a_busy_account_after_the_wait_limit(ingest, account, clock, tmp_path):
+    accounts.lease(ingest, "rss", "rss.other", now=clock(), duration=timedelta(minutes=10))
+
+    def sleep(seconds):
+        clock.advance(seconds=seconds)
+
+    result = job(ingest, VNE, clock, fake(needs_account=True), tmp_path,
+                 lease_wait=timedelta(minutes=3), sleep=sleep)
+
+    assert result.outcome == "skipped_no_account"
+    assert clock() - T0 >= timedelta(minutes=3)
+
+
+def test_a_job_does_not_wait_for_an_account_that_is_out_of_budget(
+    ingest, account, clock, recorded, tmp_path
+):
+    job(ingest, VNE, clock, fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 10,
+                                 needs_account=True), tmp_path)
+    clock.now = state(ingest, VNE.id)["next_due_at"]
+
+    def sleep(seconds):
+        raise AssertionError("waited although no other job holds the account")
+
+    result = job(ingest, VNE, clock, fake(needs_account=True), tmp_path,
+                 lease_wait=timedelta(minutes=3), sleep=sleep)
+
+    assert result.outcome == "skipped_no_account"
+
+
 def fallback_until(conn, account_id):
     return conn.execute(
         "SELECT fallback_until FROM ingest.accounts WHERE id = %s", (account_id,)
