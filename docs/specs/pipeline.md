@@ -114,7 +114,8 @@ person approves before they act alone.
 60. As an operator, I want answers below the task's confidence threshold, refusals and invalid answers sent to human review, so that people see exactly the items the LLM couldn't settle.
 61. As an operator, I want a daily spend cap in configuration, after which the fallback goes straight to human review and an alert is raised, so that a burst of posts or a bug can't drain the Console credit.
 62. As an operator, I want every LLM call recorded (task, model, prompt version, tokens in, cached and out, cost, latency, outcome, request id), so that I can see what the LLM costs per task, per source and per day.
-63. As an operator, I want the model and effort set per task in configuration, so that I can move a task to a cheaper or stronger model without a code change.
+63. As an operator, I want every LLM setting (model, effort, token limit, prompt version and confidence threshold per task; spend cap; prices; timeouts; refusal fallback) to come from an LLM configuration file I write, with no values built into the code, so that I control the LLM's cost and behaviour without a code change.
+71. As an operator, I want a missing or invalid LLM configuration to switch the LLM off with an alert naming the problem, rather than run on guessed values, so that a typo can't silently pick a model or remove the spend cap.
 64. As an operator, I want to run the golden set against the live LLM for a chosen model and prompt version and see accuracy and cost side by side, so that switching model or prompt is decided on measured results.
 65. As an operator, I want each prompt versioned and recorded on every decision it made, so that a prompt change can be traced and replayed like a code change.
 66. As an operator, I want phone numbers, plates and emails masked, and community authors' names left out, before any text is sent to the LLM, so that we send no more personal data to an outside service than the task needs.
@@ -307,14 +308,36 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
 - Claude through the Claude API with the official Anthropic Python SDK, billed to the
   project's Console credit.
 - The API key is a Compose secret mounted read-only into the `pipeline` and `ops`
-  containers only, read from a `*_FILE` path like the database passwords. It never
-  goes into the image, a table or a log.
-- Model and effort per task live in the LLM configuration file (reloadable). The
-  default model is Claude Opus 5.5 (`claude-opus-5-5`) for every task, effort `low` for
-  `understand`, `pick_candidate` and `same_story`, and `high` for `write_rule`.
-  Thinking can't be turned off on this model, so effort is the cost lever. Moving a
-  task to Claude Sonnet 5.5 or Claude Haiku 5.5 is a configuration change, made only
-  after the golden-set comparison (below) shows the accuracy holds.
+  containers only; the LLM configuration file names its path. It never goes into the
+  image, a table or a log.
+- **Every LLM setting comes from the LLM configuration file, which the operator writes
+  (below). The code has no built-in model, effort, threshold, cap or price.**
+
+**LLM configuration file** (`llm.yaml` in the mounted configuration directory, next to
+`sources.yaml`; no secrets in it, so it's committed and reviewed like `sources.yaml`):
+- **Required, no defaults in code:**
+  - `enabled`: whether the LLM is in the fallback chain at all
+  - `api_key_file`: the container path of the mounted key
+  - per task (`understand`, `pick_candidate`, `same_story`, `write_rule`): `model`,
+    `effort`, `max_tokens`, `prompt` (which prompt version to use), and
+    `confidence_threshold` (below it, the answer goes to human review)
+  - `daily_spend_cap_usd`
+  - `prices`: per model, US$ per million input, output, cache-read and cache-write
+    tokens, used to compute each call's cost (the Console's prices change; the file
+    is where they're kept current)
+  - `request`: timeout and SDK retry count
+  - `refusal_fallback`: whether requests carry the server-side refusal fallback
+- **Validation:** the file is checked against a schema when it's loaded. A missing or
+  invalid file, a task without settings, or a model without a price stops the LLM
+  adapter with an `llm_config_invalid` alert naming the problem; the fallback chain
+  continues to human review. Nothing falls back to a guessed value.
+- **Reload:** the workers pick up a changed file within a minute, like the quality
+  configuration. The settings in force (file hash) are recorded on every LLM call, so a
+  decision can be traced to the configuration that made it.
+- **Prompts** stay in the repository as versioned files, because they're code-reviewed
+  text with tests; the configuration only chooses which version each task uses.
+- An example file with every field documented and no values filled in ships with the
+  repo; the operator's file is the only source of values.
 
 **Requests:**
 - **One prompt per task, versioned** (`understand@3`). The version is part of the
@@ -335,23 +358,22 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
   semantic checks (a category from the list, a candidate index in range, mention
   excerpts that occur in the text). A failure is retried once with the error; a second
   failure goes to human review.
-- **Confidence:** each answer includes the model's confidence (0–1). Below the task
-  threshold (configurable; 0.7 to start) it goes to human review with the LLM's answer
-  shown as a suggestion.
-- **Refusals:** a refusal stop reason goes to human review. Requests to Opus-tier
-  models carry the server-side refusal fallback (`fallbacks: "default"`), so a
-  classifier refusal is retried on a fallback model first; `decided_by` records the
-  model that actually answered.
+- **Confidence:** each answer includes the model's confidence (0–1). Below the task's
+  `confidence_threshold` it goes to human review with the LLM's answer shown as a
+  suggestion.
+- **Refusals:** a refusal stop reason goes to human review. With `refusal_fallback` on,
+  requests carry the server-side refusal fallback, so a classifier refusal is retried
+  on a fallback model first; `decided_by` records the model that actually answered.
 
 **Cost control:**
-- **Daily spend cap** (configuration, default US$5): the adapter sums the recorded
+- **Daily spend cap** (`daily_spend_cap_usd`): the adapter sums the recorded
   cost of the day's calls. At the cap it stops calling, items go to human review, and
   an `llm_budget_spent` alert is raised. It resets at midnight Asia/Ho_Chi_Minh.
 - **Only canonical, accepted items reach `understand`:** duplicates and quarantined
   items never cost a call.
 - **Usage record:** every call writes a row: task, model, prompt version, input,
-  cache-read, cache-write and output tokens, computed cost (from a price table in
-  configuration), latency, stop reason, outcome (ok / unsure / invalid / refused /
+  cache-read, cache-write and output tokens, computed cost (from the configuration's
+  `prices`), latency, stop reason, outcome (ok / unsure / invalid / refused /
   error) and the API request id. `pipeline metrics` reports cost per task, per source
   and per day, and the cache hit rate.
 - **Batch replays:** `pipeline replay` can send a stage's LLM work through the Message
@@ -587,4 +609,5 @@ container (`docs/specs/containers.md`).
   Opus 5.5 ($4 / $20 per million input / output tokens; cache reads $0.20) costs
   roughly 1–1.5 US cents, so about US$2–3 a day before rules take over, falling as
   coverage grows. Claude Sonnet 5.5 costs half that and Claude Haiku 5.5 a small
-  fraction; whether they're accurate enough is what `pipeline llm eval` measures.
+  fraction; whether they're accurate enough is what `pipeline llm eval` measures. The
+  model per task is the operator's choice in `llm.yaml`.
