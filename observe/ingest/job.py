@@ -5,10 +5,11 @@
 1. read its config from sources.yaml (cron lines pass cron sync's accepted copy);
 2. take the per-source file lock (held → ``skipped_locked`` run);
 3. check it is due (not due → exit, no record; ``--force`` skips this check);
-4. lease an account if the platform needs one. While another job holds one of the
-   platform's accounts, wait for it (polling every ``LEASE_POLL_SECONDS``) for up to
+4. lease an account if the platform needs one. While another job holds or is taking
+   one of the platform's accounts, wait for it (polling every ``LEASE_POLL_SECONDS``) for up to
    ``lease_wait`` (the CLI uses ``LEASE_WAIT``): sources due on the same tick share one
-   account in turn. None after that, or none usable and none held →
+   account in turn. None after that, or none usable even when free (dead, cooling, out of
+   budget) →
    ``skipped_no_account`` run;
 5. run the scraper with a timeout (scraper contract below);
 6. ingest its output file (``observe.ingest.runner.ingest_output``);
@@ -369,7 +370,7 @@ def _lease_waiting(
             conn, source.platform, source.id, now=now,
             duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
         )
-        if held is not None or now >= deadline or not accounts.busy(conn, source.platform, now=now):
+        if held is not None or now >= deadline or not accounts.worth_waiting_for(conn, source.platform, now=now):
             return held
         sleep(LEASE_POLL_SECONDS)
         now = _aware(clock())

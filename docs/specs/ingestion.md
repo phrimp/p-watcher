@@ -120,7 +120,7 @@ in `sources.yaml`. Nothing downstream changes.
   1. Read config (from cron, the accepted copy of `sources.yaml`).
   2. Take a per-source file lock. If it's held, end as `skipped_locked`.
   3. Check the source is due. If not, exit with no record.
-  4. Lease an account if the platform needs one. While another job holds one of the platform's accounts, wait for it (up to 3 minutes, polling every 5 seconds), so sources due on the same tick share one account in turn. If none is available after that, or none is usable and none is held (budget spent, cooling, dead), end as `skipped_no_account`.
+  4. Lease an account if the platform needs one. While an account is usable but taken (another job holds it or is leasing it), wait for it (up to 3 minutes, polling every 5 seconds), so sources due on the same tick share one account in turn. If none is available after that, or none would be usable even when free (budget spent, cooling, dead), end as `skipped_no_account`.
   5. Run the scraper with a timeout.
   6. Run ingest.
   7. Report the account outcome.

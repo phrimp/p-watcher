@@ -189,17 +189,25 @@ def lease(
             )
 
 
-def busy(conn: psycopg.Connection, platform: str, *, now: datetime) -> bool:
-    """Whether another job holds one of the platform's usable accounts right now: a job
-    that found no account can then wait for that lease to end, instead of skipping a run
-    the account has budget for."""
+def worth_waiting_for(conn: psycopg.Connection, platform: str, *, now: datetime) -> bool:
+    """Whether one of the platform's accounts would be usable but for another job: held by
+    an open lease, or locked by a job taking one right now (a plain read sees the row
+    without waiting for the lock). Not when every account is dead, still cooling or out of
+    budget: waiting a few minutes doesn't change those. A job that found no account waits
+    only while this holds, instead of skipping a run the account has budget for."""
     row = conn.execute(
         """
-        SELECT EXISTS (SELECT 1 FROM ingest.account_leases l JOIN ingest.accounts a ON a.id = l.account_id
-                        WHERE a.platform = %s AND a.state <> 'dead'
-                          AND l.released_at IS NULL AND l.expires_at > %s)
+        SELECT EXISTS (
+            SELECT 1 FROM ingest.accounts a
+             WHERE a.platform = %(platform)s
+               AND a.state <> 'dead'
+               AND (a.state = 'active' OR a.cooling_until <= %(now)s)
+               AND (a.hour_window_start IS NULL OR a.hour_window_start <= %(window)s
+                    OR a.requests_this_hour < CASE WHEN a.fallback_until > %(now)s
+                                                   THEN a.fallback_hourly_budget
+                                                   ELSE a.hourly_budget END))
         """,
-        (platform, now),
+        {"platform": platform, "now": now, "window": now - HOUR},
     ).fetchone()
     assert row is not None  # SELECT EXISTS always returns a row
     return row[0]

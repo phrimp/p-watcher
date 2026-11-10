@@ -506,6 +506,29 @@ def test_a_job_waits_for_an_account_another_job_is_using(ingest, account, clock,
     assert len(waits) == 2
 
 
+def test_a_job_waits_while_another_job_is_in_the_middle_of_leasing_the_account(
+    ingest, account, role_conn, clock, recorded, tmp_path
+):
+    # Seen live on 2026-11-10: jobs starting on the same tick found the account row locked
+    # by a lease being taken, saw no lease yet, and gave up at once.
+    account_id, _ = account
+    other = role_conn("ingest_writer")
+    other.execute("BEGIN")
+    other.execute("SELECT id FROM ingest.accounts WHERE id = %s FOR UPDATE", (account_id,))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        clock.advance(seconds=seconds)
+        other.execute("ROLLBACK")
+
+    result = job(ingest, VNE, clock,
+                 fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 1, needs_account=True),
+                 tmp_path, lease_wait=timedelta(minutes=3), sleep=sleep)
+
+    assert (result.outcome, len(waits)) == ("ok", 1)
+
+
 def test_a_job_stops_waiting_for_a_busy_account_after_the_wait_limit(ingest, account, clock, tmp_path):
     accounts.lease(ingest, "rss", "rss.other", now=clock(), duration=timedelta(minutes=10))
 
