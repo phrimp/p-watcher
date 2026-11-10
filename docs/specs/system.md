@@ -112,7 +112,7 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 | Part | Language | Runs as | Writes | Reads |
 |---|---|---|---|---|
 | Ingestion | Python ingest runner; scrapers in any language | one cron job per source, plus cron sync, in the `ingest-cron` container | `ingest` schema | `sources.yaml`, `ingest` |
-| Pipeline | Python | long-running stage workers in the `pipeline` container, plus commands through `ops` | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.comment_requests` (signals only) | `ingest.raw_items`, `pipeline` |
+| Pipeline | Rust (`docs/specs/pipeline-rust.md`) | long-running stage workers in the `pipeline` container, plus commands through `pipeline-ops` | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.comment_requests` (signals only) | `ingest.raw_items`, `pipeline` |
 | Go data-access server | Go | long-running HTTP server in the `server` container | nothing | `read` views only |
 | Postgres + PostGIS | — | one database, three schemas | — | — |
 

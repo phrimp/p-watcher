@@ -1,6 +1,7 @@
 # Spec: Data pipeline (inbox → read model)
 
-Status: ready for implementation · 2026-11-06 · LLM adapter (Claude API) added 2026-11-10
+Status: ready for implementation · 2026-11-06 · LLM adapter (Claude API) added 2026-11-10 ·
+implemented in Rust: see `docs/specs/pipeline-rust.md` (2026-11-10)
 Terms: see `GLOSSARY.md`. Input contract: the inbox defined in `docs/specs/ingestion.md`.
 This replaces §6–§12 of `docs/design-v0.3.md`.
 
@@ -305,10 +306,11 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
 `write_rule` (for the learner).
 
 **Provider and access:**
-- Claude through the Claude API with the official Anthropic Python SDK, billed to the
-  project's Console credit.
-- The API key is a Compose secret mounted read-only into the `pipeline` and `ops`
-  containers only; the LLM configuration file names its path. It never goes into the
+- Claude through the Claude API, billed to the project's Console credit. The pipeline
+  is Rust, which has no official Anthropic SDK, so it uses its own small client over
+  the documented HTTP API (`docs/specs/pipeline-rust.md`, "Claude API client").
+- The API key is a Compose secret mounted read-only into the `pipeline` and
+  `pipeline-ops` containers only; the LLM configuration file names its path. It never goes into the
   image, a table or a log.
 - **Every LLM setting comes from the LLM configuration file, which the operator writes
   (below). The code has no built-in model, effort, threshold, cap or price.**
@@ -325,7 +327,7 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
   - `prices`: per model, US$ per million input, output, cache-read and cache-write
     tokens, used to compute each call's cost (the Console's prices change; the file
     is where they're kept current)
-  - `request`: timeout and SDK retry count
+  - `request`: timeout and retry count
   - `refusal_fallback`: whether requests carry the server-side refusal fallback
 - **Validation:** the file is checked against a schema when it's loaded. A missing or
   invalid file, a task without settings, or a model without a price stops the LLM
@@ -381,7 +383,8 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
   prompt or model change. Live items always use the normal API.
 
 **Failures:**
-- Rate limits, overload and network errors are retried by the SDK; if they persist,
+- Rate limits, overload and network errors are retried by the client with backoff
+  that honours `retry-after`; if they persist,
   the item stays in its input state and is retried later with backoff. They never
   count toward the item's 3 attempts, so a provider outage doesn't send items to
   `dead`.
@@ -513,8 +516,9 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 
 ### Commands
 
-Workers run in the `pipeline` container. Every command below runs through the `ops`
-container (`docs/specs/containers.md`).
+Workers run in the `pipeline` container. Every command below is a subcommand of the
+Rust binary and runs through the `pipeline-ops` container (`make pipeline CMD=...`;
+`docs/specs/pipeline-rust.md`).
 
 | Command | Does |
 |---|---|
@@ -553,8 +557,8 @@ container (`docs/specs/containers.md`).
      abbreviations, old/new administrative names, the ads seen in the 2026-11-03
      Facebook test) in, fields and verdicts out. They're kept separate because the
      case lists are long and change often.
-  4. **LLM adapter, at its boundary with the Claude API:** the SDK client is replaced
-     by a recorder that serves **recorded real API responses** (captured once from
+  4. **LLM adapter, at its boundary with the Claude API:** the HTTP client talks to a
+     local stand-in that serves **recorded real API responses** (captured once from
      real items by an operator command, like the Places recordings). Covers request
      building (cached prefix stable byte for byte, masking, the data block), schema
      and semantic validation, the retry on an invalid answer, confidence routing,

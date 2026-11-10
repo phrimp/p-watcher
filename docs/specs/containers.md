@@ -74,7 +74,9 @@ mobile toolchain runs in containers where it can.
 
 | Image | Contains | Used by |
 |---|---|---|
-| **python runtime** | Python, locked dependencies, the `observe` package, console scripts, non-root user | cron container, ops container, pipeline workers |
+| **python runtime** | Python, locked dependencies, the `observe` package, console scripts, non-root user | cron container, ops container |
+| **pipeline runtime** (stage 2) | the Rust `observe-pipeline` binary on a minimal base, non-root | `pipeline`, `pipeline-ops` (`docs/specs/pipeline-rust.md`) |
+| **rust dev** (stage 2) | pinned Rust toolchain, rustfmt, clippy, dependency audit; cargo caches in volumes | Rust tests and builds |
 | **python dev** | runtime + pytest, git, the dbmate binary | test and dev containers |
 | **Go server** (stage 3) | static binary on a minimal base | server container |
 | **web client** (stage 4) | built static files served by a small web server | web container |
@@ -111,7 +113,8 @@ Services:
 | `ingest-cron` | scheduler + cron sync + jobs | long-running |
 | `ops` | status, replay, register account, review, any manual job; waits for `db-init` | on demand (`compose run`) |
 | `backup` | nightly database dump to the backup volume | long-running |
-| `pipeline` (stage 2) | stage workers | long-running |
+| `pipeline` (stage 2) | Rust stage workers (`observe-pipeline work`) | long-running |
+| `pipeline-ops` (stage 2) | pipeline operator commands from the same image (`make pipeline CMD=...`) | on demand (`compose run`) |
 | `server` (stage 3) | Go data-access server | long-running |
 | `proxy` (stage 3) | reverse proxy with TLS | long-running |
 | `web` (stage 4) | website | long-running |
@@ -211,8 +214,8 @@ scraping and has no route to `edge`.
 - **Secrets:** a host folder mounted read-only at a fixed container path, separately per
   service:
   - Facebook cookies: `ingest-cron` and `ops` only
-  - Google service account: `pipeline` and `ops` only
-  - Claude API key (Console): `pipeline` and `ops` only, read through `ANTHROPIC_API_KEY_FILE`; the code passes it to the SDK client, so no key sits in the environment
+  - Google service account: `pipeline` and `pipeline-ops` only
+  - Claude API key (Console): `pipeline` and `pipeline-ops` only; `llm.yaml` names the mounted file, so no key sits in the environment
 - **`credential_ref`** stores the container path, which keeps the absolute-path rule.
 - **Writable scraper state moves out of the secrets folder.** The Facebook library's state
   file currently sits next to the cookies, which a read-only mount would break. It moves

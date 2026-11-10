@@ -1,6 +1,6 @@
 # Spec: Implementation plan (crons → pipeline → read data server → client)
 
-Status: ready for implementation · 2026-11-06 · stage 2 replanned with the Claude API LLM adapter 2026-11-10
+Status: ready for implementation · 2026-11-06 · stage 2 replanned with the Claude API LLM adapter 2026-11-10 · pipeline in Rust (`docs/specs/pipeline-rust.md`)
 Terms: see `GLOSSARY.md`. Implements:
 - `docs/specs/system.md`
 - `docs/specs/ingestion.md`
@@ -137,7 +137,7 @@ items before place resolution and stories are built on top of it.
 
 | # | Slice | Done when |
 |---|---|---|
-| 2.1 | `pipeline` schema; stage runner (states, claiming, retries, dead letter, replay, lineage); `pipeline` worker container; stub stages through to a stub publisher | stage-1 soak items flow from the inbox to a stub view; a failing item fails alone and ends `dead` after 3 attempts; replay resets a source and time range; a new inbox version is picked up exactly once |
+| 2.1 | Rust workspace, pinned toolchain, pipeline images, `pipeline` and `pipeline-ops` services, Rust tests in `make test` (fresh database per test); `pipeline` schema; stage runner (states, claiming, retries, dead letter, replay, lineage); stub stages through to a stub publisher | stage-1 soak items flow from the inbox to a stub view; a failing item fails alone and ends `dead` after 3 attempts; replay resets a source and time range; a new inbox version is picked up exactly once |
 | 2.2 | Normalizer (folding, abbreviations, teencode, old ↔ new administrative names, time flags, masking flags) | labelled real sentences from the corpus give the expected fields; the 2025 administrative-unit table loads from its source with a count check |
 | 2.3 | Quality gate (reloadable configuration, verdicts, reason codes, per-source metrics) | the 2026-11-03 Facebook ads and other labelled real items get the expected verdicts; per-source figures computed from the soak |
 | 2.4 | Duplicate detector | real syndicated stories across outlets (e.g. the same Bộ Công an press briefing in Tuổi Trẻ, Thanh Niên and SGGP) are linked to one canonical item; copies never reach understanding |
@@ -223,7 +223,7 @@ the items are public (outlets and pages) or kept in the local corpus otherwise.
   | Stage | Seams |
   |---|---|
   | 1. Crons | ingest (main); job runner; cron sync |
-  | 2. Pipeline | whole pipeline (main); decision engine; normalizer and gate tables; LLM adapter at its boundary with the Claude API (recorded real responses) |
+  | 2. Pipeline (Rust) | whole pipeline (main); decision engine; normalizer and gate tables; LLM adapter at its HTTP boundary with the Claude API (recorded real responses) |
   | 3. Server | HTTP against a real-snapshot database (main); one end-to-end smoke path |
   | 4. Client | browser scenarios against the server on the real snapshot; device scenarios for mobile |
 
