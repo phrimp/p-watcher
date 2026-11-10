@@ -212,6 +212,7 @@ scraping and has no route to `edge`.
   service:
   - Facebook cookies: `ingest-cron` and `ops` only
   - Google service account: `pipeline` and `ops` only
+  - Claude API key (Console): `pipeline` and `ops` only, read through `ANTHROPIC_API_KEY_FILE`; the code passes it to the SDK client, so no key sits in the environment
 - **`credential_ref`** stores the container path, which keeps the absolute-path rule.
 - **Writable scraper state moves out of the secrets folder.** The Facebook library's state
   file currently sits next to the cookies, which a read-only mount would break. It moves

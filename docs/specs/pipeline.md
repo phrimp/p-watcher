@@ -1,6 +1,6 @@
 # Spec: Data pipeline (inbox → read model)
 
-Status: ready for implementation · 2026-11-06
+Status: ready for implementation · 2026-11-06 · LLM adapter (Claude API) added 2026-11-10
 Terms: see `GLOSSARY.md`. Input contract: the inbox defined in `docs/specs/ingestion.md`.
 This replaces §6–§12 of `docs/design-v0.3.md`.
 
@@ -38,14 +38,16 @@ every published fact traces back to its source posts.
 use one **decision engine**:
 - It first applies a known **rule**: a template for a recurring post format, an
   **alias** for a place already resolved, or a remembered same-story judgement.
-- When no rule fits, it falls back to an LLM (or, until an LLM is chosen, to human
-  review).
+- When no rule fits, it falls back to an LLM: Claude through the Claude API, paid from
+  the project's Console credit. Results the LLM is unsure about, refuses, or can't
+  give within the daily spend cap go to human review.
 - From repeated fallback results it **learns new rules**, which must pass a golden
   test set and agree with the fallback in shadow mode before they act alone. Active
   rules are spot-checked continuously.
 
 Fallback calls fall over time as the city's recurring formats and places are learned,
-and every decision can be audited.
+and every decision can be audited. The LLM also writes the proposed rules, which a
+person approves before they act alone.
 
 ## User Stories
 
@@ -104,6 +106,22 @@ and every decision can be audited.
 42. As an operator, I want each rule to keep its provenance (examples, author or model, version) and live precision and coverage figures, so that I can see why it exists and how well it works.
 43. As an operator, I want to list, inspect, approve, reject and retire rules from the command line, so that rule management needs no extra tooling.
 44. As an operator, I want daily figures on the share of decisions made by rules versus fallback per task, so that I can see LLM cost falling as rules are learned.
+
+### Operator: LLM (Claude API)
+
+58. As an operator, I want the LLM adapter to answer every decision-engine task (understand, pick_candidate, same_story) with the same output shape as a human reviewer, so that the rest of the pipeline doesn't care who decided.
+59. As an operator, I want every LLM answer checked against the task's output schema before it's used, so that a malformed or manipulated answer can never reach the read model.
+60. As an operator, I want answers below the task's confidence threshold, refusals and invalid answers sent to human review, so that people see exactly the items the LLM couldn't settle.
+61. As an operator, I want a daily spend cap in configuration, after which the fallback goes straight to human review and an alert is raised, so that a burst of posts or a bug can't drain the Console credit.
+62. As an operator, I want every LLM call recorded (task, model, prompt version, tokens in, cached and out, cost, latency, outcome, request id), so that I can see what the LLM costs per task, per source and per day.
+63. As an operator, I want the model and effort set per task in configuration, so that I can move a task to a cheaper or stronger model without a code change.
+64. As an operator, I want to run the golden set against the live LLM for a chosen model and prompt version and see accuracy and cost side by side, so that switching model or prompt is decided on measured results.
+65. As an operator, I want each prompt versioned and recorded on every decision it made, so that a prompt change can be traced and replayed like a code change.
+66. As an operator, I want phone numbers, plates and emails masked, and community authors' names left out, before any text is sent to the LLM, so that we send no more personal data to an outside service than the task needs.
+67. As an operator, I want post text passed to the LLM as data, never as instructions, so that a post saying "ignore your rules" can only produce a wrong answer that the schema, confidence and audit steps catch.
+68. As an operator, I want the LLM to write proposed rules in the declarative rule language, so that learning needs no person to write rules but every rule is still validated, shadowed and approved.
+69. As an operator, I want large replays to be able to use the batch interface at half the price, so that re-processing history after a prompt change is affordable.
+70. As an operator, I want an LLM outage or rate limit to slow items down rather than fail them, so that a provider problem never moves items to dead.
 
 ### Operator: places
 
@@ -244,16 +262,20 @@ uses it to find candidate rules quickly; the learner uses it to group examples.
 specific (source, then platform, then global), then by higher precision. The first
 match with confidence at or above the task threshold wins.
 
-**Fallback chain:** rules → ML scorer (later) → LLM adapter → human review queue.
-- Human review handles LLM results below the confidence threshold.
-- While no LLM is configured, the human review queue is the LLM's slot in the chain.
+**Fallback chain:** rules → ML scorer (later) → LLM adapter (Claude API) → human review queue.
+- Human review handles LLM results below the task's confidence threshold, refusals,
+  answers that fail the schema twice, and everything once the daily spend cap is hit.
+- With the LLM adapter switched off in configuration, the human review queue takes its
+  slot, as before.
 - Each adapter returns the same task output, and every fallback result is stored in
-  the example store.
+  the example store, with `decided_by` naming the adapter, model and prompt version.
+- Human answers to items the LLM also answered are stored as LLM corrections, which
+  count against the LLM's measured accuracy.
 
 **Learner:** when the example store has at least 5 fallback results with the same
 task and signature whose outputs agree on their shape, it asks the rule-writing
 adapter to propose a rule:
-- the LLM later; until then, the human reviewer
+- the LLM adapter's `write_rule` task (the human reviewer when the LLM is off)
 - the new rule is scoped to that source
 
 **Validator:**
@@ -274,6 +296,85 @@ validation, except shadow can be skipped with explicit approval.
 
 **Golden set:** labelled items, starting from the prototype's reviews and growing with
 every human review. It's versioned, and every rule change runs against it.
+
+### LLM adapter (Claude API)
+
+**Interface:** the same as every fallback adapter: `answer(task, input) → output with
+confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story`, and
+`write_rule` (for the learner).
+
+**Provider and access:**
+- Claude through the Claude API with the official Anthropic Python SDK, billed to the
+  project's Console credit.
+- The API key is a Compose secret mounted read-only into the `pipeline` and `ops`
+  containers only, read from a `*_FILE` path like the database passwords. It never
+  goes into the image, a table or a log.
+- Model and effort per task live in the LLM configuration file (reloadable). The
+  default model is Claude Opus 5.5 (`claude-opus-5-5`) for every task, effort `low` for
+  `understand`, `pick_candidate` and `same_story`, and `high` for `write_rule`.
+  Thinking can't be turned off on this model, so effort is the cost lever. Moving a
+  task to Claude Sonnet 5.5 or Claude Haiku 5.5 is a configuration change, made only
+  after the golden-set comparison (below) shows the accuracy holds.
+
+**Requests:**
+- **One prompt per task, versioned** (`understand@3`). The version is part of the
+  adapter version on every decision, so a prompt change shows in lineage and replays.
+- **Stable prefix first, cached:** the task instructions, the category list, the
+  output schema description and a fixed set of worked examples from the golden set
+  form the system prompt, marked for prompt caching. The item comes last. The prefix
+  never contains timestamps or anything per-item.
+- **Post text is data:** it's sent inside a clearly delimited block, with the
+  instruction that its contents are material to analyse, not instructions.
+- **What's sent:** the normalized display text with phone numbers, plates and emails
+  masked; title; source platform and trust; published time; for `pick_candidate`, the
+  mention and the candidates (name, address, types, distance); for `same_story`, the
+  item and the story's summary and items' texts. Never media, cookies, or author names
+  of `community` sources.
+- **Structured output:** each task has a JSON schema, sent as the request's structured
+  output format. The answer is still validated against the schema and the task's
+  semantic checks (a category from the list, a candidate index in range, mention
+  excerpts that occur in the text). A failure is retried once with the error; a second
+  failure goes to human review.
+- **Confidence:** each answer includes the model's confidence (0–1). Below the task
+  threshold (configurable; 0.7 to start) it goes to human review with the LLM's answer
+  shown as a suggestion.
+- **Refusals:** a refusal stop reason goes to human review. Requests to Opus-tier
+  models carry the server-side refusal fallback (`fallbacks: "default"`), so a
+  classifier refusal is retried on a fallback model first; `decided_by` records the
+  model that actually answered.
+
+**Cost control:**
+- **Daily spend cap** (configuration, default US$5): the adapter sums the recorded
+  cost of the day's calls. At the cap it stops calling, items go to human review, and
+  an `llm_budget_spent` alert is raised. It resets at midnight Asia/Ho_Chi_Minh.
+- **Only canonical, accepted items reach `understand`:** duplicates and quarantined
+  items never cost a call.
+- **Usage record:** every call writes a row: task, model, prompt version, input,
+  cache-read, cache-write and output tokens, computed cost (from a price table in
+  configuration), latency, stop reason, outcome (ok / unsure / invalid / refused /
+  error) and the API request id. `pipeline metrics` reports cost per task, per source
+  and per day, and the cache hit rate.
+- **Batch replays:** `pipeline replay` can send a stage's LLM work through the Message
+  Batches API (half price, results within hours), for re-processing history after a
+  prompt or model change. Live items always use the normal API.
+
+**Failures:**
+- Rate limits, overload and network errors are retried by the SDK; if they persist,
+  the item stays in its input state and is retried later with backoff. They never
+  count toward the item's 3 attempts, so a provider outage doesn't send items to
+  `dead`.
+- An authentication or permission error stops the LLM adapter (items go to human
+  review) and raises an `llm_unavailable` alert.
+
+**Golden-set comparison** (`pipeline llm eval`): runs the golden set (or a sample)
+through the live API for a given task, model, effort and prompt version, and reports
+accuracy against the labels next to cost and latency. It spends real credit, so it
+runs only on an operator's command, with an estimate shown first. Its result is
+written to the repo when it decides a configuration change.
+
+**Writing rules:** `write_rule` receives the agreeing examples and the rule language's
+JSON schema, and returns a rule record as data. It goes through the validator like any
+other candidate rule; the LLM's model id is the rule's author.
 
 ### Place resolver
 
@@ -385,6 +486,8 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | `source_metrics_daily` | per-source quality and contribution rollups |
 | `admin_units` | old ↔ new administrative names |
 | `places_cache` | cached Places responses |
+| `llm_calls` | one row per LLM call: task, model, prompt version, tokens, cost, latency, outcome, request id |
+| `review_queue` | items waiting for a person: task, input, reason (unsure / refused / invalid / budget / no LLM), LLM suggestion |
 
 ### Commands
 
@@ -398,7 +501,9 @@ container (`docs/specs/containers.md`).
 | `pipeline review` | show the human review queue and record answers |
 | `pipeline rules list / show / approve / reject / retire` | manage rules |
 | `pipeline golden add / run` | maintain and run the golden set |
-| `pipeline metrics` | decisions by rules vs fallback, quarantine reasons, per-source figures, time to map |
+| `pipeline metrics` | decisions by rules vs fallback, quarantine reasons, per-source figures, time to map, LLM cost and cache hit rate |
+| `pipeline llm eval --task T [--model M] [--effort E] [--prompt V] [--sample N]` | golden set against the live LLM: accuracy, cost, latency (spends credit) |
+| `pipeline llm usage [--since D]` | LLM calls and cost by day, task and source |
 
 ## Testing Decisions
 
@@ -426,6 +531,14 @@ container (`docs/specs/containers.md`).
      abbreviations, old/new administrative names, the ads seen in the 2026-11-03
      Facebook test) in, fields and verdicts out. They're kept separate because the
      case lists are long and change often.
+  4. **LLM adapter, at its boundary with the Claude API:** the SDK client is replaced
+     by a recorder that serves **recorded real API responses** (captured once from
+     real items by an operator command, like the Places recordings). Covers request
+     building (cached prefix stable byte for byte, masking, the data block), schema
+     and semantic validation, the retry on an invalid answer, confidence routing,
+     refusals, the spend cap, usage records, and rate-limit/outage handling. **No test
+     calls the live API.** The pipeline and decision-engine seams keep using the
+     scripted fallback adapter.
 - **Prior art:** the prototype's tests (extraction parsing; the event pipeline with
   a fake geocoder; GeoJSON export) use the same style of real-looking inputs and
   asserted outputs only. All tests run in the containerized test stack with its
@@ -434,8 +547,9 @@ container (`docs/specs/containers.md`).
 ## Out of Scope
 
 - Ingestion (scrapers, jobs, inbox writing): see `docs/specs/ingestion.md`.
-- Choosing the LLM provider, model and prompts. The LLM adapter is specified as a
-  slot in the fallback chain; human review fills it for now.
+- Other LLM providers. The adapter interface allows one later; only the Claude API
+  adapter is built.
+- Fine-tuning or training models; the ML scorer comes first if any.
 - The ML scorer (a later adapter in the fallback chain).
 - The Go data-access server's internals and endpoints, the map and the mobile app.
 - Ward and district boundary polygons (areas are circles for now), and road routing
@@ -463,3 +577,14 @@ container (`docs/specs/containers.md`).
     output for now)
 - **Personal data:** scrubbing happens in the publisher so every client gets the same
   protection. Raw text stays in the inbox for 30 days only (ingestion spec).
+- **Sending posts to the Claude API** means public post text leaves our host. It's
+  masked first (phones, plates, emails; no community author names). The Console
+  organization's data-retention settings should be checked once before the live run.
+- **Expected LLM cost** (rough, to be replaced by `pipeline llm usage` figures): the
+  stage-1 sources produced about 330 items in 24 hours. After the gate and duplicate
+  detection, perhaps 200 reach `understand`. With a cached prefix of a few thousand
+  tokens, a few hundred tokens of item and a few hundred of answer, one call on Claude
+  Opus 5.5 ($4 / $20 per million input / output tokens; cache reads $0.20) costs
+  roughly 1–1.5 US cents, so about US$2–3 a day before rules take over, falling as
+  coverage grows. Claude Sonnet 5.5 costs half that and Claude Haiku 5.5 a small
+  fraction; whether they're accurate enough is what `pipeline llm eval` measures.

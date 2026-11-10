@@ -273,5 +273,5 @@ stacks, networks, volumes and the cron container are specified in
 - **Open decisions:**
   - the hosting provider
   - Google Maps vs OSM tiles for public display
-  - the LLM provider and model (pipeline fallback)
+  - ~~the LLM provider~~ decided 2026-11-10: Claude through the Claude API (Console credit); model per task by measurement (`docs/specs/pipeline.md`, "LLM adapter")
   - the number of Facebook accounts (ingestion)

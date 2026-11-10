@@ -82,7 +82,9 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Signature**: an item's form with its values masked (numbers, times, URLs and place names). Items in the same format share it.
 
-**Fallback chain**: rules → ML scorer (later) → LLM → human review. Human review takes the LLM's slot until an LLM is chosen.
+**Fallback chain**: rules → ML scorer (later) → LLM → human review. The LLM is Claude through the Claude API; human review takes items the LLM is unsure about, refuses or can't afford (daily spend cap), and takes the LLM's slot when it's switched off.
+
+**LLM adapter**: the fallback adapter that asks Claude (Claude API) to answer a decision-engine task or write a proposed rule, with versioned prompts, schema-checked answers, a daily spend cap and a usage record per call.
 
 **Example store**: every fallback decision, kept as labelled data for learning rules and training models.
 

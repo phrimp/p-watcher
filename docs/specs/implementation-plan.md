@@ -1,6 +1,6 @@
 # Spec: Implementation plan (crons → pipeline → read data server → client)
 
-Status: ready for implementation · 2026-11-06
+Status: ready for implementation · 2026-11-06 · stage 2 replanned with the Claude API LLM adapter 2026-11-10
 Terms: see `GLOSSARY.md`. Implements:
 - `docs/specs/system.md`
 - `docs/specs/ingestion.md`
@@ -123,32 +123,53 @@ becomes the next stage's test data, so the corpus grows with the system.
 
 ### Stage 2: Pipeline
 
+**Goal:** inbox items become trustworthy, scrubbed stories in the read model, with
+Claude (Claude API) as the decision engine's fallback, human review behind it, and
+rules taking over recurring formats.
+
+**Order:** the first four slices build a **walking skeleton**: items flow from the
+inbox to a published view as early as possible (stub stages first, then the real
+ones), so every later slice is tested on the live soak data end to end. The LLM
+adapter comes right after the decision engine core, so understanding works on real
+items before place resolution and stories are built on top of it.
+
 **Slices:**
 
 | # | Slice | Done when |
 |---|---|---|
-| 2.1 | `pipeline` schema; stage runner (states, claiming, retries, dead letter, replay, lineage) | items from the stage-1 soak move through stub stages; failures isolate per item; replay resets a range |
-| 2.2 | Normalizer (folding, abbreviations, teencode, old ↔ new administrative names, time flags) | labelled real sentences from the corpus give the expected fields |
+| 2.1 | `pipeline` schema; stage runner (states, claiming, retries, dead letter, replay, lineage); `pipeline` worker container; stub stages through to a stub publisher | stage-1 soak items flow from the inbox to a stub view; a failing item fails alone and ends `dead` after 3 attempts; replay resets a source and time range; a new inbox version is picked up exactly once |
+| 2.2 | Normalizer (folding, abbreviations, teencode, old ↔ new administrative names, time flags, masking flags) | labelled real sentences from the corpus give the expected fields; the 2025 administrative-unit table loads from its source with a count check |
 | 2.3 | Quality gate (reloadable configuration, verdicts, reason codes, per-source metrics) | the 2026-11-03 Facebook ads and other labelled real items get the expected verdicts; per-source figures computed from the soak |
-| 2.4 | Duplicate detector | real syndicated stories across outlets (e.g. the same Bộ Công an press briefing in Tuổi Trẻ, Thanh Niên and SGGP) are linked to one canonical item |
-| 2.5 | Decision engine core: routing, rule store, signatures, fallback chain with the **human review queue** as fallback, example store | real soak items without rules go to review; answers are stored as examples; hand-written seed templates (EVN outage notices, VOV traffic reports) handle their formats |
-| 2.6 | Place resolver: Places adapter + record/replay, aliases, negative aliases, candidates to `pick_candidate` | recorded real Places answers resolve the tested places (An Sương, An Phú, Thủ Thiêm square and bridge, Hàng Xanh, Võ Chí Công…); Thọ Quang → not in the city; a chosen candidate becomes an alias example |
-| 2.7 | Story assembler: grouping, uncertain pairs to `same_story`, lifecycle, corroboration with source trust | real multi-source stories (the ECCO closure, the An Phú posts) group correctly; official-source confirmation works |
-| 2.8 | Signals: heat with split weights, hot areas, `hot_until`, comment requests | replayed soak data produces the expected heat; `hot_until` reaches source state |
-| 2.9 | Read model publisher: versioned views, scrubbing | views match hand-checked expectations for a soak sample; phone numbers, plates and names from real ads and posts never appear |
-| 2.10 | Learning loop: learner, validator with the golden set, shadow, approval, audit, demotion | on replayed real examples, rules are proposed, shadowed, approved and audited per the pipeline spec |
+| 2.4 | Duplicate detector | real syndicated stories across outlets (e.g. the same Bộ Công an press briefing in Tuổi Trẻ, Thanh Niên and SGGP) are linked to one canonical item; copies never reach understanding |
+| 2.5 | Decision engine core: routing, rule store, signatures, example store, fallback chain ending in the **human review queue**, `pipeline review` | real soak items without rules go to review; answers are stored as examples; hand-written seed templates (EVN outage notices, VOV traffic reports) handle their formats and skip the fallback |
+| 2.6 | **LLM adapter (Claude API), `understand` task:** API key secret, LLM configuration, versioned prompt with cached prefix, masking, structured output and validation, confidence routing to review, refusals, spend cap and alert, `llm_calls` usage records, `pipeline llm usage`; recorder for real API responses | recorded real responses for soak items give the expected fields; a malformed, low-confidence or refused answer lands in review with its reason; the cap stops calls and raises the alert; the cached prefix is byte-identical across items; no test calls the live API |
+| 2.7 | **`pipeline llm eval`** and the first live LLM check | an operator-run comparison of the `understand` prompt on the golden set with the live API reports accuracy, cost and latency, and the result is written up in the repo; prompt iterations are recorded as prompt versions |
+| 2.8 | Place resolver: Places adapter + record/replay, aliases, negative aliases, candidates to `pick_candidate` (LLM prompt and recordings) | recorded real Places answers resolve the tested places (An Sương, An Phú, Thủ Thiêm square and bridge, Hàng Xanh, Võ Chí Công…); Thọ Quang → not in the city; a chosen candidate becomes an alias example and the next identical mention needs no call |
+| 2.9 | Story assembler: grouping, uncertain pairs to `same_story` (LLM prompt and recordings), lifecycle, corroboration with source trust | real multi-source stories (the ECCO closure, the An Phú posts) group correctly; official-source confirmation works; a remembered judgement answers the same pair without a call |
+| 2.10 | Signals: heat with split weights, hot areas, `hot_until`, comment requests | replayed soak data produces the expected heat; `hot_until` reaches source state; comment requests are written for unplaced items with comments |
+| 2.11 | Read model publisher: versioned views, scrubbing (patterns plus the LLM's person-name spans) | views match hand-checked expectations for a soak sample; phone numbers, plates and names from real ads and posts never appear |
+| 2.12 | Learning loop: learner with the LLM's `write_rule`, validator with the golden set, shadow, approval (`pipeline rules`), audit, demotion | on replayed real examples, rules are proposed by the LLM, validated, shadowed, approved and audited per the pipeline spec; a rule that drops below 90% precision is demoted |
+| 2.13 | Batch replays through the Message Batches API | a replay of a soak day's `understand` work runs as a batch, its results land as decisions with the same validation, and its cost is about half the live cost in `llm_calls` |
 
-**Exit criteria (7-day run on the live inbox, with human review as the fallback):**
+**Real data per slice:** the stage-1 soak inbox; the golden set (335 items, to be
+human-checked before 2.7); recorded real Places responses; **recorded real Claude API
+responses**, captured once by an operator command from soak items and committed when
+the items are public (outlets and pages) or kept in the local corpus otherwise.
+
+**Exit criteria (7-day run on the live inbox, LLM on, human review behind it):**
 - **On the golden set:** category accuracy ≥ 90%; place resolution: wrong pins < 5%, and "not in the city" correct ≥ 95%
+- **LLM:** answers sent to review (unsure, invalid, refused) < 15% of LLM calls; LLM spend within the daily cap every day, with cost per task and per day reported; no item `dead` because of a provider error
 - **Scrubbing:** 0 personal-data leaks in an audit of 200 published stories
 - **Freshness:** publication → read model measured and reported per tier (target ≤ 15 min, excluding review delay)
-- **Rules:** coverage reported daily per task, with at least the seed templates and learned aliases active
-- **Lineage:** every published story traces back to its inbox items
+- **Rules:** coverage reported daily per task, with at least the seed templates and learned aliases active, and the share of LLM calls per item falling over the 7 days
+- **Lineage:** every published story traces back to its inbox items, and every LLM decision to its model and prompt version
 
 **Blocking decisions:**
 - the source of the 2025 administrative-unit changes (before 2.2)
-- confirming human review as the fallback until an LLM is chosen (before 2.5)
-- the approach for detecting private names (before 2.9)
+- a Claude API key from the Console, its credit, and the daily spend cap (before 2.6; the default cap is US$5)
+- checking the Console organization's data-retention settings before posts are sent (before 2.6)
+- the human check of the golden set (before 2.7)
+- the approach for detecting private names: the LLM's person-name spans are the plan (confirm before 2.11)
 
 ### Stage 3: Read data server (Go)
 
@@ -202,18 +223,20 @@ becomes the next stage's test data, so the corpus grows with the system.
   | Stage | Seams |
   |---|---|
   | 1. Crons | ingest (main); job runner; cron sync |
-  | 2. Pipeline | whole pipeline (main); decision engine; normalizer and gate tables |
+  | 2. Pipeline | whole pipeline (main); decision engine; normalizer and gate tables; LLM adapter at its boundary with the Claude API (recorded real responses) |
   | 3. Server | HTTP against a real-snapshot database (main); one end-to-end smoke path |
   | 4. Client | browser scenarios against the server on the real snapshot; device scenarios for mobile |
 
 - **Real data in every stage:**
   - **Stage 1:** recorded real scraper outputs (RSS, Facebook pages, then groups and web).
-  - **Stage 2:** stage-1 soak inbox items; the golden set; recorded real Places answers.
+  - **Stage 2:** stage-1 soak inbox items; the golden set; recorded real Places answers; recorded real Claude API responses.
   - **Stage 3:** the stage-2 read-model snapshot (already scrubbed).
   - **Stage 4:** the same snapshot served by the stage-3 server, plus the live field test.
 - **What stands in for live services:**
-  - **Allowed:** the human review queue is scripted with **real answers** (from the
-    golden set and examples), never invented ones. Scrapers in job-runner tests are
+  - **Allowed:** the human review queue and the LLM fallback are scripted with **real
+    answers** (from the golden set, examples and recorded API responses), never
+    invented ones. The live Claude API is only called by operator commands
+    (`pipeline llm eval`, recording) and in live runs, because every call spends credit. Scrapers in job-runner tests are
     replaced by scripts that **replay real recorded output**.
   - **Never mocked:** the database. Every database test uses the test stack's throwaway
     containerized Postgres + PostGIS.
@@ -226,9 +249,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 
 ## Out of Scope
 
-- Choosing the LLM provider and model. Stage 2 ships with human review as the
-  fallback. Adding an LLM adapter is a later slice behind the existing fallback-chain
-  seam.
+- LLM providers other than the Claude API, and fine-tuning.
 - The ML scorer.
 - Push notifications, user accounts and personalization.
 - Multi-city support and horizontal scaling.
@@ -246,15 +267,17 @@ becomes the next stage's test data, so the corpus grows with the system.
   - Facebook session loss (1.5)
   - ads in Facebook results (2.3)
   - syndicated news counted as confirmation (2.4)
-  - shop-named-after-street and out-of-city geocoding (2.6)
-  - personal data in posts (2.9)
+  - shop-named-after-street and out-of-city geocoding (2.8)
+  - personal data in posts (2.11, and masking before the LLM in 2.6)
+  - an LLM bill that grows with volume (the spend cap in 2.6; rules in 2.12)
 - **Personal data in the corpus:** group and comment fixtures stay local and
   git-ignored. Committed fixtures are from public outlets and pages and are trimmed.
   Read-model snapshots are already scrubbed by the publisher.
 - **Running decisions list** (each blocks one slice; see the stages):
   - Facebook accounts and groups
   - the administrative-unit dataset
-  - human-review fallback confirmation
+  - the Claude API key, credit and daily spend cap
+  - the golden-set human check
   - name detection for scrubbing
   - the hosting provider
   - map tiles
