@@ -165,7 +165,7 @@ the items are public (outlets and pages) or kept in the local corpus otherwise.
 - **Lineage:** every published story traces back to its inbox items, and every LLM decision to its model and prompt version
 
 **Blocking decisions:**
-- the source of the 2025 administrative-unit changes (before 2.2)
+- ~~the source of the 2025 administrative-unit changes (before 2.2)~~ decided 2026-11-11: the National Statistics Office's conversion table (`docs/research/hcmc-admin-units-2025.md`)
 - a Claude API key from the Console and its credit, and the operator's `llm.yaml` values: model, effort, token limit and confidence threshold per task, the daily spend cap, current prices, timeouts (before 2.6)
 - checking the Console organization's data-retention settings before posts are sent (before 2.6)
 - the human check of the golden set (before 2.7)

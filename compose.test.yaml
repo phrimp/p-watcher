@@ -52,10 +52,12 @@ services:
       CARGO_TARGET_DIR: /cache/target
       OBSERVE_MIGRATIONS_DIR: /src/db/migrations
       OBSERVE_CORPUS_DIR: /src/corpus
+      OBSERVE_CONFIG_DIR: /src/config
     volumes:
       - ./pipeline:/src/pipeline:ro
       - ./db:/src/db:ro
       - ./corpus:/src/corpus:ro
+      - ./config:/src/config:ro
       - rust-cargo-home:/cache/cargo-home
       - rust-target:/cache/target
     tmpfs: [/tmp]

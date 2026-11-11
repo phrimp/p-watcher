@@ -9,7 +9,7 @@ Manifest format::
     version: 1
     fixtures:
       - id: rss-vnexpress-20261106          # unique within the root
-        kind: recording | golden
+        kind: recording | golden | cases      # cases: labelled test tables for a pipeline module
         path: rss/vnexpress-thoi-su-20261106.xml   # relative to the root
         platform: rss | facebook_page | places | ...
         source: {name: ..., url: ...}
@@ -130,7 +130,7 @@ def load(root: Path, privacy: str) -> Corpus:
     return Corpus(root=root, fixtures=fixtures)
 
 
-KINDS = ("recording", "golden")
+KINDS = ("recording", "golden", "cases")
 PRIVACY = ("public", "private")
 
 

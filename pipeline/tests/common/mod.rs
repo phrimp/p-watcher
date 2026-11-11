@@ -56,6 +56,20 @@ pub fn migrations_dir() -> PathBuf {
         .unwrap_or_else(|_| repo_root().join("db").join("migrations"))
 }
 
+pub fn config_dir() -> PathBuf {
+    std::env::var("OBSERVE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| repo_root().join("config"))
+}
+
+/// The private corpus, when the test stack mounts it (`OBSERVE_CORPUS_LOCAL`).
+pub fn corpus_local_dir() -> Option<PathBuf> {
+    std::env::var("OBSERVE_CORPUS_LOCAL")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.join("manifest.yaml").exists())
+}
+
 pub fn corpus_dir() -> PathBuf {
     std::env::var("OBSERVE_CORPUS_DIR")
         .map(PathBuf::from)
@@ -209,6 +223,10 @@ pub struct FakeClock(Mutex<DateTime<Utc>>);
 impl FakeClock {
     pub fn at(now: DateTime<Utc>) -> FakeClock {
         FakeClock(Mutex::new(now))
+    }
+
+    pub fn now_rfc3339(&self) -> String {
+        self.now().to_rfc3339()
     }
 
     pub fn advance(&self, by: Duration) {

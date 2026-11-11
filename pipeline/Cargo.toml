@@ -14,15 +14,20 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"                  # error context at the binary's edges
 async-trait = "0.1"           # object-safe async Stage trait (stages are chosen at run time)
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 futures = "0.3"               # catch_unwind: a panicking stage fails one item, not the worker
+regex = "1"                   # linear-time regex: config patterns and, later, LLM-written rules
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "2"            # YAML config files: pure Rust (serde_yaml unmaintained, serde_yml unsound, unsafe-libyaml unmaintained)
+sha2 = "0.10"                 # config hashes in stage versions
 serde_json = "1"              # jsonb columns
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json"] }
 thiserror = "2"               # typed errors per module
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+unicode-normalization = "0.1" # accent folding (NFD)
 
 [lints.rust]
 unsafe_code = "forbid"

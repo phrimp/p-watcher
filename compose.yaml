@@ -44,6 +44,12 @@ x-ingest: &ingest
     OBSERVE_LOCK_DIR: /var/lib/observe/job-locks
     OBSERVE_SCRAPER_STATE_DIR: /var/lib/observe/scraper-state
 
+x-config-mount: &config-mount
+  type: bind
+  source: ${OBSERVE_CONFIG_DIR:-./config}
+  target: /app/config
+  read_only: true
+
 # What pipeline and pipeline-ops share: the Rust image, the pipeline role's database login.
 # No internet access is needed yet; the Claude API and Places come with slices 2.6 and 2.8.
 x-pipeline: &pipeline
@@ -59,18 +65,15 @@ x-pipeline: &pipeline
   logging: *logging
   networks: [data]
   secrets: [observe_pipeline_password]
+  # Read-only settings: normalizer.yaml and the administrative-unit table.
+  volumes:
+    - *config-mount
   environment:
     DATABASE_PIPELINE_URL: postgres://observe_pipeline@postgres:5432/observe?sslmode=disable
     DATABASE_PIPELINE_PASSWORD_FILE: /run/secrets/observe_pipeline_password
   depends_on:
     db-init:
       condition: service_completed_successfully
-
-x-config-mount: &config-mount
-  type: bind
-  source: ${OBSERVE_CONFIG_DIR:-./config}
-  target: /app/config
-  read_only: true
 
 x-facebook-secrets-mount: &facebook-secrets-mount
   type: bind

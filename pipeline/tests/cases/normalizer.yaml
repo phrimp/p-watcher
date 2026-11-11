@@ -1,0 +1,252 @@
+# Normalizer cases (seam 3: labelled sentences in, fields out), run with the repo's
+# config/normalizer.yaml. Expected values are written by hand, never computed.
+#
+# Real cases quote public inbox rows of the stage-1 soak word for word, with their
+# ingest.raw_items id in the live inbox and their real published/fetched times. Format
+# cases (`source: format`) are built from documented number formats, because no real
+# post in our data contains a phone number or an unmasked plate; private real cases
+# (teencode, masked plates) live in corpus-local and run when it is mounted.
+#
+# Fields: title, text, published_at, fetched_at (RFC 3339). expect: any of display_text,
+# expanded_text, folded_text, hashtags, emojis (exact); expanded_contains (substrings);
+# admin_names (the exact list: phrase, and the codes of the new and old units and the
+# names of the old districts it names; codes from config/admin-units/hcmc-2025.tsv);
+# flags (the exact set, always given).
+
+- name: TP.HCM in an outlet headline
+  source: rss.tuoitre.thoi-su raw_items 62
+  title: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch
+  published_at: 2026-11-06T03:26:00Z
+  fetched_at: 2026-11-06T05:16:19Z
+  expect:
+    expanded_text: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 Thành phố Hồ Chí Minh dần liền mạch
+    folded_text: go tung nut that, mat bang du an quoc lo 22 thanh pho ho chi minh dan lien mach
+    flags: []
+
+- name: flag emoji and TPHCM written together
+  source: fb.thongtinchinhphu raw_items 120
+  text: 🇻🇳 🏞 Bộ Chính trị kết luận về Quy hoạch tổng thể TPHCM tầm nhìn 100 năm
+  published_at: 2026-11-05T12:34:31Z
+  fetched_at: 2026-11-06T07:50:59Z
+  expect:
+    display_text: Bộ Chính trị kết luận về Quy hoạch tổng thể TPHCM tầm nhìn 100 năm
+    expanded_text: Bộ Chính trị kết luận về Quy hoạch tổng thể Thành phố Hồ Chí Minh tầm nhìn 100 năm
+    folded_text: bo chinh tri ket luan ve quy hoach tong the thanh pho ho chi minh tam nhin 100 nam
+    emojis: ["🇻🇳", "🏞"]
+    hashtags: []
+    flags: []
+
+- name: hashtags moved out of the text
+  source: fb.cauduongvietnam raw_items 774
+  text: 'Đại công trường xây dựng trung tâm hành chính mới TP.HCM huy động tổng lực trang thiết bị #TongLucThiCong #SunGroup #ThuThiemTPHCM #PublicWorks'
+  published_at: 2026-11-10T07:31:02Z
+  fetched_at: 2026-11-11T02:02:58Z
+  expect:
+    display_text: Đại công trường xây dựng trung tâm hành chính mới TP.HCM huy động tổng lực trang thiết bị
+    folded_text: dai cong truong xay dung trung tam hanh chinh moi thanh pho ho chi minh huy dong tong luc trang thiet bi
+    hashtags: [TongLucThiCong, SunGroup, ThuThiemTPHCM, PublicWorks]
+    emojis: []
+    flags: []
+
+- name: TP. before a city name, dates and counts left alone
+  source: fb.tintucvtv24 raw_items 364 (its first two items)
+  text: '1. Thời tiết ngày 09/11: Bắc Bộ chuyển rét, miền Trung đón mưa lớn 2. Công an TP. Hồ Chí Minh phát hiện 14 người nước ngoài lập sàn chứng khoán ảo để lừa đảo tại phường Tân Mỹ'
+  published_at: 2026-11-09T00:32:06Z
+  fetched_at: 2026-11-09T09:05:34Z
+  expect:
+    expanded_contains: ["ngày 09/11", "Công an Thành phố Hồ Chí Minh phát hiện 14 người"]
+    # A new ward; no old phường Tân Mỹ (the old Tân Mỹ was a xã of Bắc Tân Uyên).
+    admin_names:
+      - {phrase: phường tân mỹ, new: ["27487"], old: [], old_districts: []}
+    flags: []
+
+- name: a ward outside the city is not an administrative name of the city
+  source: fb.tintucvtv24 raw_items 364 (its fourth item)
+  text: '4. Công an phường Yên Hòa, Hà Nội bắt giữ đối tượng trộm nhiều điện thoại'
+  published_at: 2026-11-09T00:32:06Z
+  fetched_at: 2026-11-09T09:05:34Z
+  expect:
+    admin_names: []
+    flags: []
+
+- name: Đảng ủy phường, no abbreviation to expand
+  source: rss.tuoitre.thoi-su raw_items 87 (title)
+  title: 35 đảng viên Đảng bộ phường Tân Sơn Nhì vinh dự nhận Huy hiệu Đảng
+  published_at: 2026-11-05T12:30:00Z
+  fetched_at: 2026-11-06T05:16:19Z
+  expect:
+    expanded_text: 35 đảng viên Đảng bộ phường Tân Sơn Nhì vinh dự nhận Huy hiệu Đảng
+    folded_text: 35 dang vien dang bo phuong tan son nhi vinh du nhan huy hieu dang
+    # A new ward that kept the name of one of the four old wards it was formed from.
+    admin_names:
+      - {phrase: phường tân sơn nhì, new: ["27019"], old: ["27010"], old_districts: []}
+    flags: []
+
+- name: emoji only
+  source: fb.thongtinchinhphu raw_items 453
+  text: ‼️ 📛
+  published_at: 2026-11-09T07:47:12Z
+  fetched_at: 2026-11-09T09:00:40Z
+  expect:
+    display_text: ''
+    folded_text: ''
+    emojis: ["‼️", "📛"]
+    flags: [very_short]
+
+- name: a capitals-only alert
+  source: fb.thongtinchinhphu raw_items 352
+  text: 🌊 📈 AI ĐANG Ở THANH HÓA CHÚ Ý!
+  published_at: 2026-11-09T02:44:51Z
+  fetched_at: 2026-11-09T09:00:40Z
+  expect:
+    display_text: AI ĐANG Ở THANH HÓA CHÚ Ý!
+    folded_text: ai dang o thanh hoa chu y!
+    emojis: ["🌊", "📈"]
+    flags: []
+
+- name: TP HCM with a space, fetched four days after publication
+  source: rss.vnexpress.thoi-su raw_items 12 (title)
+  title: Mỗi ngày TP HCM cần thu hơn 3.900 tỷ đồng
+  published_at: 2026-11-05T09:01:31Z
+  fetched_at: 2026-11-09T05:30:04Z
+  expect:
+    expanded_text: Mỗi ngày Thành phố Hồ Chí Minh cần thu hơn 3.900 tỷ đồng
+    folded_text: moi ngay thanh pho ho chi minh can thu hon 3.900 ty dong
+    flags: [stale]
+
+- name: title and text joined
+  source: rss.tuoitre.thoi-su raw_items 62
+  title: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch
+  text: Các xã Bà Điểm, Hóc Môn và Xuân Thới Sơn (TP.HCM) đang cùng nhau nỗ lực đẩy nhanh tiến độ giải phóng mặt bằng dự án nâng cấp quốc lộ 22.
+  published_at: 2026-11-06T03:26:00Z
+  fetched_at: 2026-11-06T05:16:19Z
+  expect:
+    display_text: "Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch\n\nCác xã Bà Điểm, Hóc Môn và Xuân Thới Sơn (TP.HCM) đang cùng nhau nỗ lực đẩy nhanh tiến độ giải phóng mặt bằng dự án nâng cấp quốc lộ 22."
+    expanded_contains: ["Xuân Thới Sơn (Thành phố Hồ Chí Minh) đang"]
+    # Only "xã Bà Điểm" carries its kind; Hóc Môn and Xuân Thới Sơn in the same list don't.
+    admin_names:
+      - {phrase: xã bà điểm, new: ["27592"], old: ["27592"], old_districts: []}
+    flags: []
+
+- name: published after it was fetched
+  source: format (the text of raw_items 769, fb.tintucvtv24, with a published time an hour after the fetch)
+  text: Đây là biểu tượng của sự ấm áp
+  published_at: 2026-11-10T10:15:16Z
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    folded_text: day la bieu tuong cua su am ap
+    flags: [future_time]
+
+- name: a published time within the clock-skew allowance
+  source: format (raw_items 769 text, published 5 minutes after the fetch)
+  text: Đây là biểu tượng của sự ấm áp
+  published_at: 2026-11-10T09:20:16Z
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: []
+
+- name: no published time, no time flags
+  source: format (raw_items 769 text)
+  text: Đây là biểu tượng của sự ấm áp
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: []
+
+- name: abbreviated districts, wards and roads
+  source: format (the abbreviations listed in pipeline spec story 18)
+  text: Kẹt xe trên QL1A đoạn qua Q.12, ùn ứ đến P.5 Q3 và Đ. Nguyễn Văn Linh
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    expanded_text: Kẹt xe trên quốc lộ 1A đoạn qua quận 12, ùn ứ đến phường 5 quận 3 và đường Nguyễn Văn Linh
+    folded_text: ket xe tren quoc lo 1a doan qua quan 12, un u den phuong 5 quan 3 va duong nguyen van linh
+    flags: []
+
+- name: mobile, landline and hotline numbers
+  source: 'format (Vietnamese numbering plan: 10-digit mobiles 03/05/07/08/09, +84, 028 landlines, 1900 hotlines)'
+  text: Liên hệ 0912 345 678 hoặc +84 903.123.456, tổng đài 1900 54 54 54, văn phòng 028 3829 1234
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: [phone_number]
+
+- name: numbers that are not phones
+  source: format (amounts, years and dates as outlets write them)
+  text: Dự án 30.000 tỷ đồng giai đoạn 2025 - 2050 khởi công ngày 19/12/2026 với 167 km
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: []
+
+- name: car and motorbike plates
+  source: 'format (plates as printed and written in the news: car 51K-123.45, motorbike 59-H1 234.56)'
+  text: Xe ô tô biển số 51K-123.45 va chạm xe máy 59-H1 234.56 trên đường
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: [licence_plate]
+
+- name: English text
+  source: format (an English caption, as international pages post)
+  text: The new administrative center in Ho Chi Minh City is under construction day and night
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: [not_vietnamese]
+
+- name: an old numbered ward, narrowed by its old district
+  source: 'format (the old "phường 15" exists in ten districts; Tân Bình''s went into two new wards)'
+  text: Ngập sâu tại phường 15 quận Tân Bình sau cơn mưa
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    admin_names:
+      - {phrase: phường 15, new: [], old: ["27007"], old_districts: []}
+      - {phrase: quận tân bình, new: [], old: [], old_districts: [Quận Tân Bình]}
+    flags: []
+
+- name: an old ward name that is also a new ward, with two old candidates
+  source: format (Tân Định is a new ward, an old ward of Quận 1, and an old ward of Bến Cát)
+  text: Cháy nhà dân ở phường Tân Định
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    admin_names:
+      - {phrase: phường tân định, new: ["26737"], old: ["25852", "26734"], old_districts: []}
+    flags: []
+
+- name: an agency and a military region are not districts
+  source: fb.thongtinchinhphu (a live post on a joint exercise; "cơ quan 1 bên" folded is "co quan 1 ben")
+  text: Tư lệnh Quân khu 1 biểu dương lực lượng tham gia diễn tập chỉ huy-cơ quan 1 bên, 2 cấp
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    admin_names: []
+    flags: []
+
+- name: quarters are not districts
+  source: format (quarters as business news writes them; code review finding)
+  text: Doanh thu Q1/2026 tăng mạnh so với Q4 2025 của doanh nghiệp
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    expanded_text: Doanh thu quý 1/2026 tăng mạnh so với quý 4 2025 của doanh nghiệp
+    admin_names: []
+    flags: []
+
+- name: capital letters and initials are not teencode, a capitalised word is
+  source: format (vitamin and zone letters, an initial with a dot; code review finding)
+  text: Ko phải ai cũng cần bổ sung Vitamin K, ông Ng. Văn A ở khu K nói
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    expanded_text: Không phải ai cũng cần bổ sung Vitamin K, ông Ng. Văn A ở khu K nói
+    flags: []
+
+- name: URL fragments, entities and numbers are not hashtags
+  source: format (a link with a fragment, a numeric entity, a rank; code review finding)
+  text: 'Xem https://example.vn/bai-viet#binh-luan và mục &#8211; số #1 trong tuần #KetXe'
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    display_text: 'Xem https://example.vn/bai-viet#binh-luan và mục &#8211; số #1 trong tuần'
+    hashtags: [KetXe]
+    flags: []
+
+- name: a line of emoji only goes away without leaving a paragraph break
+  source: format (a caption with an emoji line between two lines; code review finding)
+  text: "Kẹt xe kéo dài\n🔥🔥\ntrên đường Nguyễn Huệ sáng nay"
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    display_text: "Kẹt xe kéo dài\ntrên đường Nguyễn Huệ sáng nay"
+    emojis: ["🔥", "🔥"]
+    flags: []

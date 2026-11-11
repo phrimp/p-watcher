@@ -38,6 +38,8 @@ pub enum PipelineError {
     InvalidStages(String),
     #[error("no stage named {0:?}")]
     UnknownStage(String),
+    #[error(transparent)]
+    Config(#[from] crate::normalize::ConfigError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -134,6 +136,13 @@ impl Pipeline {
         Pipeline { stages }
     }
 
+    /// The pipeline as built so far: the real stages (normalize), configured from
+    /// `config_dir`, and stubs for the rest.
+    pub fn with_config(config_dir: &std::path::Path) -> Result<Pipeline, PipelineError> {
+        let normalizer = crate::normalize::Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
+        Pipeline::skeleton().replace(Arc::new(stages::Normalize::new(normalizer)))
+    }
+
     /// The same pipeline with the stage of the same name swapped for `stage`.
     pub fn replace(self, stage: Arc<dyn Stage>) -> Result<Pipeline, PipelineError> {
         let position = self
@@ -193,6 +202,7 @@ impl Pipeline {
         let item = Item {
             raw_item_id,
             attempts,
+            now,
         };
 
         let mut savepoint = tx.begin().await?;
@@ -241,6 +251,7 @@ impl Pipeline {
             let item = Item {
                 raw_item_id,
                 attempts,
+                now,
             };
             return record_failure(tx, stage.as_ref(), item, error, now)
                 .await

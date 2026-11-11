@@ -1,6 +1,7 @@
 //! `observe-pipeline`: the pipeline's workers and operator commands
 //! (docs/specs/pipeline-rust.md, "Program and modules"). Logs are JSON on stdout.
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,9 @@ use tracing_subscriber::EnvFilter;
     about = "The observe pipeline: inbox items → read model"
 )]
 struct Cli {
+    /// The configuration folder (normalizer.yaml and the tables it names).
+    #[arg(long, global = true, default_value = "/app/config")]
+    config_dir: PathBuf,
     #[command(subcommand)]
     command: Command,
 }
@@ -81,7 +85,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run(cli.command)) {
+    match runtime.block_on(run(cli.command, &cli.config_dir)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!(error = format!("{err:#}"), "observe-pipeline failed");
@@ -90,7 +94,7 @@ fn main() -> ExitCode {
     }
 }
 
-async fn run(command: Command) -> anyhow::Result<()> {
+async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
     match command {
         Command::Work { stage, poll_seconds } => {
             let pool = connect_from_env(16).await?;
@@ -109,7 +113,7 @@ async fn run(command: Command) -> anyhow::Result<()> {
             };
             tracing::info!("pipeline workers starting");
             work(
-                Arc::new(Pipeline::skeleton()),
+                Arc::new(Pipeline::with_config(config_dir)?),
                 pool,
                 Arc::new(SystemClock),
                 options,
@@ -135,7 +139,7 @@ async fn run(command: Command) -> anyhow::Result<()> {
                 until,
                 reason: &reason,
             };
-            let reset = replay(&Pipeline::skeleton(), &pool, &range, &SystemClock).await?;
+            let reset = replay(&Pipeline::with_config(config_dir)?, &pool, &range, &SystemClock).await?;
             println!("observe-pipeline: replay from {stage}: {reset} items reset");
             Ok(())
         }

@@ -176,10 +176,24 @@ person approves before they act alone.
 - flags: future time, stale relative to fetch, contains phone numbers, contains
   plates, very short, non-Vietnamese
 
-**Reference data:**
-- an administrative-unit table of the 2025 ward and district changes for HCMC (old
-  name ↔ new name, parent unit)
-- an abbreviation and teencode list kept in configuration
+**Reference data** (both in the configuration folder; their hash is part of the
+normalize stage's version, so a change shows in lineage and can be replayed):
+- `config/admin-units/hcmc-2025.tsv`: the new city's 168 units and the 441 old units they
+  were formed from (493 old → new pairs), generated from the National Statistics
+  Office's conversion table (`scripts/admin_units_from_nso.py`;
+  `docs/research/hcmc-admin-units-2025.md` for the source and its checks against Nghị
+  quyết 1685/NQ-UBTVQH15). The counts are checked when it loads; a mismatch stops the
+  normalizer.
+- `config/normalizer.yaml`: abbreviation patterns, teencode words, the very-short and
+  time-flag thresholds.
+
+**Administrative names** are "<kind> <name>" phrases (phường Tân Định, xã Bà Điểm,
+quận 1, huyện Hóc Môn), matched in the lower-cased text **with its accents**: folded,
+"quận 1" also matches "cơ quan 1" and "Quân khu 1", which happened on live posts. Every
+candidate is kept (the old Tân Định of Quận 1 and of Bến Cát; ten old "phường 15"),
+except that an old district named in the same text narrows old candidates to it. Bare
+names and names written without accents are left to the place resolver, which also
+decides whether a name is in the city at all (names repeat across provinces).
 
 ### Quality gate
 
@@ -495,7 +509,6 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | Table | Contents |
 |---|---|
 | `item_states` | item version, stage state, attempts, last error, stage versions |
-| `normalized_items` | normalizer output |
 | `quality_verdicts` | gate result: score or reasons |
 | `duplicate_links` | copy → canonical item |
 | `understandings` | understand-task output per item version |
@@ -509,7 +522,7 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | `golden_items` | labelled items for validation |
 | `rule_audits` | audit samples and their outcomes |
 | `source_metrics_daily` | per-source quality and contribution rollups |
-| `admin_units` | old ↔ new administrative names |
+| `normalized_items` | normalizer output: display, expanded and folded text, hashtags, emoji, administrative names, flags, stage version |
 | `places_cache` | cached Places responses |
 | `llm_calls` | one row per LLM call: task, model, prompt version, tokens, cost, latency, outcome, request id |
 | `review_queue` | items waiting for a person: task, input, reason (unsure / refused / invalid / budget / no LLM), LLM suggestion |

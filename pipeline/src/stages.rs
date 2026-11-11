@@ -61,3 +61,80 @@ pub fn skeleton() -> Vec<PassThrough> {
         PassThrough::new("publish", State::Assembled, State::Published),
     ]
 }
+
+/// The normalize stage (slice 2.2): reads the inbox row, writes `pipeline.normalized_items`
+/// (replacing any earlier output), and moves the item to `normalized`.
+pub struct Normalize {
+    normalizer: crate::normalize::Normalizer,
+}
+
+impl Normalize {
+    pub fn new(normalizer: crate::normalize::Normalizer) -> Normalize {
+        Normalize { normalizer }
+    }
+}
+
+#[async_trait]
+impl Stage for Normalize {
+    fn name(&self) -> &str {
+        "normalize"
+    }
+
+    fn version(&self) -> &str {
+        self.normalizer.version()
+    }
+
+    fn input(&self) -> State {
+        State::New
+    }
+
+    fn outputs(&self) -> &[State] {
+        &[State::Normalized]
+    }
+
+    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<State, StageError> {
+        type Row = (
+            Option<String>,
+            Option<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
+            chrono::DateTime<chrono::Utc>,
+        );
+        let (title, text, published_at, fetched_at): Row = sqlx::query_as(
+            "SELECT title, text, published_at, fetched_at FROM ingest.raw_items WHERE id = $1",
+        )
+        .bind(item.raw_item_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        let out = self.normalizer.normalize(&crate::normalize::Input {
+            title: title.as_deref(),
+            text: text.as_deref(),
+            published_at,
+            fetched_at,
+        });
+        let admin_names = serde_json::to_value(&out.admin_names)
+            .map_err(|err| StageError::new(format!("cannot encode the administrative names: {err}")))?;
+        sqlx::query(
+            "INSERT INTO pipeline.normalized_items (raw_item_id, display_text, expanded_text, folded_text,
+                 hashtags, emojis, admin_names, flags, stage_version, normalized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (raw_item_id) DO UPDATE SET
+                 display_text = EXCLUDED.display_text, expanded_text = EXCLUDED.expanded_text,
+                 folded_text = EXCLUDED.folded_text, hashtags = EXCLUDED.hashtags,
+                 emojis = EXCLUDED.emojis, admin_names = EXCLUDED.admin_names, flags = EXCLUDED.flags,
+                 stage_version = EXCLUDED.stage_version, normalized_at = EXCLUDED.normalized_at",
+        )
+        .bind(item.raw_item_id)
+        .bind(&out.display_text)
+        .bind(&out.expanded_text)
+        .bind(&out.folded_text)
+        .bind(&out.hashtags)
+        .bind(&out.emojis)
+        .bind(admin_names)
+        .bind(out.flag_names())
+        .bind(self.normalizer.version())
+        .bind(item.now)
+        .execute(&mut *conn)
+        .await?;
+        Ok(State::Normalized)
+    }
+}

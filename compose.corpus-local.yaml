@@ -11,3 +11,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+  test-rust:
+    environment:
+      OBSERVE_CORPUS_LOCAL: /corpus-local
+    volumes:
+      - type: bind
+        source: ${CORPUS_LOCAL:-./corpus-local}
+        target: /corpus-local
+        read_only: true
+        bind:
+          create_host_path: false

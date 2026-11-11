@@ -8,9 +8,11 @@
 //! - [`replay`] resets ranges of items to a stage's input state;
 //! - [`schema`] checks the database is migrated far enough for this build.
 
+pub mod admin;
 pub mod clock;
 pub mod db;
 pub mod intake;
+pub mod normalize;
 pub mod replay;
 pub mod runner;
 pub mod schema;

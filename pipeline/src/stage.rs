@@ -13,6 +13,8 @@ pub struct Item {
     pub raw_item_id: i64,
     /// Failed attempts at this stage so far.
     pub attempts: i32,
+    /// The run's time, from the runner's clock: stages stamp their outputs with it.
+    pub now: chrono::DateTime<chrono::Utc>,
 }
 
 /// Why a stage couldn't process an item. The runner records it and retries the item.
