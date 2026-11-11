@@ -17,6 +17,9 @@ async-trait = "0.1"           # object-safe async Stage trait (stages are chosen
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 futures = "0.3"               # catch_unwind: a panicking stage fails one item, not the worker
+# Places OAuth: the service account's signed JWT (RS256 with ring, already in the tree for
+# TLS); use_pem reads the key file's PEM.
+jsonwebtoken = "9"
 # HTTPS to the Claude API: rustls (no OpenSSL in the image) with the system CA store.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 regex = "1"                   # linear-time regex: config patterns and, later, LLM-written rules

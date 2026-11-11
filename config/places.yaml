@@ -1,0 +1,40 @@
+# Place resolver settings (docs/specs/pipeline.md, "Place resolver"), read when the
+# pipeline workers start. Credentials are never here: the environment variables named
+# below hold them (Compose passes them to the pipeline containers only). With neither set,
+# Places is off: mentions are resolved by aliases only, the rest stay unresolved.
+version: 1
+
+# Places API (New) Text Search.
+api_url: https://places.googleapis.com
+# A service-account key file (OAuth tokens, billed to its project) or, failing that, an
+# API key.
+service_account_file_env: GOOGLE_SERVICE_ACCOUNT_FILE
+api_key_env: GOOGLE_MAPS_API_KEY
+
+request:
+  timeout_seconds: 15
+  retries: 2
+  language: vi
+  region: vn
+  page_size: 5
+  # Appended to every query, so Places reads the place as one in the city.
+  city_suffix: Thành phố Hồ Chí Minh
+
+# Ho Chi Minh City since the 2025 merger (with former Bình Dương and Bà Rịa-Vũng Tàu,
+# without the Côn Đảo islands): Places returns nothing outside it.
+bounds:
+  low: {latitude: 10.30, longitude: 106.30}
+  high: {latitude: 11.60, longitude: 107.60}
+
+# Matching candidates this close together are one place (a bus station listed three
+# times, the corners of one junction: Hàng Xanh's are up to 400 m apart): the mention
+# resolves without asking. A street's points spread over kilometres, so a street is picked.
+same_place_within_m: 500
+
+# The circle an area stands for until boundaries come.
+area_radius_m:
+  ward: 1500
+  district: 4000
+
+# An empty answer is asked again after this long; others are kept.
+miss_ttl_hours: 24

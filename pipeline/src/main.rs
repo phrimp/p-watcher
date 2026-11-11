@@ -104,6 +104,24 @@ enum LlmAction {
 }
 
 #[derive(Subcommand)]
+enum PlacesAction {
+    /// One live Text Search (as the resolver asks it), written as a recording in the
+    /// corpus's format: {query, captured_at, request{url, field_mask, body}, status_code,
+    /// response}. Spends one Places call.
+    Record {
+        /// The place as a mention names it.
+        place: String,
+        /// The district the mention gives with it.
+        #[arg(long, default_value = "")]
+        district: String,
+        /// Where to write it, e.g. /app/reports/<name>.json (docs/evals/); then move it to
+        /// corpus/places/ with a manifest entry.
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
 enum RulesAction {
     /// Load hand-written rule files (config/rules/*.yaml): loading approves them.
     Load {
@@ -151,6 +169,11 @@ enum Command {
     Llm {
         #[command(subcommand)]
         action: LlmAction,
+    },
+    /// Places Text Search, as the place resolver uses it.
+    Places {
+        #[command(subcommand)]
+        action: PlacesAction,
     },
     /// The human review queue: questions the pipeline couldn't decide.
     Review {
@@ -384,6 +407,38 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                         println!("observe-pipeline: answers written to {}", path.display());
                     }
                 }
+            }
+            Ok(())
+        }
+        Command::Places {
+            action: PlacesAction::Record { place, district, out },
+        } => {
+            let settings =
+                observe_pipeline::places::PlacesSettings::from_file(&config_dir.join("places.yaml"))?;
+            let client = observe_pipeline::places::PlacesClient::from_env(&settings)?;
+            let query = settings.query(&place, &district);
+            let response = client.search(&settings, &query).await?;
+            let recording = serde_json::json!({
+                "query": place,
+                "captured_at": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                "request": {
+                    "url": format!("{}{}", settings.api_url, observe_pipeline::places::SEARCH_PATH),
+                    "field_mask": observe_pipeline::places::FIELD_MASK,
+                    "body": settings.request_body(&query),
+                },
+                "status_code": 200,
+                "response": response,
+            });
+            let text = serde_json::to_string_pretty(&recording).context("encoding the recording")?;
+            std::fs::write(&out, text).with_context(|| format!("cannot write {}", out.display()))?;
+            let found = observe_pipeline::places::candidates(&response);
+            println!(
+                "observe-pipeline: {} candidates for {query:?}, written to {}",
+                found.len(),
+                out.display()
+            );
+            for c in &found {
+                println!("  {} | {} | {}", c.name, c.address, c.types.join(", "));
             }
             Ok(())
         }

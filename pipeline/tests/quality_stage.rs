@@ -33,22 +33,8 @@ async fn verdict_of(db: &TestDb, external_id: &str) -> (String, bool, Vec<String
     .unwrap()
 }
 
-/// A copy of the repo's config folder that a test may edit.
 fn scratch_config(name: &str) -> PathBuf {
-    let from = common::config_dir();
-    let dir = std::env::temp_dir().join(format!("quality-stage-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("admin-units")).unwrap();
-    for file in [
-        "normalizer.yaml",
-        "quality.yaml",
-        "dedupe.yaml",
-        "engine.yaml",
-        "sources.yaml",
-        "admin-units/hcmc-2025.tsv",
-    ] {
-        std::fs::copy(from.join(file), dir.join(file)).unwrap();
-    }
-    dir
+    common::scratch_config(&format!("quality-stage-{name}"))
 }
 
 async fn soak_through(db: &TestDb, config: &Path, clock: &FakeClock) -> Pipeline {

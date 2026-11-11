@@ -647,6 +647,8 @@ impl Understand {
             task: "understand",
             raw_item_id: Some(call.item.raw_item_id),
             settings: call.settings,
+            model: &call.settings.understand.model,
+            prompt_version: &call.settings.understand_version(),
             response,
             latency_ms: i64::from(call.latency_ms),
             outcome,

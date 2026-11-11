@@ -64,7 +64,8 @@ x-pipeline: &pipeline
   security_opt: ["no-new-privileges:true"]
   logging: *logging
   networks: [data]
-  secrets: [observe_pipeline_password]
+  # The database login, and the Google service account Places is called with (slice 2.8).
+  secrets: [observe_pipeline_password, google_service_account]
   # Read-only settings: normalizer.yaml and the administrative-unit table.
   volumes:
     - *config-mount
@@ -74,6 +75,10 @@ x-pipeline: &pipeline
     # The Claude API key, from the repo's .env (llm.yaml's api_key_env names it). Only the
     # pipeline's containers get it.
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # places.yaml names these: the mounted key file (empty when none is configured: Places
+    # is then off, or uses the API key), and an API key from .env.
+    GOOGLE_SERVICE_ACCOUNT_FILE: /run/secrets/google_service_account
+    GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
   depends_on:
     db-init:
       condition: service_completed_successfully
@@ -307,3 +312,7 @@ secrets:
     file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_pipeline_password
   observe_server_password:
     file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_server_password
+  # A Google service-account key file with the Places API enabled on its project. .env's
+  # GOOGLE_SERVICE_ACCOUNT_FILE names it (a path on the host); without it, an empty file.
+  google_service_account:
+    file: ${GOOGLE_SERVICE_ACCOUNT_FILE:-/dev/null}

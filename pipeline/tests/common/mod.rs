@@ -182,6 +182,45 @@ async fn template() -> String {
         .clone()
 }
 
+/// A test's database is dropped when the test ends, so the test server's tmpfs holds only
+/// the databases of tests still running. Drop can't await: a thread with its own runtime
+/// does it, and the test waits for it (a failure is reported, not fatal: the server is
+/// thrown away after the run anyway).
+impl Drop for TestDb {
+    fn drop(&mut self) {
+        let name = self.name.clone();
+        let dropped = std::thread::spawn(move || -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| format!("no runtime: {e}"))?;
+            runtime.block_on(async {
+                let server = PgPoolOptions::new()
+                    .max_connections(1)
+                    .connect_with(options("postgres"))
+                    .await
+                    .map_err(|e| format!("cannot connect: {e}"))?;
+                let result = server
+                    .execute(format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)").as_str())
+                    .await;
+                server.close().await;
+                result
+                    .map(|_| ())
+                    .map_err(|e| format!("DROP DATABASE failed: {e}"))
+            })
+        })
+        .join();
+        match dropped {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => eprintln!("test database {} was not dropped: {why}", self.name),
+            Err(panic) => eprintln!(
+                "test database {} was not dropped: the dropping thread panicked: {panic:?}",
+                self.name
+            ),
+        }
+    }
+}
+
 impl TestDb {
     pub async fn new() -> TestDb {
         let template = template().await;
@@ -272,9 +311,9 @@ impl Clock for FakeClock {
     }
 }
 
-/// The configured pipeline with `understand` let through (a stub): for tests of earlier
-/// stages, which then see canonical items reach the published view without waiting for a
-/// person.
+/// The configured pipeline with `understand` and `resolve` (which reads the
+/// understanding) let through (stubs): for tests of earlier stages, which then see
+/// canonical items reach the published view without waiting for a person.
 pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_pipeline::Pipeline {
     use observe_pipeline::State;
     use observe_pipeline::stages::PassThrough;
@@ -284,6 +323,12 @@ pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_p
             "understand",
             State::Canonical,
             State::Understood,
+        )))
+        .unwrap()
+        .replace(std::sync::Arc::new(PassThrough::new(
+            "resolve",
+            State::Understood,
+            State::Resolved,
         )))
         .unwrap()
 }
@@ -339,20 +384,36 @@ pub fn message(model: &str, text: &str, stop_reason: &str) -> serde_json::Value 
     })
 }
 
+/// Answers a request (its headers and JSON body).
+pub type Handler = std::sync::Arc<dyn Fn(&Recorded) -> Canned + Send + Sync>;
+
 impl FakeClaude {
+    /// Answers each request with the next of `responses` (a 500 when they run out).
     pub async fn start(responses: Vec<Canned>) -> FakeClaude {
+        let queue = std::sync::Mutex::new(std::collections::VecDeque::from(responses));
+        FakeClaude::serve(std::sync::Arc::new(move |_: &Recorded| {
+            queue
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| Canned::status(500, vec![]))
+        }))
+        .await
+    }
+
+    /// Answers each request with what `handler` says.
+    pub async fn serve(handler: Handler) -> FakeClaude {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(responses)));
         let seen = requests.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     return;
                 };
-                let (seen, queue) = (seen.clone(), queue.clone());
+                let (seen, handler) = (seen.clone(), handler.clone());
                 tokio::spawn(async move {
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 8192];
@@ -392,12 +453,9 @@ impl FakeClaude {
                         .collect();
                     let body = serde_json::from_slice(&buf[head_end..head_end + length])
                         .unwrap_or(serde_json::Value::Null);
-                    seen.lock().unwrap().push((headers, body));
-                    let canned = queue
-                        .lock()
-                        .unwrap()
-                        .pop_front()
-                        .unwrap_or_else(|| Canned::status(500, vec![]));
+                    let request: Recorded = (headers, body);
+                    let canned = handler(&request);
+                    seen.lock().unwrap().push(request);
                     let body = canned.body.to_string();
                     let mut response = format!(
                         "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
@@ -422,28 +480,21 @@ impl FakeClaude {
     }
 }
 
-/// A copy of the repo's config folder with an llm.yaml pointing at `api_url`, for tests
-/// of the LLM adapter (`extra` is appended as YAML lines, replacing nothing).
-pub fn config_with_llm(name: &str, api_url: &str, cap_usd: f64, retries: u32) -> PathBuf {
-    let from = config_dir();
+/// A copy of the repo's config folder (without the operator's llm.yaml) that a test may edit.
+pub fn scratch_config(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "llm-config-{name}-{}-{}",
+        "config-{name}-{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::SeqCst)
     ));
-    std::fs::create_dir_all(dir.join("admin-units")).unwrap();
-    std::fs::create_dir_all(dir.join("prompts/understand")).unwrap();
-    for file in [
-        "normalizer.yaml",
-        "quality.yaml",
-        "dedupe.yaml",
-        "engine.yaml",
-        "sources.yaml",
-        "admin-units/hcmc-2025.tsv",
-        "prompts/understand/1.md",
-    ] {
-        std::fs::copy(from.join(file), dir.join(file)).unwrap();
-    }
+    copy_tree(&config_dir(), &dir, &dir.join("no-such-file"));
+    dir
+}
+
+/// A copy of the repo's config folder with an llm.yaml pointing at `api_url`, for tests
+/// of the LLM adapter.
+pub fn config_with_llm(name: &str, api_url: &str, cap_usd: f64, retries: u32) -> PathBuf {
+    let dir = scratch_config(name);
     std::fs::write(
         dir.join("llm.yaml"),
         format!(
@@ -462,5 +513,71 @@ tasks:
         ),
     )
     .unwrap();
+    dir
+}
+
+/// A stand-in for Places Text Search answering from the corpus's recordings
+/// (corpus/places/*.json): the recorded response for the recorded `textQuery`, an empty
+/// answer for any other query.
+pub async fn fake_places() -> FakeClaude {
+    let mut answers = std::collections::HashMap::new();
+    for entry in std::fs::read_dir(corpus_dir().join("places")).unwrap() {
+        let path = entry.unwrap().path();
+        let recording: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        answers.insert(
+            recording["request"]["body"]["textQuery"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            recording["response"].clone(),
+        );
+    }
+    FakeClaude::serve(std::sync::Arc::new(move |(_, body): &Recorded| {
+        let answer = body["textQuery"]
+            .as_str()
+            .and_then(|q| answers.get(q).cloned())
+            .unwrap_or_else(|| serde_json::json!({}));
+        Canned {
+            status: 200,
+            headers: vec![],
+            body: answer,
+        }
+    }))
+    .await
+}
+
+/// The recording of a query (corpus/places/<file>.json).
+pub fn places_recording(file: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(corpus_dir().join("places").join(file)).unwrap()).unwrap()
+}
+
+/// A config folder whose places.yaml calls `places_url` with the test key, and (with
+/// `claude_url`) an llm.yaml with the understand and pick_candidate tasks.
+pub fn config_with_places(name: &str, places_url: &str, claude_url: Option<&str>) -> PathBuf {
+    let dir = match claude_url {
+        Some(url) => config_with_llm(name, url, 5.0, 0),
+        None => scratch_config(name),
+    };
+    let places = std::fs::read_to_string(dir.join("places.yaml"))
+        .unwrap()
+        .replace("https://places.googleapis.com", places_url)
+        .replace(
+            "service_account_file_env: GOOGLE_SERVICE_ACCOUNT_FILE",
+            "service_account_file_env: OBSERVE_TEST_NO_SUCH_VARIABLE",
+        )
+        .replace(
+            "api_key_env: GOOGLE_MAPS_API_KEY",
+            "api_key_env: OBSERVE_TEST_PLACES_KEY",
+        )
+        .replace("retries: 2", "retries: 0");
+    std::fs::write(dir.join("places.yaml"), places).unwrap();
+    if claude_url.is_some() {
+        let mut llm = std::fs::read_to_string(dir.join("llm.yaml")).unwrap();
+        llm.push_str(
+            "  pick_candidate: {model: claude-opus-5-5, effort: low, max_tokens: 2000, prompt: '1', confidence_threshold: 0.7}\n",
+        );
+        std::fs::write(dir.join("llm.yaml"), llm).unwrap();
+    }
     dir
 }

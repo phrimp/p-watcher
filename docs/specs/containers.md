@@ -216,6 +216,7 @@ scraping and has no route to `edge`.
   - Facebook cookies: `ingest-cron` and `ops` only
   - Google service account: `pipeline` and `pipeline-ops` only
   - Claude API key (Console): `ANTHROPIC_API_KEY` in the repo's `.env`, passed by Compose to `pipeline` and `pipeline-ops` only (decided 2026-11-11)
+  - Google service account for Places: the key file `.env`'s `GOOGLE_SERVICE_ACCOUNT_FILE` names on the host, mounted as the `google_service_account` secret into `pipeline` and `pipeline-ops` only (slice 2.8); unset, an empty file is mounted and Places is off (or uses `GOOGLE_MAPS_API_KEY` from `.env`)
 - **`credential_ref`** stores the container path, which keeps the absolute-path rule.
 - **Writable scraper state moves out of the secrets folder.** The Facebook library's state
   file currently sits next to the cookies, which a read-only mount would break. It moves

@@ -1,0 +1,49 @@
+{
+  "captured_at": "2026-11-11T10:10:04Z",
+  "query": "cầu Thủ Thiêm",
+  "request": {
+    "body": {
+      "languageCode": "vi",
+      "locationRestriction": {
+        "rectangle": {
+          "high": {
+            "latitude": 11.6,
+            "longitude": 107.6
+          },
+          "low": {
+            "latitude": 10.3,
+            "longitude": 106.3
+          }
+        }
+      },
+      "pageSize": 5,
+      "regionCode": "vn",
+      "textQuery": "cầu Thủ Thiêm, Thành phố Hồ Chí Minh"
+    },
+    "field_mask": "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+    "url": "https://places.googleapis.com/v1/places:searchText"
+  },
+  "response": {
+    "places": [
+      {
+        "displayName": {
+          "languageCode": "vi",
+          "text": "Cầu Thủ Thiêm"
+        },
+        "formattedAddress": "QPP9+C86, Nguyễn Cơ Thạch, Thạnh Mỹ Tây, Hồ Chí Minh",
+        "id": "ChIJYeJIPQAvdTERD2OFN94rRd4",
+        "location": {
+          "latitude": 10.7860269,
+          "longitude": 106.7182701
+        },
+        "types": [
+          "bridge",
+          "transportation_service",
+          "point_of_interest",
+          "establishment"
+        ]
+      }
+    ]
+  },
+  "status_code": 200
+}

@@ -49,8 +49,9 @@ pub struct Ask<'a> {
     pub suggestion: Option<&'a serde_json::Value>,
 }
 
-/// Asks a person about an item, unless the question is already open. Runs in the stage's
-/// transaction.
+/// Asks a person about an item. A question already open for it is brought up to date
+/// (a replay may see other candidates or text), keeping when it was first asked. Runs in
+/// the stage's transaction.
 pub async fn ask(conn: &mut PgConnection, question: Ask<'_>, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
     let Ask {
         task,
@@ -63,7 +64,9 @@ pub async fn ask(conn: &mut PgConnection, question: Ask<'_>, now: DateTime<Utc>)
     sqlx::query(
         "INSERT INTO pipeline.review_queue (task, raw_item_id, signature, input, reason, suggestion, created_at)
          VALUES ($1, $2, $3, $4, $5, $7, $6)
-         ON CONFLICT (task, raw_item_id) WHERE answered_at IS NULL AND withdrawn_at IS NULL DO NOTHING",
+         ON CONFLICT (task, raw_item_id) WHERE answered_at IS NULL AND withdrawn_at IS NULL
+         DO UPDATE SET signature = EXCLUDED.signature, input = EXCLUDED.input, reason = EXCLUDED.reason,
+             suggestion = EXCLUDED.suggestion",
     )
     .bind(task)
     .bind(raw_item_id)
@@ -106,6 +109,7 @@ pub async fn get(pool: &PgPool, id: i64) -> Result<Question, ReviewError> {
 fn stage_input(task: &str) -> Option<&'static str> {
     match task {
         "understand" => Some("canonical"),
+        "pick_candidate" => Some("understood"),
         _ => None,
     }
 }
@@ -125,20 +129,27 @@ pub async fn answer(
         _ => return Err(ReviewError::NoAuthor),
     }
     let mut tx = pool.begin().await?;
-    let row: Option<(String, i64, String)> = sqlx::query_as(
-        "SELECT task, raw_item_id, signature FROM pipeline.review_queue
+    let row: Option<(String, i64, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT task, raw_item_id, signature, input FROM pipeline.review_queue
           WHERE id = $1 AND answered_at IS NULL AND withdrawn_at IS NULL FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((task, raw_item_id, signature)) = row else {
+    let Some((task, raw_item_id, signature, input)) = row else {
         return Err(ReviewError::NoSuchQuestion(id));
     };
     let back_to = stage_input(&task).ok_or_else(|| ReviewError::UnknownTask(task.clone()))?;
     let checked = match task.as_str() {
         "understand" => serde_json::to_value(Understanding::from_answer(answer)?)
             .map_err(|e| AnswerError(e.to_string()))?,
+        // {"answer": "candidate", "candidate": n} (n from the question's list), or
+        // {"answer": "none"} / {"answer": "not_in_city"}.
+        "pick_candidate" => {
+            let offered = input["candidates"].as_array().map_or(0, Vec::len);
+            serde_json::to_value(crate::resolve::Pick::from_answer(answer, offered).map_err(AnswerError)?)
+                .map_err(|e| AnswerError(e.to_string()))?
+        }
         other => return Err(ReviewError::UnknownTask(other.to_string())),
     };
     sqlx::query(

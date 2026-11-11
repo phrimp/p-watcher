@@ -55,6 +55,8 @@ services:
       OBSERVE_CONFIG_DIR: /src/config
       # A fake key for the LLM adapter tests (they call a local stand-in, never the API).
       OBSERVE_TEST_LLM_KEY: test-key-not-real
+      # The Places stand-in's key (tests write a places.yaml naming this variable).
+      OBSERVE_TEST_PLACES_KEY: test-places-key-not-real
     volumes:
       - ./pipeline:/src/pipeline:ro
       - ./db:/src/db:ro

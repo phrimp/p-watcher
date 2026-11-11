@@ -48,3 +48,11 @@ tasks:
     prompt:
     # Below this confidence (0-1) the answer goes to human review as a suggestion.
     confidence_threshold:
+  # Optional: the place resolver's choice among Places candidates. Without it, a person
+  # picks. The same fields; prompts in config/prompts/pick_candidate/<prompt>.md.
+  pick_candidate:
+    model:
+    effort:
+    max_tokens:
+    prompt:
+    confidence_threshold:

@@ -183,6 +183,12 @@ fixtures:
     id: places-bach-dang-20261106
     path: places/bach-dang.json
     quirks: ["Q1 / Thủ Dầu Một duplicate: 'Công Viên Bạch Đằng' in Thủ Dầu Một first, 'Công viên Bến Bạch Đằng' (Sài Gòn ward) 4th, plus Tân Uyên and Bình Thạnh hits"]
+  - <<: *places
+    id: places-cau-thu-thiem-20261111
+    path: places/cau-thu-thiem.json
+    captured_at: "2026-11-11T10:10:04Z"
+    quirks: [a single bridge result whose address is a plus code (QPP9+C86) with the new ward name]
+    notes: Recorded by `observe-pipeline places record` (the Rust resolver's request, service-account OAuth); same format as the other places recordings.
   # --- Golden set: labels in the shape of the pipeline's `understand` output
   - &golden
     id: golden-rss-vnexpress-20261106

@@ -295,6 +295,8 @@ struct Run<'a> {
     settings: &'a LlmSettings,
     normalizer: &'a Normalizer,
     now: DateTime<Utc>,
+    /// `understand/<version>`, as recorded on each call.
+    prompt_version: String,
     /// What today's calls have cost so far, this run's included: no call once it reaches
     /// the daily cap, so an eval can't leave the live pipeline without budget.
     spent: std::sync::Mutex<f64>,
@@ -315,6 +317,8 @@ impl Run<'_> {
             task: EVAL_TASK,
             raw_item_id: None,
             settings: self.settings,
+            model: &self.settings.understand.model,
+            prompt_version: &self.prompt_version,
             response,
             latency_ms,
             outcome,
@@ -350,6 +354,7 @@ pub async fn run(
         settings,
         normalizer,
         now,
+        prompt_version: settings.understand_version(),
         spent: std::sync::Mutex::new(crate::llm::spent_today(pool, now).await?),
     };
     let shared = &shared;

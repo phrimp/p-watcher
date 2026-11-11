@@ -92,7 +92,10 @@ pub struct LlmSettings {
     pub prices: BTreeMap<String, Prices>,
     pub understand: TaskSettings,
     pub understand_prompt: String,
-    /// Hash of the parsed settings and the prompt (recorded on every call).
+    /// The `pick_candidate` task (place resolver), when llm.yaml has it: its settings and
+    /// prompt. Without it, candidates go straight to a person.
+    pub pick_candidate: Option<(TaskSettings, String)>,
+    /// Hash of the parsed settings and the prompts (recorded on every call).
     pub hash: String,
     /// config/llm.yaml: prompts are read from its folder's `prompts/`.
     pub path: PathBuf,
@@ -169,7 +172,12 @@ impl LlmSettings {
             }
         }
         let understand_prompt = read_prompt(path, "understand", &understand.prompt)?;
-        let hash = settings_hash(path, &file, &[understand_prompt.as_bytes()])?;
+        let pick_candidate = match file.tasks.get("pick_candidate") {
+            Some(task) => Some((task.clone(), read_prompt(path, "pick_candidate", &task.prompt)?)),
+            None => None,
+        };
+        let pick_prompt = pick_candidate.as_ref().map(|(_, p)| p.as_bytes()).unwrap_or(b"");
+        let hash = settings_hash(path, &file, &[understand_prompt.as_bytes(), pick_prompt])?;
         Ok(LlmSettings {
             enabled: file.enabled,
             api_url: file.api_url.trim_end_matches('/').to_string(),
@@ -180,6 +188,7 @@ impl LlmSettings {
             prices: file.prices,
             understand,
             understand_prompt,
+            pick_candidate,
             hash,
             path: path.to_path_buf(),
         })
@@ -244,6 +253,13 @@ impl LlmSettings {
 
     pub fn understand_version(&self) -> String {
         format!("understand/{}", self.understand.prompt)
+    }
+
+    /// `pick_candidate/<prompt>`, when the task is configured.
+    pub fn pick_version(&self) -> Option<String> {
+        self.pick_candidate
+            .as_ref()
+            .map(|(task, _)| format!("pick_candidate/{}", task.prompt))
     }
 
     /// The call's cost from the configured prices (the model asked, if the answering one
@@ -531,23 +547,27 @@ pub fn item_block(item: &ItemForLlm<'_>) -> String {
         .unwrap_or_else(|| "unknown".into());
     format!(
         "<item>\nsource: {}\npublished: {published}\ntext:\n{}\n</item>",
-        escape_item_tags(item.source_id),
-        escape_item_tags(&crate::normalize::mask_personal(item.text))
+        escape_tags(item.source_id),
+        escape_tags(&crate::normalize::mask_personal(item.text))
     )
 }
 
-/// `<item…` / `</item…` (whitespace allowed around the `/`, any case) become `<_item…` /
-/// `<_/item…`.
-fn escape_item_tags(text: &str) -> String {
+/// The tags that delimit data in our requests.
+const DATA_TAGS: [&str; 3] = ["item", "mention", "candidates"];
+
+/// Data can't open or close one of our data tags: `<item…` / `</item…` (and `mention`,
+/// `candidates`; whitespace allowed around the `/`, any case) become `<_item…` / `<_/item…`.
+pub fn escape_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (i, c) in text.char_indices() {
         out.push(c);
         if c == '<' {
             let rest = text[i + 1..].trim_start();
             let rest = rest.strip_prefix('/').map(str::trim_start).unwrap_or(rest);
-            let starts_tag = rest
-                .get(..4)
-                .is_some_and(|word| word.eq_ignore_ascii_case("item"));
+            let starts_tag = DATA_TAGS.iter().any(|tag| {
+                rest.get(..tag.len())
+                    .is_some_and(|word| word.eq_ignore_ascii_case(tag))
+            });
             if starts_tag {
                 out.push('_');
             }
@@ -589,7 +609,27 @@ pub fn understand_request(
     item: &str,
     retry: Option<(&str, &str)>,
 ) -> serde_json::Value {
-    let mut messages = vec![serde_json::json!({"role": "user", "content": item})];
+    task_request(
+        settings,
+        &settings.understand,
+        &settings.understand_prompt,
+        understand_schema(),
+        item,
+        retry,
+    )
+}
+
+/// The Messages request for a task: its prompt as the cached system block, `user` (the
+/// data) as the message, the task's JSON schema as the output format.
+pub fn task_request(
+    settings: &LlmSettings,
+    task: &TaskSettings,
+    prompt: &str,
+    schema: serde_json::Value,
+    user: &str,
+    retry: Option<(&str, &str)>,
+) -> serde_json::Value {
+    let mut messages = vec![serde_json::json!({"role": "user", "content": user})];
     if let Some((previous, problem)) = retry {
         messages.push(serde_json::json!({"role": "assistant", "content": previous}));
         messages.push(serde_json::json!({"role": "user", "content": format!(
@@ -597,13 +637,13 @@ pub fn understand_request(
         )}));
     }
     let mut body = serde_json::json!({
-        "model": settings.understand.model,
-        "max_tokens": settings.understand.max_tokens,
-        "system": [{"type": "text", "text": settings.understand_prompt, "cache_control": {"type": "ephemeral"}}],
+        "model": task.model,
+        "max_tokens": task.max_tokens,
+        "system": [{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}],
         "messages": messages,
         "output_config": {
-            "effort": settings.understand.effort,
-            "format": {"type": "json_schema", "schema": understand_schema()}
+            "effort": task.effort,
+            "format": {"type": "json_schema", "schema": schema}
         }
     });
     if settings.refusal_fallback {
@@ -614,9 +654,9 @@ pub fn understand_request(
 
 /// What a response says.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Reply {
+pub enum Reply<T = Understanding> {
     /// A usable answer and the confidence the model gave it.
-    Answer(Understanding, f64),
+    Answer(T, f64),
     /// The model declined (stop_reason refusal).
     Refused,
     /// Not usable: the text, and what is wrong with it.
@@ -628,9 +668,27 @@ pub enum Reply {
 /// mentions of places the item really names). `item_texts` are the item's texts a place
 /// may be written as (as written, and with abbreviations expanded), folded.
 pub fn parse_understanding(response: &serde_json::Value, item_texts: &[&str]) -> Reply {
+    let (text, fields, confidence) = match read_answer(response) {
+        Ok(read) => read,
+        Err(reply) => return reply,
+    };
+    let answer = match Understanding::from_answer(&fields) {
+        Ok(answer) => answer,
+        Err(err) => return Reply::Invalid(text, err.to_string()),
+    };
+    let named = |place: &str| item_texts.iter().any(|text| names_in(place, text));
+    if let Some(Mention { place, .. }) = answer.mentions.iter().find(|m| !named(&m.place)) {
+        return Reply::Invalid(text, format!("the item does not name the place {place:?}"));
+    }
+    Reply::Answer(answer, confidence)
+}
+
+/// What every task's response goes through: the stop reason, the text as JSON, and a
+/// confidence from 0 to 1. Ok: the text, the answer's other fields, the confidence.
+pub fn read_answer<T>(response: &serde_json::Value) -> Result<(String, serde_json::Value, f64), Reply<T>> {
     let stop = response["stop_reason"].as_str().unwrap_or("");
     if stop == "refusal" {
-        return Reply::Refused;
+        return Err(Reply::Refused);
     }
     let text: String = response["content"]
         .as_array()
@@ -644,28 +702,26 @@ pub fn parse_understanding(response: &serde_json::Value, item_texts: &[&str]) ->
         })
         .unwrap_or_default();
     if stop == "max_tokens" {
-        return Reply::Invalid(text, "the answer was cut off at max_tokens".into());
+        return Err(Reply::Invalid(
+            text,
+            "the answer was cut off at max_tokens".into(),
+        ));
     }
     let value: serde_json::Value = match serde_json::from_str(text.trim()) {
         Ok(value) => value,
-        Err(err) => return Reply::Invalid(text, format!("not JSON: {err}")),
+        Err(err) => return Err(Reply::Invalid(text, format!("not JSON: {err}"))),
     };
     let Some(confidence) = value["confidence"].as_f64().filter(|c| (0.0..=1.0).contains(c)) else {
-        return Reply::Invalid(text, "confidence must be a number from 0 to 1".into());
+        return Err(Reply::Invalid(
+            text,
+            "confidence must be a number from 0 to 1".into(),
+        ));
     };
-    let mut fields = value.clone();
+    let mut fields = value;
     if let Some(object) = fields.as_object_mut() {
         object.remove("confidence");
     }
-    let answer = match Understanding::from_answer(&fields) {
-        Ok(answer) => answer,
-        Err(err) => return Reply::Invalid(text, err.to_string()),
-    };
-    let named = |place: &str| item_texts.iter().any(|text| names_in(place, text));
-    if let Some(Mention { place, .. }) = answer.mentions.iter().find(|m| !named(&m.place)) {
-        return Reply::Invalid(text, format!("the item does not name the place {place:?}"));
-    }
-    Reply::Answer(answer, confidence)
+    Ok((text, fields, confidence))
 }
 
 /// Every word of the place appears among the item's words (accents and case aside).
@@ -691,6 +747,9 @@ pub struct CallRecord<'a> {
     /// The item, if the call was about one in the pipeline.
     pub raw_item_id: Option<i64>,
     pub settings: &'a LlmSettings,
+    /// The model asked and the prompt version (`understand/2`).
+    pub model: &'a str,
+    pub prompt_version: &'a str,
     pub response: Option<&'a Response>,
     pub latency_ms: i64,
     /// ok | unsure | invalid | refused | error
@@ -703,8 +762,18 @@ impl LlmSettings {
     /// A response's cost: the answering model's prices (the model asked, if that one has
     /// none of its own).
     pub fn cost_of(&self, response: &Response) -> f64 {
-        let model = response.body["model"].as_str().unwrap_or(&self.understand.model);
-        self.cost(model, &Usage::of(&response.body))
+        self.cost_for(&self.understand.model, response)
+    }
+
+    /// The same, for a call that asked `asked`.
+    pub fn cost_for(&self, asked: &str, response: &Response) -> f64 {
+        let answered = response.body["model"].as_str().unwrap_or(asked);
+        let priced = if self.prices.contains_key(answered) {
+            answered
+        } else {
+            asked
+        };
+        self.cost(priced, &Usage::of(&response.body))
     }
 }
 
@@ -722,15 +791,15 @@ pub async fn record_call(pool: &sqlx::PgPool, call: &CallRecord<'_>) -> Result<(
     )
     .bind(call.task)
     .bind(call.raw_item_id)
-    .bind(&call.settings.understand.model)
+    .bind(call.model)
     .bind(call.response.and_then(|r| r.body["model"].as_str()))
-    .bind(call.settings.understand_version())
+    .bind(call.prompt_version)
     .bind(&call.settings.hash)
     .bind(small(usage.input))
     .bind(small(usage.output))
     .bind(small(usage.cache_read))
     .bind(small(usage.cache_write))
-    .bind(call.response.map(|r| call.settings.cost_of(r)).unwrap_or(0.0))
+    .bind(call.response.map(|r| call.settings.cost_for(call.model, r)).unwrap_or(0.0))
     .bind(small(call.latency_ms))
     .bind(call.response.and_then(|r| r.body["stop_reason"].as_str()))
     .bind(call.outcome)
@@ -754,4 +823,141 @@ pub async fn spent_today(
         .bind(day_start)
         .fetch_one(pool)
         .await
+}
+
+/// One question to the LLM for a task (the call, its records and one retry of an invalid
+/// answer).
+pub struct Question<'a> {
+    /// The task recorded on each call (`pick_candidate`).
+    pub record_task: &'a str,
+    pub raw_item_id: Option<i64>,
+    pub task: &'a TaskSettings,
+    pub prompt: &'a str,
+    /// `pick_candidate/1`
+    pub prompt_version: &'a str,
+    pub schema: serde_json::Value,
+    /// The data, already masked and escaped.
+    pub user: &'a str,
+    pub now: chrono::DateTime<chrono::Utc>,
+}
+
+/// What the LLM made of a question.
+#[derive(Debug)]
+pub enum Asked<T> {
+    /// An answer at or above the task's confidence threshold, and who gave it
+    /// (`llm:<model>@<prompt version>`).
+    Sure {
+        answer: T,
+        confidence: f64,
+        by: String,
+    },
+    /// An answer below the threshold: for a person, as a suggestion.
+    Unsure {
+        answer: T,
+        confidence: f64,
+    },
+    Refused,
+    /// Invalid twice: what was wrong the second time.
+    Invalid(String),
+    /// The call failed (after the client's retries).
+    Failed(CallError),
+}
+
+/// Asks, records every call in `pipeline.llm_calls` (on the pool: outside any stage
+/// transaction), and retries an invalid answer once with what was wrong.
+pub async fn ask<T>(
+    pool: &sqlx::PgPool,
+    client: &ClaudeClient,
+    settings: &LlmSettings,
+    question: &Question<'_>,
+    parse: impl Fn(&serde_json::Value) -> Reply<T>,
+) -> Result<Asked<T>, sqlx::Error> {
+    let mut retry: Option<(String, String)> = None;
+    loop {
+        let body = task_request(
+            settings,
+            question.task,
+            question.prompt,
+            question.schema.clone(),
+            question.user,
+            retry.as_ref().map(|(t, p)| (t.as_str(), p.as_str())),
+        );
+        let started = std::time::Instant::now();
+        let result = client.messages(settings, &body).await;
+        let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let record = |response, outcome, error| AskCall {
+            pool,
+            settings,
+            question,
+            response,
+            latency_ms,
+            outcome,
+            error,
+        };
+        let response = match result {
+            Ok(response) => response,
+            Err(err) => {
+                record(None, "error", Some(err.to_string())).write().await?;
+                return Ok(Asked::Failed(err));
+            }
+        };
+        match parse(&response.body) {
+            Reply::Answer(answer, confidence) => {
+                if confidence >= question.task.confidence_threshold {
+                    record(Some(&response), "ok", None).write().await?;
+                    let model = response.body["model"].as_str().unwrap_or(&question.task.model);
+                    let by = format!("llm:{model}@{}", question.prompt_version);
+                    return Ok(Asked::Sure {
+                        answer,
+                        confidence,
+                        by,
+                    });
+                }
+                record(Some(&response), "unsure", None).write().await?;
+                return Ok(Asked::Unsure { answer, confidence });
+            }
+            Reply::Refused => {
+                record(Some(&response), "refused", None).write().await?;
+                return Ok(Asked::Refused);
+            }
+            Reply::Invalid(text, problem) => {
+                record(Some(&response), "invalid", Some(problem.clone()))
+                    .write()
+                    .await?;
+                if retry.is_some() {
+                    return Ok(Asked::Invalid(problem));
+                }
+                retry = Some((text, problem));
+            }
+        }
+    }
+}
+
+/// A call of [`ask`], to record.
+struct AskCall<'a> {
+    pool: &'a sqlx::PgPool,
+    settings: &'a LlmSettings,
+    question: &'a Question<'a>,
+    response: Option<&'a Response>,
+    latency_ms: i64,
+    outcome: &'static str,
+    error: Option<String>,
+}
+
+impl AskCall<'_> {
+    async fn write(self) -> Result<(), sqlx::Error> {
+        let call = CallRecord {
+            task: self.question.record_task,
+            raw_item_id: self.question.raw_item_id,
+            settings: self.settings,
+            model: &self.question.task.model,
+            prompt_version: self.question.prompt_version,
+            response: self.response,
+            latency_ms: self.latency_ms,
+            outcome: self.outcome,
+            error: self.error.as_deref(),
+            called_at: self.question.now,
+        };
+        record_call(self.pool, &call).await
+    }
 }

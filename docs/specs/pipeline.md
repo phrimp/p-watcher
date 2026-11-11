@@ -532,6 +532,41 @@ other candidate rule; the LLM's model id is the rule's author.
 
 **Cache:** Places responses are cached by query; misses expire after 1 day.
 
+**Built so far (slice 2.8):** the `resolve` stage (understood → resolved | in_review),
+`config/places.yaml`, tables `places`, `places_cache` and `mentions`. Per mention:
+1. `reference` mentions are left unresolved.
+2. An active alias answers: a rule of kind `alias`, task `pick_candidate`, id
+   `alias:<folded place>|<folded district>`, output a place id, `not_in_city` or `none`.
+   Only a person's pick makes one (story 36: rules nobody saw don't act alone).
+3. A person's answer to this item's question, applied to the candidates the question
+   showed (not a fresh search, and with Places off too); it becomes the alias.
+4. The LLM's earlier pick for the same wording (an example of task `pick_candidate`,
+   signature the alias key, output with what it resolved to): reused with no call.
+5. Places (query: place, district, city). Nothing in the bounds: unresolved
+   (`places:none`; an unknown or misspelt name is neither a pin nor proof it is
+   elsewhere). For an area mention, the area result named as the mention without its
+   unit word ("xã Bình Khánh" → "Bình Khánh"); otherwise the prototype's matching, and
+   when the matching candidates lie within `same_place_within_m` (500 m: Hàng Xanh's
+   corners are 400 m apart) the first is the place.
+6. Otherwise `pick_candidate`: the LLM when llm.yaml has the task (prompt
+   `config/prompts/pick_candidate/1.md`; candidates as name | address | types), else
+   a person (`review answer` with `{"answer": "candidate", "candidate": n}`,
+   `{"answer": "none"}` or `{"answer": "not_in_city"}`). One question per item at a time;
+   a replay refreshes an open question.
+
+Areas are keyed by the unit's name (`area:binh khanh`) and drawn as circles of the ward
+radius (the district radius only when the mention says quận/huyện/thành phố/thị xã;
+since 2025 the city's units are wards and communes). Places is off without usable
+credentials (none set, an empty or broken key file: logged, the rest of the pipeline
+runs): mentions are then resolved by aliases and earlier picks only, the rest stay
+unresolved as `places_off` until a replay. Places auth: a service-account JWT exchanged
+for an access token (crate `jsonwebtoken` 9, RS256 with ring, chosen over `gcp_auth` for
+its small tree; the exchange itself is our own few lines), refreshed a minute before
+expiry and dropped on a 401; or an API key. `observe-pipeline places record <place>
+[--district] --out FILE` captures a recording in the corpus's format. Not yet: old ↔ new
+administrative names in the query, candidate distances, recorded real LLM picks, a
+Places spend record, the `mentions` excerpt and weight (slice 2.10).
+
 ### Story assembler
 
 **Candidate stories for a canonical item:** live stories that share a site, segment or
