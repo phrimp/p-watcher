@@ -47,6 +47,11 @@ pub enum EvalError {
     #[error("no golden item to evaluate")]
     Empty,
     #[error(
+        "--only-checked: no golden item is checked by a person yet; after checking an item \
+         against docs/understand-guide.md, set its human_checked: true in corpus/golden/*.yaml"
+    )]
+    NoneChecked,
+    #[error(
         "today's LLM spending is US${spent:.4} of the US${cap:.4} cap; this run would add about \
          US${estimate:.4}: raise daily_spend_cap_usd in llm.yaml, or run fewer items (--sample)"
     )]
@@ -881,7 +886,11 @@ pub async fn command(
     }
     let items = select(items, options);
     if items.is_empty() {
-        return Err(EvalError::Empty);
+        return Err(if options.only_checked {
+            EvalError::NoneChecked
+        } else {
+            EvalError::Empty
+        });
     }
     let estimate = estimate(pool, &settings, &items).await?;
     let spent = crate::llm::spent_today(pool, now).await?;

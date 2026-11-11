@@ -311,3 +311,21 @@ async fn an_eval_with_llm_yamls_own_settings_records_their_hash() {
         .unwrap();
     assert_eq!(recorded, settings.hash);
 }
+
+#[tokio::test]
+async fn only_checked_with_nothing_checked_says_how_to_mark_an_item_checked() {
+    let db = TestDb::new().await;
+    let claude = FakeClaude::start(vec![]).await;
+    let config = config_with_llm("eval-checked", &claude.url, 5.0, 0);
+    let corpora = public(corpus_with("checked", &[QL22]));
+    let only_checked = EvalOptions {
+        only_checked: true,
+        ..options()
+    };
+
+    let err = eval(&db, &config, &corpora, &only_checked, false)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, EvalError::NoneChecked), "{err}");
+    assert!(err.to_string().contains("human_checked: true"));
+}
