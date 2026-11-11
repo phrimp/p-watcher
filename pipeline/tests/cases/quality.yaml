@@ -1,0 +1,173 @@
+# Quality-gate cases (seam 3): an item's text goes through the normalizer and the gate,
+# with the repo's config/normalizer.yaml and config/quality.yaml; the verdict comes out.
+# Verdicts are labelled by hand from what the text is, not computed.
+#
+# Real cases quote public inbox rows of the stage-1 soak (ingest.raw_items id, real times,
+# their source's scope in config/sources.yaml); format cases are built where no real
+# sample exists. The 2026-11-03 Facebook search results (ads with phone numbers) are in
+# corpus-local/quality/cases.yaml and run when it is mounted.
+#
+# Fields: title, text, published_at, fetched_at, scope (city | national).
+# expect: verdict (accepted | quarantined); reasons: codes that must be among the
+# verdict's reasons (an accepted item has none); optional ad_signals (exact, sorted).
+
+- name: a city headline from a national outlet
+  source: rss.tuoitre.thoi-su raw_items 62
+  title: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch
+  text: Các xã Bà Điểm, Hóc Môn và Xuân Thới Sơn (TP.HCM) đang cùng nhau nỗ lực đẩy nhanh tiến độ giải phóng mặt bằng dự án nâng cấp quốc lộ 22.
+  published_at: 2026-11-06T03:26:00Z
+  fetched_at: 2026-11-06T05:16:19Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: []
+
+- name: a city ward is a city hint
+  source: fb.tintucvtv24 raw_items 364 (its second item)
+  text: Công an TP. Hồ Chí Minh phát hiện 14 người nước ngoài lập sàn chứng khoán ảo để lừa đảo tại phường Tân Mỹ
+  published_at: 2026-11-09T00:32:06Z
+  fetched_at: 2026-11-09T09:05:34Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: city news, but four days old when fetched
+  source: rss.vnexpress.thoi-su raw_items 12 (title)
+  title: Mỗi ngày TP HCM cần thu hơn 3.900 tỷ đồng
+  published_at: 2026-11-05T09:01:31Z
+  fetched_at: 2026-11-09T05:30:04Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [stale]
+
+- name: emoji only
+  source: fb.thongtinchinhphu raw_items 453
+  text: ‼️ 📛
+  published_at: 2026-11-09T07:47:12Z
+  fetched_at: 2026-11-09T09:00:40Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [empty, too_short]
+
+- name: an alert for another province
+  source: fb.thongtinchinhphu raw_items 352
+  text: 🌊 📈 AI ĐANG Ở THANH HÓA CHÚ Ý!
+  published_at: 2026-11-09T02:44:51Z
+  fetched_at: 2026-11-09T09:00:40Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [out_of_scope]
+
+- name: a theft in Hanoi; an amount in a news story is not a price
+  source: fb.tintucvtv24 raw_items 406
+  text: Bắt đối tượng trộm nhiều điện thoại với tổng trị giá hơn 338 triệu đồng tại một siêu thị điện máy ở TP. Hà Nội
+  published_at: 2026-11-09T05:00:53Z
+  fetched_at: 2026-11-10T02:46:33Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [out_of_scope]
+    ad_signals: []
+
+- name: a city source needs no hint
+  source: format (the text of raw_items 769, fb.tintucvtv24, as if a city page posted it)
+  text: Đây là biểu tượng của sự ấm áp
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: city
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: the same text from a national source has no city hint
+  source: format (the text of raw_items 769, fb.tintucvtv24)
+  text: Đây là biểu tượng của sự ấm áp
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [out_of_scope]
+
+- name: published after it was fetched
+  source: format (raw_items 62 title, published an hour after the fetch)
+  title: Gỡ từng nút thắt, mặt bằng dự án quốc lộ 22 TP.HCM dần liền mạch
+  published_at: 2026-11-06T06:16:19Z
+  fetched_at: 2026-11-06T05:16:19Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [future_time]
+
+- name: one ad signal alone (a hotline in a city notice) is not an ad
+  source: format (a city notice with a hotline number, as departments publish them)
+  text: Sở Xây dựng Thành phố Hồ Chí Minh công bố đường dây nóng 1900 1234 tiếp nhận phản ánh về ngập nước
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: [phone]
+
+- name: two signals make an ad
+  source: format (a sale post in the style of the 2026-11-03 search results)
+  text: Cần bán xe máy Vision 2020 ở Quận Bình Thạnh, giá 18tr, xe đẹp đi kỹ
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [ad]
+    ad_signals: [price, sale]
+
+- name: spam
+  source: format (a giveaway lure of the kind seen on pages)
+  text: Nhận quà miễn phí tại Thành phố Hồ Chí Minh, click vào link dưới đây để nhận ngay
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [spam]
+
+- name: a city landmark is a city hint
+  source: rss.vnexpress.thoi-su (a live headline of 2026-11-10, first sentence)
+  title: Nghiên cứu phát triển đô thị nén hơn 108 ha ở Hàng Xanh
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: a city ward's name used in another province is not a city hint
+  source: rss.tuoitre.thoi-su raw_items 575 (phường Phú Lợi of Cần Thơ, formerly Sóc Trăng; the city's Phú Lợi is in Thủ Dầu Một)
+  title: Cơ bản hoàn thành công viên có tượng giáo sư Lương Định Của ở Cần Thơ
+  text: Công việc 30-4 ở phường Phú Lợi đã hoàn thành, mở rộng thêm không gian phục vụ nhu cầu vui chơi, giải trí, tập thể dục của người dân TP Sóc Trăng cũ.
+  published_at: 2026-11-09T11:17:00Z
+  fetched_at: 2026-11-10T06:10:02Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [out_of_scope]
+
+- name: the city's own Phú Lợi, with the city named
+  source: rss.tuoitre.thoi-su raw_items 896
+  title: Triển khai xác định ranh mốc thu hồi đất làm metro số 2 Thủ Dầu Một - TP.HCM
+  text: UBND phường Phú Lợi (TP.HCM) phối hợp với các đơn vị liên quan bàn giao hồ sơ, xác định ranh mốc thu hồi đất phục vụ dự án metro số 2 TP Thủ Dầu Một - TP.HCM.
+  published_at: 2026-11-10T13:00:00Z
+  fetched_at: 2026-11-11T05:10:03Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: a notice with a hotline and "liên hệ" is not an ad
+  source: format (how police and traffic notices give a hotline; code review finding)
+  text: Công an Thành phố Hồ Chí Minh đề nghị người dân phát hiện vi phạm liên hệ đường dây nóng 0283 829 1234
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: [phone]

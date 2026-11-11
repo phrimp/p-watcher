@@ -108,6 +108,7 @@ in `sources.yaml`. Nothing downstream changes.
 
 - **Source registry**:
   - Loads and validates `sources.yaml`, and answers "what is source X's config".
+  - Two fields are for the pipeline only: `trust` (required) and `scope` (`city` or `national`, optional, default `national`).
   - Re-read at the start of every job, with no long-lived process.
   - Invalid YAML fails loudly. The cron-sync module keeps the last good crontab.
 - **Cron sync**:

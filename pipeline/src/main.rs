@@ -60,6 +60,12 @@ enum Command {
         #[arg(long)]
         reason: String,
     },
+    /// Per-source figures: accepted share and quarantine reasons.
+    Metrics {
+        /// Days to cover, today included (Ho Chi Minh City days); at least 1.
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i32).range(1..))]
+        days: i32,
+    },
     /// Exit 0 when the database is reachable and migrated far enough (container health check).
     Health,
 }
@@ -141,6 +147,13 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             };
             let reset = replay(&Pipeline::with_config(config_dir)?, &pool, &range, &SystemClock).await?;
             println!("observe-pipeline: replay from {stage}: {reset} items reset");
+            Ok(())
+        }
+        Command::Metrics { days } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            let figures = observe_pipeline::metrics::source_figures(&pool, days).await?;
+            print!("{}", observe_pipeline::metrics::render(&figures, days));
             Ok(())
         }
         Command::Health => {

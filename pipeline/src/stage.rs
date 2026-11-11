@@ -34,15 +34,35 @@ impl From<sqlx::Error> for StageError {
     }
 }
 
+/// What a stage did with an item: the state to move it to, and the version of the stage
+/// (its code and settings) that decided it, as recorded in the item's lineage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Done {
+    pub to: State,
+    pub version: String,
+}
+
+impl Done {
+    pub fn new(to: State, version: impl Into<String>) -> Done {
+        Done {
+            to,
+            version: version.into(),
+        }
+    }
+}
+
 #[async_trait]
 pub trait Stage: Send + Sync {
     fn name(&self) -> &str;
-    fn version(&self) -> &str;
+    /// The version in force now. It may change while running (a stage whose settings
+    /// reload); the version recorded on an item is the one its `process` returns.
+    fn version(&self) -> String;
     fn input(&self) -> State;
     fn outputs(&self) -> &[State];
 
     /// Process one item inside the runner's transaction (`conn`): write the stage's output
-    /// keyed by the item, and return the state to move it to (one of `outputs`). Whatever
-    /// it wrote is rolled back if it returns an error or panics.
-    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<State, StageError>;
+    /// keyed by the item, and return the state to move it to (one of `outputs`) with the
+    /// version that decided it. Whatever it wrote is rolled back if it returns an error or
+    /// panics.
+    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError>;
 }

@@ -96,6 +96,8 @@ def test_disabling_a_source_removes_its_line_and_keeps_lines_around_the_block():
         ("    trust: official\n", "    trust: government\n", "source 'fb.thongtinchinhphu': field 'trust'"),
         # unknown platform
         ("    platform: web\n", "    platform: scrapling\n", "source 'web.vovgiaothong': field 'platform'"),
+        # scope outside city / national
+        ("    trust: community\n    scope: city\n", "    trust: community\n    scope: district\n", "source 'fb.sgct1': field 'scope'"),
         # interval as a string
         (
             "    ref: thongtinchinhphu\n    interval_minutes: 30\n",
@@ -125,6 +127,16 @@ def test_invalid_sources_yaml_is_rejected_with_source_and_field_and_old_block_ke
 
     with pytest.raises(CronSyncError, match=re.escape(message)):
         sync_crontab(broken, good, SETTINGS)
+
+
+def test_scope_is_city_only_where_set_and_national_by_default():
+    from observe.ingest.registry import load_sources
+
+    sources = {s.id: s for s in load_sources(REPO / "config" / "sources.yaml")}
+
+    # The pipeline's quality gate asks national sources for a hint of the city.
+    assert sources["fb.sgct1"].scope == "city"
+    assert sources["rss.vnexpress.thoi-su"].scope == "national"
 
 
 def test_damaged_managed_block_is_an_error_not_a_second_block():

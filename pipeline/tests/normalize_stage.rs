@@ -43,9 +43,11 @@ async fn every_soak_item_is_normalized_once_with_the_stage_version_recorded() {
         db.count("SELECT count(*) FROM pipeline.normalized_items").await,
         SOAK_ROWS
     );
+    // Every item is normalized; the gate then lets only some through to the view.
     assert_eq!(
         db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
-        SOAK_ROWS
+        db.count("SELECT count(*) FROM pipeline.quality_verdicts WHERE accepted")
+            .await
     );
     let version = pipeline.stage("normalize").unwrap().version().to_string();
     assert!(version.starts_with("normalize-1+config-"), "{version}");

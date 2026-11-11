@@ -12,7 +12,7 @@ use common::{FakeClock, TestDb, soak_now};
 use observe_pipeline::clock::Clock;
 use observe_pipeline::intake::intake;
 use observe_pipeline::replay::{ReplayRange, replay};
-use observe_pipeline::{Item, Pipeline, Stage, StageError, State};
+use observe_pipeline::{Done, Item, Pipeline, Stage, StageError, State};
 
 const SOAK: &str = "soak-20261109";
 const SOAK_ROWS: i64 = 59;
@@ -147,8 +147,8 @@ impl Stage for BrokenFor {
     fn name(&self) -> &str {
         "normalize"
     }
-    fn version(&self) -> &str {
-        "broken-1"
+    fn version(&self) -> String {
+        "broken-1".into()
     }
     fn input(&self) -> State {
         State::New
@@ -156,7 +156,7 @@ impl Stage for BrokenFor {
     fn outputs(&self) -> &[State] {
         &[State::Normalized]
     }
-    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<State, StageError> {
+    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<Done, StageError> {
         // A write the runner must roll back when the stage fails.
         sqlx::query(
             "UPDATE pipeline.item_states SET stage_versions = '{\"half\": \"done\"}' WHERE raw_item_id = $1",
@@ -170,7 +170,7 @@ impl Stage for BrokenFor {
             }
             return Err(StageError::new("cannot read this post"));
         }
-        Ok(State::Normalized)
+        Ok(Done::new(State::Normalized, "broken-1"))
     }
 }
 
@@ -286,7 +286,7 @@ impl Stage for Counting {
     fn name(&self) -> &str {
         self.inner.name()
     }
-    fn version(&self) -> &str {
+    fn version(&self) -> String {
         self.inner.version()
     }
     fn input(&self) -> State {
@@ -295,7 +295,7 @@ impl Stage for Counting {
     fn outputs(&self) -> &[State] {
         self.inner.outputs()
     }
-    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<State, StageError> {
+    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<Done, StageError> {
         *self
             .seen
             .lock()
@@ -492,8 +492,8 @@ impl Stage for KillsConnectionFor {
     fn name(&self) -> &str {
         "normalize"
     }
-    fn version(&self) -> &str {
-        "broken-2"
+    fn version(&self) -> String {
+        "broken-2".into()
     }
     fn input(&self) -> State {
         State::New
@@ -501,7 +501,7 @@ impl Stage for KillsConnectionFor {
     fn outputs(&self) -> &[State] {
         &[State::Normalized]
     }
-    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<State, StageError> {
+    async fn process(&self, conn: &mut sqlx::PgConnection, item: &Item) -> Result<Done, StageError> {
         if item.raw_item_id == self.0 {
             sqlx::query("RESET ROLE").execute(&mut *conn).await?;
             // Fails: the server ends this very connection.
@@ -509,7 +509,7 @@ impl Stage for KillsConnectionFor {
                 .execute(&mut *conn)
                 .await?;
         }
-        Ok(State::Normalized)
+        Ok(Done::new(State::Normalized, "broken-2"))
     }
 }
 

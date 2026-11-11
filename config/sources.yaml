@@ -13,6 +13,9 @@
 #   trust                 official | outlet | community | unknown (read by the pipeline)
 #   label                 optional display name of the page or outlet; ingest stores it as
 #                         the envelope's author_label (never a private person's name)
+#   scope                 optional: city (covers only Ho Chi Minh City) or national (the
+#                         default: covers anywhere, so the pipeline's quality gate wants a
+#                         hint of the city in each item; read by the pipeline)
 
 sources:
   # News outlets, national "thoi-su" sections (tier 2)
@@ -99,6 +102,7 @@ sources:
     hot_interval_minutes: 5
     enabled: true
     trust: community
+    scope: city
 
   - id: fb.atgt-vhgt
     platform: facebook_page

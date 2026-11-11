@@ -21,7 +21,7 @@ use futures::FutureExt;
 use sqlx::{Connection, PgPool, Postgres, Transaction};
 
 use crate::clock::Clock;
-use crate::stage::{Item, Stage};
+use crate::stage::{Done, Item, Stage};
 use crate::stages;
 use crate::state::State;
 
@@ -40,6 +40,8 @@ pub enum PipelineError {
     UnknownStage(String),
     #[error(transparent)]
     Config(#[from] crate::normalize::ConfigError),
+    #[error(transparent)]
+    GateConfig(#[from] stages::GateSetupError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -136,11 +138,14 @@ impl Pipeline {
         Pipeline { stages }
     }
 
-    /// The pipeline as built so far: the real stages (normalize), configured from
+    /// The pipeline as built so far: the real stages (normalize, gate), configured from
     /// `config_dir`, and stubs for the rest.
     pub fn with_config(config_dir: &std::path::Path) -> Result<Pipeline, PipelineError> {
         let normalizer = crate::normalize::Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
-        Pipeline::skeleton().replace(Arc::new(stages::Normalize::new(normalizer)))
+        let gate = stages::Gate::load(&config_dir.join("quality.yaml"), &config_dir.join("sources.yaml"))?;
+        Pipeline::skeleton()
+            .replace(Arc::new(stages::Normalize::new(normalizer)))?
+            .replace(Arc::new(gate))
     }
 
     /// The same pipeline with the stage of the same name swapped for `stage`.
@@ -210,11 +215,11 @@ impl Pipeline {
             .catch_unwind()
             .await;
         let error = match outcome {
-            Ok(Ok(to)) if stage.outputs().contains(&to) => {
+            Ok(Ok(done)) if stage.outputs().contains(&done.to) => {
                 savepoint.commit().await?;
-                return advance(tx, stage.as_ref(), item, to, now).await.map(Some);
+                return advance(tx, stage.as_ref(), item, done, now).await.map(Some);
             }
-            Ok(Ok(to)) => format!(
+            Ok(Ok(Done { to, .. })) => format!(
                 "{}: returned state {to}, which is not one of its outputs",
                 stage.name()
             ),
@@ -284,9 +289,10 @@ async fn advance(
     mut tx: Transaction<'static, Postgres>,
     stage: &dyn Stage,
     item: Item,
-    to: State,
+    done: Done,
     now: DateTime<Utc>,
 ) -> Result<Processed, RunnerError> {
+    let to = done.to;
     sqlx::query(
         "UPDATE pipeline.item_states
             SET state = $2, attempts = 0, retry_at = NULL, last_error = NULL,
@@ -297,7 +303,7 @@ async fn advance(
     .bind(item.raw_item_id)
     .bind(to.as_str())
     .bind(stage.name())
-    .bind(stage.version())
+    .bind(done.version.as_str())
     .bind(now)
     .execute(&mut *tx)
     .await?;

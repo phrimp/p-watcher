@@ -24,11 +24,11 @@ use std::sync::LazyLock;
 use chrono::{DateTime, Duration, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::admin::{AdminError, AdminName, AdminUnits, Expect};
+use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 
 pub const CODE_VERSION: &str = "normalize-1";
 
@@ -129,11 +129,8 @@ struct ExpansionEntry {
 pub enum ConfigError {
     #[error("cannot read {path}: {source}")]
     Read { path: PathBuf, source: std::io::Error },
-    #[error("{path}: {source}")]
-    Parse {
-        path: PathBuf,
-        source: Box<serde_saphyr::Error>,
-    },
+    #[error(transparent)]
+    File(#[from] ConfigFileError),
     #[error("{path}: version {found} is not supported (expected 1)")]
     Version { path: PathBuf, found: u32 },
     #[error("{path}: expansion pattern {pattern:?} is not a valid regex: {source}")]
@@ -146,16 +143,6 @@ pub enum ConfigError {
     TeencodeWord { path: PathBuf, word: String },
     #[error("{path}: {field} must not be negative")]
     Negative { path: PathBuf, field: &'static str },
-    #[error("{path}: not UTF-8: {source}")]
-    NotUtf8 {
-        path: PathBuf,
-        source: std::string::FromUtf8Error,
-    },
-    #[error("{path}: cannot encode the settings for the stage version: {source}")]
-    Encode {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
     #[error(transparent)]
     AdminUnits(#[from] AdminError),
 }
@@ -219,14 +206,7 @@ impl Normalizer {
             path: path.to_path_buf(),
             source,
         })?;
-        let text = String::from_utf8(bytes).map_err(|source| ConfigError::NotUtf8 {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let file: ConfigFile = serde_saphyr::from_str(&text).map_err(|source| ConfigError::Parse {
-            path: path.to_path_buf(),
-            source: Box::new(source),
-        })?;
+        let file: ConfigFile = decode_yaml(path, bytes)?;
         if file.version != 1 {
             return Err(ConfigError::Version {
                 path: path.to_path_buf(),
@@ -244,11 +224,13 @@ impl Normalizer {
                 });
             }
         }
-        // The version hashes the settings as parsed, so comments and layout don't count.
-        let canonical = serde_json::to_vec(&file).map_err(|source| ConfigError::Encode {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let admin_path = path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(&file.admin_units.file);
+        let admin = AdminUnits::load(&admin_path, &file.admin_units.expect)?;
+        // The settings as parsed (comments and layout don't count) and the table.
+        let hash = settings_hash(path, &file, &[&admin.bytes])?;
         let mut expansions = Vec::new();
         for entry in file.expansions {
             let pattern = Regex::new(&entry.pattern).map_err(|source| ConfigError::Pattern {
@@ -279,16 +261,6 @@ impl Normalizer {
             let alternatives: Vec<String> = words.iter().map(|w| regex::escape(w)).collect();
             Some(compile(&format!(r"(?i)\b(?:{})\b", alternatives.join("|"))))
         };
-        let admin_path = path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(&file.admin_units.file);
-        let admin = AdminUnits::load(&admin_path, &file.admin_units.expect)?;
-        let mut hasher = Sha256::new();
-        hasher.update(&canonical);
-        hasher.update(&admin.bytes);
-        let digest = hasher.finalize();
-        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
         Ok(Normalizer {
             min_words: file.min_words,
             future_tolerance: Duration::minutes(file.future_tolerance_minutes),

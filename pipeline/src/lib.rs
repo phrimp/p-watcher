@@ -10,17 +10,22 @@
 
 pub mod admin;
 pub mod clock;
+pub mod config;
 pub mod db;
 pub mod intake;
+pub mod metrics;
 pub mod normalize;
+pub mod quality;
+pub mod reload;
 pub mod replay;
 pub mod runner;
 pub mod schema;
+pub mod sources;
 pub mod stage;
 pub mod stages;
 pub mod state;
 pub mod work;
 
 pub use runner::Pipeline;
-pub use stage::{Item, Stage, StageError};
+pub use stage::{Done, Item, Stage, StageError};
 pub use state::State;

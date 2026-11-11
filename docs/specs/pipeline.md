@@ -199,18 +199,35 @@ decides whether a name is in the city at all (names repeat across provinces).
 
 **Verdict:** `assess(normalized item, source) → accept(score 0–1) | quarantine(reason codes)`.
 
-**Rules:** live in a reloadable quality configuration file:
-- ad patterns: phone numbers, price patterns, "cho thuê", "chính chủ"…, with 2 or more hits → `ad`
-- minimum length
-- staleness limit
-- HCMC scope hints, required only for sources whose scope is `national`
-- spam patterns
+**Rules:** live in `config/quality.yaml`, re-read within a minute of a change while the
+pipeline runs (an invalid edit is logged and the last valid rules stay in force; the
+stage version is a hash of the parsed rules). Patterns match the folded text.
+- **ad:** at least 2 different signals among: a phone number (the normalizer's flag),
+  sale words ("cho thuê", "chính chủ", "cần bán"…), shorthand prices ("22tr5",
+  "80tr/tháng", "500k"), contact words ("lh", "inbox", "zalo"), listing details
+  ("diện tích", "kết cấu"), sales pitch, hiring. One signal alone lowers the score of an
+  accepted item instead (score = 1 − 0.25 per signal).
+- **empty / too_short:** no words / fewer than the minimum.
+- **stale / future_time:** the normalizer's time flags.
+- **spam:** any spam pattern.
+- **out_of_scope:** only for sources whose `scope` in `sources.yaml` is `national` (the
+  default; `city` sources need no hint): no city hint pattern ("thành phố hồ chí minh",
+  "sài gòn", a few unambiguous landmarks) and no ward, commune or old district of the city
+  among the normalizer's administrative names. "đường Hồ Chí Minh" (the national highway)
+  is not a hint.
 
-**Quarantine:** quarantined items stay stored with their reasons. Release is a replay
-from the gate.
+The 2026-11-03 Facebook search results (eight ads, three items from elsewhere, three city
+headlines) are the gate's real test cases. Known miss: a city story that names no hint
+("Thành phố giàu nhất cả nước sắp có thêm 2 cầu đi bộ") is quarantined; the place
+resolver's gazetteer (slice 2.8) is the lasting answer, and a replay from the gate
+releases such items once a hint exists.
 
-**Metrics:** per-source daily rollups of verdicts and reasons, plus later-stage results
-(placed %, stories contributed).
+**Quarantine:** quarantined items stay stored with their reasons
+(`pipeline.quality_verdicts`). Release is a replay from the gate.
+
+**Metrics:** per-source daily figures (`pipeline.source_quality_daily`; `observe-pipeline
+metrics --days N`): items, accepted share and each reason's share. Later-stage results
+(placed %, stories contributed) join them in later slices.
 
 ### Duplicate detector
 
@@ -472,9 +489,9 @@ area place with it, or have a point within 300 m, where:
 **Counts:** independent sources = distinct sources among canonical items; spread =
 linked duplicates.
 
-**Source trust:** a source registry field (`official`, `outlet`, `community`,
-`unknown`). It's the one addition to the ingestion spec's registry, and only the
-pipeline reads it.
+**Source trust and scope:** two source registry fields that only the pipeline reads:
+`trust` (`official`, `outlet`, `community`, `unknown`) for corroboration, and `scope`
+(`city` or `national`, default `national`) for the quality gate's out-of-scope rule.
 
 ### Signals
 
@@ -509,7 +526,6 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | Table | Contents |
 |---|---|
 | `item_states` | item version, stage state, attempts, last error, stage versions |
-| `quality_verdicts` | gate result: score or reasons |
 | `duplicate_links` | copy → canonical item |
 | `understandings` | understand-task output per item version |
 | `mentions` | item version, place id, role, excerpt, weight |
@@ -521,8 +537,9 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | `examples` | task, input reference, signature, output, decided_by, created at |
 | `golden_items` | labelled items for validation |
 | `rule_audits` | audit samples and their outcomes |
-| `source_metrics_daily` | per-source quality and contribution rollups |
+| `source_quality_daily` (view) | per-source daily verdict and reason counts |
 | `normalized_items` | normalizer output: display, expanded and folded text, hashtags, emoji, administrative names, flags, stage version |
+| `quality_verdicts` | gate verdict: accepted, score, reasons, ad signals, spam matches, stage version |
 | `places_cache` | cached Places responses |
 | `llm_calls` | one row per LLM call: task, model, prompt version, tokens, cost, latency, outcome, request id |
 | `review_queue` | items waiting for a person: task, input, reason (unsure / refused / invalid / budget / no LLM), LLM suggestion |

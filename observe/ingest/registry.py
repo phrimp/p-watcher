@@ -15,12 +15,15 @@ import yaml
 
 PLATFORMS = ("rss", "facebook_page", "facebook_group", "web")
 TRUST_LEVELS = ("official", "outlet", "community", "unknown")
+SCOPES = ("city", "national")
+# A source without a scope covers anywhere; the pipeline reads the same default.
+DEFAULT_SCOPE = "national"
 
 # Ids end up in cron lines and lock-file names, so keep them shell- and path-safe.
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 _REQUIRED = ("id", "platform", "ref", "interval_minutes", "enabled", "trust")
-_OPTIONAL = ("hot_interval_minutes", "label")
+_OPTIONAL = ("hot_interval_minutes", "label", "scope")
 
 
 # The file operators edit, mounted from the host's config folder.
@@ -58,6 +61,9 @@ class Source:
     trust: str
     # Display name of the page or outlet; becomes the envelope's author_label.
     label: str | None = None
+    # What the source covers: "city" (only Ho Chi Minh City) or "national" (anywhere; the
+    # pipeline's quality gate then wants a hint of the city in each item). Default national.
+    scope: str = DEFAULT_SCOPE
 
     @property
     def tick_minutes(self) -> int:
@@ -162,6 +168,10 @@ def _parse_entry(entry: object, position: int) -> Source:
     if display_label is not None and (not isinstance(display_label, str) or not display_label.strip()):
         raise fail("label", "must be a non-empty string when present")
 
+    scope = entry.get("scope", DEFAULT_SCOPE)
+    if scope not in SCOPES:
+        raise fail("scope", f"{scope!r} is not one of {', '.join(SCOPES)}")
+
     return Source(
         id=source_id,
         platform=platform,
@@ -171,6 +181,7 @@ def _parse_entry(entry: object, position: int) -> Source:
         enabled=enabled,
         trust=trust,
         label=display_label,
+        scope=scope,
     )
 
 
