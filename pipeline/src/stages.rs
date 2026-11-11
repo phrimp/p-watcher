@@ -1,6 +1,8 @@
 //! The walking skeleton's stages: each moves an item on unchanged. Slices 2.2–2.11 replace
 //! them one by one with the real stages.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use sqlx::PgConnection;
 
@@ -325,7 +327,7 @@ impl Stage for Dedupe {
                        JOIN pipeline.item_states s USING (raw_item_id)
                        JOIN ingest.raw_items r ON r.id = f.raw_item_id
                       WHERE f.canonical
-                        AND s.state IN ('canonical', 'understood', 'resolved', 'assembled', 'published')
+                        AND s.state IN ('canonical', 'in_review', 'understood', 'resolved', 'assembled', 'published')
                         AND f.first_seen_at >= $2 - make_interval(hours => $3)
                         AND (f.first_seen_at < $2 OR (f.first_seen_at = $2 AND f.raw_item_id < $1))
                         AND NOT (f.source_id = $4 AND f.external_id = $5)
@@ -414,5 +416,222 @@ impl Stage for Dedupe {
                 Ok(Done::new(State::Canonical, version))
             }
         }
+    }
+}
+
+/// The understand stage (slice 2.5): the decision engine for `understand`.
+/// 1. A person already answered for this item (an example, kept across replays): use it.
+/// 2. An active rule decides it: use the rule's answer (counted on the rule).
+/// 3. Otherwise the fallback chain: (the LLM, from slice 2.6, then) a person: the item is
+///    asked about in the review queue and waits in `in_review`; the answer sends it back.
+pub struct Understand {
+    settings: crate::engine::EngineSettings,
+    threshold: f64,
+    sources: ScopesFile,
+    rules: std::sync::Mutex<Option<(RulesToken, Arc<crate::engine::RuleSet>)>>,
+    version: String,
+}
+
+type RulesToken = crate::rule_store::Token;
+
+pub const UNDERSTAND_VERSION: &str = "understand-1";
+
+#[derive(Debug, thiserror::Error)]
+pub enum UnderstandSetupError {
+    #[error(transparent)]
+    Settings(#[from] crate::engine::SettingsError),
+    #[error("{0}: no threshold for the understand task")]
+    NoThreshold(String),
+    #[error(transparent)]
+    Sources(#[from] crate::reload::LoadError<crate::sources::SourcesError>),
+}
+
+impl Understand {
+    pub fn load(
+        engine_yaml: &std::path::Path,
+        sources_yaml: &std::path::Path,
+    ) -> Result<Understand, UnderstandSetupError> {
+        let settings = crate::engine::EngineSettings::from_file(engine_yaml)?;
+        let threshold = settings
+            .threshold("understand")
+            .ok_or_else(|| UnderstandSetupError::NoThreshold(engine_yaml.display().to_string()))?;
+        Ok(Understand {
+            settings,
+            threshold,
+            sources: ScopesFile::load(sources_yaml, crate::sources::Scopes::from_bytes)?,
+            rules: std::sync::Mutex::new(None),
+            version: UNDERSTAND_VERSION.to_string(),
+        })
+    }
+
+    /// The active understand rules, compiled again only when they changed.
+    async fn rules(&self, conn: &mut PgConnection) -> Result<Arc<crate::engine::RuleSet>, StageError> {
+        let token = crate::rule_store::token(conn, "understand").await?;
+        {
+            // Plain data, left whole by every write: a panic elsewhere can't half-update it.
+            let cached = self
+                .rules
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((seen, rules)) = cached.as_ref()
+                && *seen == token
+            {
+                return Ok(rules.clone());
+            }
+        }
+        let (rules, unreadable) = crate::rule_store::active_in(conn, "understand").await?;
+        let (set, invalid) = crate::engine::RuleSet::lenient(rules, self.threshold);
+        // A bad stored rule is left out, not allowed to stop every item.
+        for err in &unreadable {
+            tracing::error!(%err, "understand rule left out");
+        }
+        for err in &invalid {
+            tracing::error!(%err, "understand rule left out");
+        }
+        let set = Arc::new(set);
+        let mut cached = self
+            .rules
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *cached = Some((token, set.clone()));
+        Ok(set)
+    }
+}
+
+#[async_trait]
+impl Stage for Understand {
+    fn name(&self) -> &str {
+        "understand"
+    }
+
+    fn version(&self) -> String {
+        self.version.clone()
+    }
+
+    fn input(&self) -> State {
+        State::Canonical
+    }
+
+    fn outputs(&self) -> &[State] {
+        &[State::Understood, State::InReview]
+    }
+
+    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
+        type Row = (
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            String,
+            serde_json::Value,
+            Vec<String>,
+        );
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT r.source_id, r.title, r.url, n.display_text, n.expanded_text, n.folded_text, n.admin_names, n.flags
+               FROM pipeline.normalized_items n JOIN ingest.raw_items r ON r.id = n.raw_item_id
+              WHERE n.raw_item_id = $1",
+        )
+        .bind(item.raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((source_id, title, url, display_text, expanded_text, folded_text, admin_json, flags)) = row
+        else {
+            return Err(StageError::new("no normalized item: replay from normalize"));
+        };
+        let admin_names: Vec<crate::admin::AdminName> = serde_json::from_value(admin_json)
+            .map_err(|e| StageError::new(format!("stored administrative names are unreadable: {e}")))?;
+        let signature = crate::engine::signature(&self.settings, &source_id, &folded_text, &admin_names);
+        let sources = self.sources.get(item.now);
+
+        // 1. A person's answer, from before a replay or just given.
+        let answered: Option<(serde_json::Value, String)> = sqlx::query_as(
+            "SELECT output, decided_by FROM pipeline.examples
+              WHERE task = 'understand' AND raw_item_id = $1 AND decided_by LIKE 'human:%'
+              ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(item.raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let decided = match answered {
+            Some((output, decided_by)) => {
+                let output = crate::understanding::Understanding::from_answer(&output)
+                    .map_err(|e| StageError::new(format!("stored answer: {e}")))?;
+                Some((output, decided_by, 1.0))
+            }
+            None => {
+                // 2. The rules.
+                let rules = self.rules(conn).await?;
+                let input = crate::engine::UnderstandInput {
+                    source_id: &source_id,
+                    platform: sources.platform(&source_id),
+                    folded_text: &folded_text,
+                    expanded_text: &expanded_text,
+                    has_admin_names: !admin_names.is_empty(),
+                };
+                match rules.decide(&input) {
+                    Some(decision) => {
+                        sqlx::query("UPDATE pipeline.rules SET applied = applied + 1 WHERE id = $1")
+                            .bind(&decision.rule_id)
+                            .execute(&mut *conn)
+                            .await?;
+                        let by = format!("rule:{}@{}", decision.rule_id, decision.rule_version);
+                        Some((decision.output, by, decision.confidence))
+                    }
+                    None => None,
+                }
+            }
+        };
+
+        let Some((output, decided_by, confidence)) = decided else {
+            // 3. The fallback chain: a person (the LLM joins in slice 2.6).
+            let question = serde_json::json!({
+                "source_id": source_id,
+                "url": url,
+                "title": title,
+                "text": display_text,
+                "expanded_text": expanded_text,
+                "admin_names": admin_names.iter().map(|a| a.phrase.clone()).collect::<Vec<_>>(),
+                "flags": flags,
+            });
+            crate::review::ask(
+                conn,
+                "understand",
+                item.raw_item_id,
+                &signature,
+                &question,
+                "no_rule",
+                item.now,
+            )
+            .await?;
+            return Ok(Done::new(State::InReview, self.version.as_str()));
+        };
+        // Decided after all (a rule, after a replay): an open question is moot.
+        crate::review::withdraw(conn, "understand", item.raw_item_id, item.now).await?;
+        sqlx::query(
+            "INSERT INTO pipeline.understandings (raw_item_id, category, summary, mentions, status, needs_location,
+                 decided_by, confidence, signature, stage_version, understood_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             ON CONFLICT (raw_item_id) DO UPDATE SET
+                 category = EXCLUDED.category, summary = EXCLUDED.summary, mentions = EXCLUDED.mentions,
+                 status = EXCLUDED.status, needs_location = EXCLUDED.needs_location,
+                 decided_by = EXCLUDED.decided_by, confidence = EXCLUDED.confidence,
+                 signature = EXCLUDED.signature, stage_version = EXCLUDED.stage_version,
+                 understood_at = EXCLUDED.understood_at",
+        )
+        .bind(item.raw_item_id)
+        .bind(&output.category)
+        .bind(&output.summary)
+        .bind(serde_json::to_value(&output.mentions).map_err(|e| StageError::new(format!("mentions: {e}")))?)
+        .bind(&output.status)
+        .bind(output.needs_location)
+        .bind(&decided_by)
+        .bind(confidence as f32)
+        .bind(&signature)
+        .bind(&self.version)
+        .bind(item.now)
+        .execute(&mut *conn)
+        .await?;
+        Ok(Done::new(State::Understood, self.version.as_str()))
     }
 }

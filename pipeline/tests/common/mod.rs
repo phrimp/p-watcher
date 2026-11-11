@@ -244,3 +244,19 @@ impl Clock for FakeClock {
         *self.0.lock().unwrap()
     }
 }
+
+/// The configured pipeline with `understand` let through (a stub): for tests of earlier
+/// stages, which then see canonical items reach the published view without waiting for a
+/// person.
+pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_pipeline::Pipeline {
+    use observe_pipeline::State;
+    use observe_pipeline::stages::PassThrough;
+    observe_pipeline::Pipeline::with_config(config_dir)
+        .unwrap()
+        .replace(std::sync::Arc::new(PassThrough::new(
+            "understand",
+            State::Canonical,
+            State::Understood,
+        )))
+        .unwrap()
+}

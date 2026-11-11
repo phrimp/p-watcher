@@ -20,6 +20,7 @@ struct File {
 #[derive(Debug, Deserialize)]
 struct Entry {
     id: String,
+    platform: Option<String>,
     scope: Option<String>,
 }
 
@@ -36,7 +37,7 @@ pub enum SourcesError {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Scopes(HashMap<String, Scope>);
+pub struct Scopes(HashMap<String, (Scope, String)>);
 
 impl Scopes {
     /// `path` only names the file in errors.
@@ -55,12 +56,23 @@ impl Scopes {
                     });
                 }
             };
-            scopes.insert(entry.id, scope);
+            scopes.insert(entry.id, (scope, entry.platform.unwrap_or_default()));
         }
         Ok(Scopes(scopes))
     }
 
     pub fn of(&self, source_id: &str) -> Scope {
-        self.0.get(source_id).copied().unwrap_or(Scope::National)
+        self.0
+            .get(source_id)
+            .map(|(scope, _)| *scope)
+            .unwrap_or(Scope::National)
+    }
+
+    /// The source's platform, or "" when the file doesn't list it.
+    pub fn platform(&self, source_id: &str) -> &str {
+        self.0
+            .get(source_id)
+            .map(|(_, platform)| platform.as_str())
+            .unwrap_or("")
     }
 }

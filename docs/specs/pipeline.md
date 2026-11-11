@@ -309,6 +309,18 @@ uses it to find candidate rules quickly; the learner uses it to group examples.
   - time-range parsing
 - **Output:** a template referencing the captures.
 
+Built so far (slice 2.5, `understand` templates; `config/rules/*.yaml`): match `regex`,
+`contains`, `source`, `platform`, `words` {min, max}, `has_admin_names`, under `all` / `any`
+/ `not`, on the folded text; extract `regex` (group `v`) with `split` and `case: title`, on
+the expanded text in lower case with its accents; output `{name}` placeholders and
+mentions as `{place, role}` templates or `{each: <list>, role}`. Every pattern is compiled
+with a size limit. Still to come: `signature equals` (with the learner),
+administrative-name lookup and time-range parsing.
+
+**Signature** as built: `<source id>|<first 12 words>` of the folded text with URLs,
+numbers (dates, times, amounts) and place names (the city's administrative names and the
+34 provinces) masked (`config/engine.yaml`).
+
 **Routing:** the active rules for the task and signature are checked from most to least
 specific (source, then platform, then global), then by higher precision. The first
 match with confidence at or above the task threshold wins.
@@ -342,8 +354,17 @@ adapter to propose a rule:
   matching active rules exist on 2 or more sources.
 
 **Hand-written rules:** use the same format. They're kept in reviewed configuration
-files and loaded into the rule store, with the human as author. They follow the same
-validation, except shadow can be skipped with explicit approval.
+files (`config/rules/`) and loaded into the rule store with `observe-pipeline rules load`,
+with the human as author; running the load is the explicit approval that lets them skip
+shadow. A changed rule gets the next version. The first ones handle the government page's
+recurring alert formats (flood warnings, reservoir release orders, "bà con đang ở … chú
+ý"): 11 of its 13 alerts in the soak.
+
+**Human review** (`observe-pipeline review list | show | answer`): the understand stage
+asks about an item no rule decides and moves it to `in_review`; an answer is checked
+against the output format, stored as an example (`decided_by: human:<name>`), and sends the
+item back to `canonical`, where the stage uses it. A person's answer is kept across
+replays.
 
 **Golden set:** labelled items, starting from the prototype's reviews and growing with
 every human review. It's versioned, and every rule change runs against it.

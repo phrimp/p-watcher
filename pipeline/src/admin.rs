@@ -26,14 +26,14 @@ use serde::{Deserialize, Serialize};
 
 use unicode_normalization::UnicodeNormalization;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewUnit {
     pub code: String,
     pub kind: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OldUnit {
     pub code: String,
     pub kind: String,
@@ -44,7 +44,7 @@ pub struct OldUnit {
     pub into: Vec<NewUnit>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OldDistrict {
     pub name: String,
     pub province: String,
@@ -53,7 +53,7 @@ pub struct OldDistrict {
 }
 
 /// One administrative phrase found in a text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminName {
     /// The phrase as found, lower case ("phường tân định").
     pub phrase: String,

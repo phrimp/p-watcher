@@ -104,8 +104,7 @@ async fn link_of(db: &TestDb, url_suffix: &str) -> (String, Option<String>) {
 /// The real stages through dedupe, with the gate let through: most of these stories are
 /// outside the city, and the gate would stop them before the stage under test.
 fn pipeline_without_gate() -> Pipeline {
-    Pipeline::with_config(&common::config_dir())
-        .unwrap()
+    common::pipeline_without_understanding(&common::config_dir())
         .replace(Arc::new(PassThrough::new(
             "gate",
             State::Normalized,
@@ -192,7 +191,7 @@ async fn with_the_real_gate_the_city_copy_is_caught() {
     );
     run(
         &db,
-        &Pipeline::with_config(&common::config_dir()).unwrap(),
+        &common::pipeline_without_understanding(&common::config_dir()),
         &clock,
     )
     .await;

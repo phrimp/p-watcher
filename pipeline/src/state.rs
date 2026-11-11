@@ -1,6 +1,7 @@
 //! Item stage states (pipeline spec, "Stage runner"):
 //! `new → normalized → accepted | quarantined`, `accepted → canonical | duplicate`,
-//! `canonical → understood → resolved → assembled → published`; any state → `dead`.
+//! `canonical → understood | in_review` (a person's answer sends it back to `canonical`),
+//! `understood → resolved → assembled → published`; any state → `dead`.
 //! (`published` is the stub publisher's output in the walking skeleton.)
 
 use std::fmt;
@@ -13,6 +14,8 @@ pub enum State {
     Quarantined,
     Canonical,
     Duplicate,
+    /// Waiting for a person's answer (the understand stage's fallback).
+    InReview,
     Understood,
     Resolved,
     Assembled,
@@ -21,13 +24,14 @@ pub enum State {
 }
 
 impl State {
-    pub const ALL: [State; 11] = [
+    pub const ALL: [State; 12] = [
         State::New,
         State::Normalized,
         State::Accepted,
         State::Quarantined,
         State::Canonical,
         State::Duplicate,
+        State::InReview,
         State::Understood,
         State::Resolved,
         State::Assembled,
@@ -44,6 +48,7 @@ impl State {
             State::Quarantined => "quarantined",
             State::Canonical => "canonical",
             State::Duplicate => "duplicate",
+            State::InReview => "in_review",
             State::Understood => "understood",
             State::Resolved => "resolved",
             State::Assembled => "assembled",

@@ -14,7 +14,7 @@ const SOAK_ROWS: i64 = 59;
 const DUC_NHUAN: &str = "https://tuoitre.vn/chu-tich-hdnd-tphcm-vo-van-minh-trao-huy-hieu-dang-tai-phuong-duc-nhuan-100261109115503285.htm";
 
 fn pipeline() -> Pipeline {
-    Pipeline::with_config(&common::config_dir()).unwrap()
+    common::pipeline_without_understanding(&common::config_dir())
 }
 
 async fn normalized_of(db: &TestDb, external_id: &str) -> (String, serde_json::Value, Vec<String>, String) {

@@ -260,3 +260,14 @@ fixtures:
       - two VTV24 quiz posts that share a long boilerplate but ask different questions
       - "two stories each reported by Tuổi Trẻ and Thanh Niên in their own words (Trần Quốc Bình; Đồng Nai vice-chair)"
     notes: Rows of ingest.raw_items 654, 701, 967, 991, 983, 879, 152, 400, 642, 822, 563, 593, 981, 966, exported with psql; same format as soak-20261109.jsonl.
+  - id: inbox-alerts-20261110
+    kind: recording
+    path: inbox/alerts-20261110.jsonl
+    platform: inbox
+    source: {name: stage-1 soak inbox, fb.thongtinchinhphu (official page)}
+    captured_at: "2026-11-11T09:00:00Z"
+    privacy: public
+    quirks:
+      - "recurring official alert formats: 'CẢNH BÁO LŨ TRÊN CÁC SÔNG Ở/TỪ …', 'LỆNH VẬN HÀNH … hồ chứa …', 'BÀ CON (AI) ĐANG Ở … CHÚ Ý'"
+      - all about provinces outside the city (the gate quarantines them live)
+    notes: Rows of ingest.raw_items 352, 452, 657, 658, 659, 661, 664, 667, 677, 692, 693, 768, 936; the decision engine's seed-template cases.

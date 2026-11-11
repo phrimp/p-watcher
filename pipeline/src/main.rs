@@ -15,6 +15,7 @@ use observe_pipeline::db::connect_from_env;
 use observe_pipeline::replay::{ReplayRange, replay};
 use observe_pipeline::schema::check_schema;
 use observe_pipeline::work::{WorkOptions, work};
+use observe_pipeline::{review, rule_store};
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
@@ -29,6 +30,45 @@ struct Cli {
     config_dir: PathBuf,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Subcommand)]
+enum ReviewAction {
+    /// The open questions, oldest first.
+    List {
+        #[arg(long, default_value = "understand")]
+        task: String,
+        #[arg(long, default_value_t = 20)]
+        limit: i64,
+    },
+    /// One question: what the item says, and an answer to fill in.
+    Show { id: i64 },
+    /// Answer a question: the answer as JSON (`--json` or `--file`), checked against the task.
+    Answer {
+        id: i64,
+        /// Who answers (stored as human:<name>).
+        #[arg(long)]
+        by: String,
+        #[arg(long, conflicts_with = "file")]
+        json: Option<String>,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RulesAction {
+    /// Load hand-written rule files (config/rules/*.yaml): loading approves them.
+    Load {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Every rule: state, version, scope, confidence, times applied.
+    List,
+    /// One rule as stored.
+    Show { id: String },
+    /// Stop a rule from acting.
+    Retire { id: String },
 }
 
 #[derive(Subcommand)]
@@ -59,6 +99,16 @@ enum Command {
         /// Why: kept in the replay log.
         #[arg(long)]
         reason: String,
+    },
+    /// The human review queue: questions the pipeline couldn't decide.
+    Review {
+        #[command(subcommand)]
+        action: ReviewAction,
+    },
+    /// The decision engine's rules.
+    Rules {
+        #[command(subcommand)]
+        action: RulesAction,
     },
     /// Per-source figures: accepted share and quarantine reasons.
     Metrics {
@@ -147,6 +197,98 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             };
             let reset = replay(&Pipeline::with_config(config_dir)?, &pool, &range, &SystemClock).await?;
             println!("observe-pipeline: replay from {stage}: {reset} items reset");
+            Ok(())
+        }
+        Command::Review { action } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            match action {
+                ReviewAction::List { task, limit } => {
+                    for q in review::open(&pool, &task, limit).await? {
+                        let text = q.input["title"]
+                            .as_str()
+                            .filter(|t| !t.is_empty())
+                            .or(q.input["text"].as_str());
+                        let preview: String = text.unwrap_or("").chars().take(80).collect();
+                        println!(
+                            "{} {} {} {} | {preview}",
+                            q.id,
+                            q.task,
+                            q.input["source_id"].as_str().unwrap_or("?"),
+                            q.reason
+                        );
+                    }
+                }
+                ReviewAction::Show { id } => {
+                    let q = review::get(&pool, id).await?;
+                    let template = serde_json::json!({
+                        "category": "one of: incident traffic utilities notice weather infrastructure community other",
+                        "summary": "one sentence",
+                        "mentions": [{"place": "the place as written", "role": "site | area | segment_start | segment_end | reference", "district": ""}],
+                        "status": "info | planned | ongoing | resolved",
+                        "needs_location": false
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "id": q.id, "task": q.task, "reason": q.reason, "signature": q.signature, "item": q.input,
+                            "answer_template": template,
+                        }))?
+                    );
+                }
+                ReviewAction::Answer { id, by, json, file } => {
+                    anyhow::ensure!(!by.trim().is_empty(), "--by needs your name");
+                    let text = match (json, file) {
+                        (Some(json), None) => json,
+                        (None, Some(file)) => std::fs::read_to_string(&file)
+                            .with_context(|| format!("reading {}", file.display()))?,
+                        _ => anyhow::bail!("give the answer with --json or --file"),
+                    };
+                    let answer: serde_json::Value =
+                        serde_json::from_str(&text).context("the answer is not JSON")?;
+                    review::answer(
+                        &pool,
+                        id,
+                        &answer,
+                        &format!("human:{}", by.trim()),
+                        chrono::Utc::now(),
+                    )
+                    .await?;
+                    println!("observe-pipeline: question {id} answered; the item goes on");
+                }
+            }
+            Ok(())
+        }
+        Command::Rules { action } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            match action {
+                RulesAction::Load { files } => {
+                    for file in files {
+                        let loaded = rule_store::load_file(&pool, &file, chrono::Utc::now()).await?;
+                        println!(
+                            "observe-pipeline: {}: {} added, {} updated, {} unchanged",
+                            file.display(),
+                            loaded.added,
+                            loaded.updated,
+                            loaded.unchanged
+                        );
+                    }
+                }
+                RulesAction::List => {
+                    for line in rule_store::list(&pool).await? {
+                        println!("{line}");
+                    }
+                }
+                RulesAction::Show { id } => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rule_store::show(&pool, &id).await?)?
+                ),
+                RulesAction::Retire { id } => {
+                    rule_store::retire(&pool, &id, chrono::Utc::now()).await?;
+                    println!("observe-pipeline: rule {id} retired");
+                }
+            }
             Ok(())
         }
         Command::Metrics { days } => {

@@ -42,6 +42,7 @@ fn scratch_config(name: &str) -> PathBuf {
         "normalizer.yaml",
         "quality.yaml",
         "dedupe.yaml",
+        "engine.yaml",
         "sources.yaml",
         "admin-units/hcmc-2025.tsv",
     ] {
@@ -52,7 +53,7 @@ fn scratch_config(name: &str) -> PathBuf {
 
 async fn soak_through(db: &TestDb, config: &Path, clock: &FakeClock) -> Pipeline {
     db.load_inbox("soak-20261109").await;
-    let pipeline = Pipeline::with_config(config).unwrap();
+    let pipeline = common::pipeline_without_understanding(config);
     intake(&db.pipeline, clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, clock).await.unwrap();
     pipeline
@@ -109,7 +110,7 @@ async fn every_soak_item_gets_a_verdict_and_only_accepted_ones_go_on() {
         reason: "renormalize",
     };
     let reset = replay(
-        &Pipeline::with_config(&common::config_dir()).unwrap(),
+        &common::pipeline_without_understanding(&common::config_dir()),
         &db.pipeline,
         &back,
         &clock,

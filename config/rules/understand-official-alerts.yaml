@@ -1,0 +1,68 @@
+# Hand-written understand rules for the recurring alert formats of the government's page
+# (fb.thongtinchinhphu), seen in the stage-1 soak (corpus/inbox/alerts-20261110.jsonl).
+# Load or update them with `observe-pipeline rules load config/rules/understand-official-alerts.yaml`:
+# loading is the approval; each change raises the rule's version.
+#
+# match: conditions on the folded text (lower case, no accents).
+# extract: named values from the expanded text in lower case with its accents; `regex`
+#   captures the group `v`, `split` cuts it into a list, `case: title` capitalises words.
+# output: the understand result; {name} inserts a value (a list joins with ", "); a mention
+#   is either {place, role} (a template) or {each: <list>, role} (one mention per item).
+version: 1
+rules:
+  - id: understand.official.flood-warning
+    task: understand
+    scope: {source: fb.thongtinchinhphu}
+    confidence: 0.95
+    match:
+      regex: '^canh bao lu tren cac song\b'
+    extract:
+      places:
+        regex: '^cảnh báo lũ trên các sông (?:ở |tại )?(?:thành phố |tỉnh )?(?:từ )?(?P<v>.+?)[\s!.]*$'
+        split: '\s*(?:,|\bđến\b|\bvà\b)\s*'
+        case: title
+    output:
+      category: weather
+      status: ongoing
+      needs_location: false
+      summary: 'Cảnh báo lũ trên các sông: {places}'
+      mentions:
+        - {each: places, role: area}
+
+  - id: understand.official.reservoir-release
+    task: understand
+    scope: {source: fb.thongtinchinhphu}
+    confidence: 0.95
+    match:
+      regex: '^lenh van hanh\b.*\bho chua\b'
+    extract:
+      reservoir:
+        regex: 'hồ chứa (?:thủy điện |nước )?(?P<v>[^\n.!]+?)[\s!.]*$'
+        case: title
+    output:
+      category: notice
+      status: ongoing
+      needs_location: false
+      summary: 'Lệnh vận hành: tăng lưu lượng điều tiết hồ chứa {reservoir}'
+      mentions:
+        - {place: 'hồ chứa {reservoir}', role: site}
+
+  - id: understand.official.residents-alert
+    task: understand
+    scope: {source: fb.thongtinchinhphu}
+    confidence: 0.9
+    match:
+      # "Bà con (ai) đang ở <provinces> chú ý", but not "đang ở 8 tỉnh, thành …".
+      regex: '^(?:ba con )?(?:ai )?dang o [^0-9\n]+? chu y\b'
+    extract:
+      places:
+        regex: '^(?:bà con )?(?:ai )?đang ở (?P<v>[^\n]+?) chú ý'
+        split: '\s*,\s*'
+        case: title
+    output:
+      category: weather
+      status: ongoing
+      needs_location: false
+      summary: 'Cảnh báo cho bà con đang ở {places}'
+      mentions:
+        - {each: places, role: area}

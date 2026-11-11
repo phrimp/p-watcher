@@ -1,0 +1,49 @@
+# Decision engine settings (docs/specs/pipeline.md, "Decision engine"), read when the
+# pipeline workers start.
+version: 1
+
+# A rule acts alone only when its confidence is at least the task's threshold.
+tasks:
+  understand: {threshold: 0.8}
+
+# Signature: the source id plus the first `words` words of the folded text, with URLs,
+# numbers (dates, times, amounts) and place names masked, so posts of the same form share
+# one. Place names: the city's administrative names (from the normalizer) and these, the 34
+# provinces and centrally run cities since 2025, folded.
+signature:
+  words: 12
+  places:
+    - ha noi
+    - hue
+    - lai chau
+    - dien bien
+    - son la
+    - lang son
+    - quang ninh
+    - thanh hoa
+    - nghe an
+    - ha tinh
+    - cao bang
+    - tuyen quang
+    - lao cai
+    - thai nguyen
+    - phu tho
+    - bac ninh
+    - hung yen
+    - hai phong
+    - ninh binh
+    - quang tri
+    - da nang
+    - quang ngai
+    - gia lai
+    - khanh hoa
+    - lam dong
+    - dak lak
+    - thanh pho ho chi minh
+    - dong nai
+    - tay ninh
+    - can tho
+    - vinh long
+    - dong thap
+    - ca mau
+    - an giang
