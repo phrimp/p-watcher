@@ -271,3 +271,14 @@ fixtures:
       - "recurring official alert formats: 'CẢNH BÁO LŨ TRÊN CÁC SÔNG Ở/TỪ …', 'LỆNH VẬN HÀNH … hồ chứa …', 'BÀ CON (AI) ĐANG Ở … CHÚ Ý'"
       - all about provinces outside the city (the gate quarantines them live)
     notes: Rows of ingest.raw_items 352, 452, 657, 658, 659, 661, 664, 667, 677, 692, 693, 768, 936; the decision engine's seed-template cases.
+  - id: inbox-golden-items
+    kind: recording
+    path: inbox/golden-items.jsonl
+    platform: inbox
+    source: {name: the golden files' recorded items (public sources only), as ingestion would store them}
+    captured_at: "2026-11-11T10:00:00Z"
+    privacy: public
+    quirks:
+      - one JSON object per line, the raw_items columns (as the other inbox fixtures) plus golden_fixture and golden_item, the golden reference of the item
+      - fetched_at is the recording's captured_at
+    notes: Written by `python -m observe.corpus.golden_inbox` from the recordings with ingestion's adapters; the labels stay in golden/ (read at evaluation time).

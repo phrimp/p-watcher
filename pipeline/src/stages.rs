@@ -550,17 +550,9 @@ impl Understand {
                 )));
             }
         }
-        // The day's spending, Ho Chi Minh City day (UTC+7, no daylight saving). Read and
-        // spent without a lock: one worker runs the stage, so no two calls race past the cap.
-        let offset = chrono::Duration::hours(7);
-        let day_start =
-            ((item.now + offset).date_naive().and_time(chrono::NaiveTime::MIN) - offset).and_utc();
-        let spent: f64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(cost_usd), 0) FROM pipeline.llm_calls WHERE called_at >= $1",
-        )
-        .bind(day_start)
-        .fetch_one(&item.pool)
-        .await?;
+        // The day's spending. Read and spent without a lock: one worker runs the stage, so
+        // no two calls race past the cap (an `llm eval` run checks the cap itself).
+        let spent = crate::llm::spent_today(&item.pool, item.now).await?;
         if spent >= settings.daily_spend_cap_usd {
             tracing::warn!(
                 spent,
@@ -651,44 +643,17 @@ impl Understand {
         outcome: &str,
         error: Option<&str>,
     ) -> Result<(), StageError> {
-        let Call {
-            item,
-            settings,
-            latency_ms,
-        } = *call;
-        let usage = response
-            .map(|r| crate::llm::Usage::of(&r.body))
-            .unwrap_or_default();
-        let answered_by = response.and_then(|r| r.body["model"].as_str()).map(String::from);
-        let cost = settings.cost(
-            answered_by.as_deref().unwrap_or(&settings.understand.model),
-            &usage,
-        );
-        let tokens = |n: i64| i32::try_from(n).unwrap_or(i32::MAX);
-        sqlx::query(
-            "INSERT INTO pipeline.llm_calls (task, raw_item_id, model, answered_by, prompt_version, settings_hash,
-                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, latency_ms,
-                 stop_reason, outcome, request_id, error, called_at)
-             VALUES ('understand', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
-        )
-        .bind(item.raw_item_id)
-        .bind(&settings.understand.model)
-        .bind(answered_by)
-        .bind(settings.understand_version())
-        .bind(&settings.hash)
-        .bind(tokens(usage.input))
-        .bind(tokens(usage.output))
-        .bind(tokens(usage.cache_read))
-        .bind(tokens(usage.cache_write))
-        .bind(cost)
-        .bind(latency_ms)
-        .bind(response.and_then(|r| r.body["stop_reason"].as_str()))
-        .bind(outcome)
-        .bind(response.and_then(|r| r.request_id.as_deref()))
-        .bind(error)
-        .bind(item.now)
-        .execute(&item.pool)
-        .await?;
+        let record = crate::llm::CallRecord {
+            task: "understand",
+            raw_item_id: Some(call.item.raw_item_id),
+            settings: call.settings,
+            response,
+            latency_ms: i64::from(call.latency_ms),
+            outcome,
+            error,
+            called_at: call.item.now,
+        };
+        crate::llm::record_call(&call.item.pool, &record).await?;
         Ok(())
     }
 

@@ -14,6 +14,7 @@ pub mod config;
 pub mod db;
 pub mod dedupe;
 pub mod engine;
+pub mod eval;
 pub mod intake;
 pub mod llm;
 pub mod metrics;

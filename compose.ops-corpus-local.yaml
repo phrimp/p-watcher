@@ -1,0 +1,12 @@
+# Adds the private corpus to the pipeline's operator commands (`llm eval` reads its golden
+# items). `make pipeline` includes this file when the corpus exists; CORPUS_LOCAL picks its
+# path (default ./corpus-local).
+services:
+  pipeline-ops:
+    volumes:
+      - type: bind
+        source: ${CORPUS_LOCAL:-./corpus-local}
+        target: /app/corpus-local
+        read_only: true
+        bind:
+          create_host_path: false

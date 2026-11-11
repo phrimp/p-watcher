@@ -63,6 +63,44 @@ enum LlmAction {
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i32).range(1..))]
         days: i32,
     },
+    /// The golden set through the live API for the understand task: accuracy against the
+    /// labels, cost and latency. Spends credit: without --yes it only shows the estimate.
+    Eval {
+        /// Instead of llm.yaml's model (it needs prices there).
+        #[arg(long)]
+        model: Option<String>,
+        /// Instead of llm.yaml's effort.
+        #[arg(long)]
+        effort: Option<String>,
+        /// Instead of llm.yaml's prompt version (config/prompts/understand/<version>.md).
+        #[arg(long)]
+        prompt: Option<String>,
+        /// Only this many items, spread over the set.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        sample: Option<u64>,
+        /// Only the items a person checked.
+        #[arg(long)]
+        only_checked: bool,
+        /// Calls in flight at once.
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..=16))]
+        concurrency: u64,
+        /// Spend the credit: run after showing the estimate.
+        #[arg(long)]
+        yes: bool,
+        /// Also write the report (Markdown) here, e.g. /app/reports/<name>.md (docs/evals/).
+        #[arg(long)]
+        report: Option<PathBuf>,
+        /// Also write each public item's label and answer here (JSON Lines), for checking
+        /// the golden set.
+        #[arg(long)]
+        answers: Option<PathBuf>,
+        /// The committed corpus.
+        #[arg(long, default_value = "/app/corpus")]
+        corpus: PathBuf,
+        /// The local (private) corpus; skipped when absent.
+        #[arg(long, default_value = "/app/corpus-local")]
+        corpus_local: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -280,6 +318,73 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             check_schema(&pool).await?;
             let rows = observe_pipeline::metrics::llm_usage(&pool, days).await?;
             print!("{}", observe_pipeline::metrics::render_llm_usage(&rows));
+            Ok(())
+        }
+        Command::Llm {
+            action:
+                LlmAction::Eval {
+                    model,
+                    effort,
+                    prompt,
+                    sample,
+                    only_checked,
+                    concurrency,
+                    yes,
+                    report,
+                    answers,
+                    corpus,
+                    corpus_local,
+                },
+        } => {
+            let pool = connect_from_env(4).await?;
+            check_schema(&pool).await?;
+            let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+            let options = observe_pipeline::eval::EvalOptions {
+                model,
+                effort,
+                prompt,
+                // Can't fail where the pipeline runs (64-bit): a sample past usize::MAX
+                // means every item anyway, and clap keeps concurrency within 1..=16.
+                sample: sample.map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
+                only_checked,
+                concurrency: usize::try_from(concurrency).unwrap_or(1),
+            };
+            let corpora = observe_pipeline::eval::Corpora {
+                public: corpus,
+                private: Some(corpus_local),
+            };
+            let outcome = observe_pipeline::eval::command(
+                &pool,
+                &client,
+                config_dir,
+                &corpora,
+                &options,
+                yes,
+                Utc::now(),
+            )
+            .await?;
+            match outcome {
+                observe_pipeline::eval::Outcome::Estimated(estimate) => {
+                    println!("observe-pipeline: llm eval would call the API for {estimate}");
+                    println!("observe-pipeline: run it again with --yes to spend the credit");
+                }
+                observe_pipeline::eval::Outcome::Ran(estimate, result) => {
+                    println!("observe-pipeline: estimated {estimate}");
+                    let markdown = result.markdown();
+                    print!("{markdown}");
+                    if let Some(path) = report {
+                        std::fs::write(&path, &markdown)
+                            .with_context(|| format!("cannot write the report to {}", path.display()))?;
+                        println!("observe-pipeline: report written to {}", path.display());
+                    }
+                    if let Some(path) = answers {
+                        let lines: String = result.answers.iter().map(|a| format!("{a}\n")).collect();
+                        std::fs::write(&path, lines)
+                            .with_context(|| format!("cannot write the answers to {}", path.display()))?;
+                        println!("observe-pipeline: answers written to {}", path.display());
+                    }
+                }
+            }
             Ok(())
         }
         Command::Rules { action } => {

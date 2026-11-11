@@ -94,6 +94,8 @@ pub struct LlmSettings {
     pub understand_prompt: String,
     /// Hash of the parsed settings and the prompt (recorded on every call).
     pub hash: String,
+    /// config/llm.yaml: prompts are read from its folder's `prompts/`.
+    pub path: PathBuf,
 }
 
 /// What the LLM settings file says now: on, or off and why.
@@ -154,7 +156,7 @@ impl LlmSettings {
                     settings.model
                 )));
             }
-            if settings.prompt.contains(['/', '\\']) || settings.prompt.contains("..") {
+            if !is_version_name(&settings.prompt) {
                 return Err(invalid(format!(
                     "tasks.{task}.prompt must be a version name, not a path"
                 )));
@@ -166,17 +168,7 @@ impl LlmSettings {
                 return Err(invalid(format!("prices.{model}: every price must be 0 or more")));
             }
         }
-        let prompt_path = path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("prompts")
-            .join("understand")
-            .join(format!("{}.md", understand.prompt));
-        let understand_prompt =
-            std::fs::read_to_string(&prompt_path).map_err(|source| LlmConfigError::Prompt {
-                path: prompt_path.clone(),
-                source,
-            })?;
+        let understand_prompt = read_prompt(path, "understand", &understand.prompt)?;
         let hash = settings_hash(path, &file, &[understand_prompt.as_bytes()])?;
         Ok(LlmSettings {
             enabled: file.enabled,
@@ -189,6 +181,52 @@ impl LlmSettings {
             understand,
             understand_prompt,
             hash,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The same settings with the understand task's model, effort or prompt version
+    /// replaced (for `llm eval`), checked as the file's own values are.
+    pub fn with_understand(
+        &self,
+        model: Option<&str>,
+        effort: Option<&str>,
+        prompt: Option<&str>,
+    ) -> Result<LlmSettings, LlmConfigError> {
+        let invalid = |problem: String| LlmConfigError::Invalid {
+            path: self.path.clone(),
+            problem,
+        };
+        let mut task = self.understand.clone();
+        if let Some(model) = model {
+            if !self.prices.contains_key(model) {
+                return Err(invalid(format!("model {model} has no prices in llm.yaml")));
+            }
+            task.model = model.to_string();
+        }
+        if let Some(effort) = effort {
+            if !EFFORTS.contains(&effort) {
+                return Err(invalid(format!("effort must be one of {}", EFFORTS.join(", "))));
+            }
+            task.effort = effort.to_string();
+        }
+        if let Some(prompt) = prompt {
+            if !is_version_name(prompt) {
+                return Err(invalid("the prompt must be a version name, not a path".into()));
+            }
+            task.prompt = prompt.to_string();
+        }
+        if model.is_none() && effort.is_none() && prompt.is_none() {
+            // Nothing replaced: the same settings, and the same hash as the stage records.
+            return Ok(self.clone());
+        }
+        let understand_prompt = read_prompt(&self.path, "understand", &task.prompt)?;
+        let hash = settings_hash(&self.path, &(&self.hash, &task), &[understand_prompt.as_bytes()])?;
+        Ok(LlmSettings {
+            understand: task,
+            understand_prompt,
+            hash,
+            ..self.clone()
         })
     }
 
@@ -308,6 +346,22 @@ impl LlmConfig {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// A prompt version is a plain name: no path separators, no `..`.
+fn is_version_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.contains(['/', '\\']) && !name.contains("..")
+}
+
+/// `prompts/<task>/<version>.md` next to llm.yaml.
+fn read_prompt(llm_yaml: &Path, task: &str, version: &str) -> Result<String, LlmConfigError> {
+    let path = llm_yaml
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("prompts")
+        .join(task)
+        .join(format!("{version}.md"));
+    std::fs::read_to_string(&path).map_err(|source| LlmConfigError::Prompt { path, source })
 }
 
 /// Token counts of a response.
@@ -627,4 +681,77 @@ fn names_in(place: &str, item_folded: &str) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     !place_words.is_empty() && place_words.iter().all(|w| words.contains(*w))
+}
+
+/// One API call as `pipeline.llm_calls` records it.
+#[derive(Debug, Clone, Copy)]
+pub struct CallRecord<'a> {
+    /// `understand`, or `understand-eval` for `llm eval`.
+    pub task: &'a str,
+    /// The item, if the call was about one in the pipeline.
+    pub raw_item_id: Option<i64>,
+    pub settings: &'a LlmSettings,
+    pub response: Option<&'a Response>,
+    pub latency_ms: i64,
+    /// ok | unsure | invalid | refused | error
+    pub outcome: &'a str,
+    pub error: Option<&'a str>,
+    pub called_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl LlmSettings {
+    /// A response's cost: the answering model's prices (the model asked, if that one has
+    /// none of its own).
+    pub fn cost_of(&self, response: &Response) -> f64 {
+        let model = response.body["model"].as_str().unwrap_or(&self.understand.model);
+        self.cost(model, &Usage::of(&response.body))
+    }
+}
+
+/// Writes the call's row, on its own (not in a stage's transaction): the money is spent
+/// whatever happens next.
+pub async fn record_call(pool: &sqlx::PgPool, call: &CallRecord<'_>) -> Result<(), sqlx::Error> {
+    let usage = call.response.map(|r| Usage::of(&r.body)).unwrap_or_default();
+    // Counts past i32 are not real token counts or latencies: saturate rather than fail.
+    let small = |n: i64| i32::try_from(n).unwrap_or(i32::MAX);
+    sqlx::query(
+        "INSERT INTO pipeline.llm_calls (task, raw_item_id, model, answered_by, prompt_version, settings_hash,
+             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, latency_ms,
+             stop_reason, outcome, request_id, error, called_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+    )
+    .bind(call.task)
+    .bind(call.raw_item_id)
+    .bind(&call.settings.understand.model)
+    .bind(call.response.and_then(|r| r.body["model"].as_str()))
+    .bind(call.settings.understand_version())
+    .bind(&call.settings.hash)
+    .bind(small(usage.input))
+    .bind(small(usage.output))
+    .bind(small(usage.cache_read))
+    .bind(small(usage.cache_write))
+    .bind(call.response.map(|r| call.settings.cost_of(r)).unwrap_or(0.0))
+    .bind(small(call.latency_ms))
+    .bind(call.response.and_then(|r| r.body["stop_reason"].as_str()))
+    .bind(call.outcome)
+    .bind(call.response.and_then(|r| r.request_id.as_deref()))
+    .bind(call.error)
+    .bind(call.called_at)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// What every LLM call (the stage's and `llm eval`'s) has cost so far on the Ho Chi Minh
+/// City day of `now` (UTC+7, no daylight saving): what the daily spend cap is checked on.
+pub async fn spent_today(
+    pool: &sqlx::PgPool,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<f64, sqlx::Error> {
+    let offset = chrono::Duration::hours(7);
+    let day_start = ((now + offset).date_naive().and_time(chrono::NaiveTime::MIN) - offset).and_utc();
+    sqlx::query_scalar("SELECT coalesce(sum(cost_usd), 0) FROM pipeline.llm_calls WHERE called_at >= $1")
+        .bind(day_start)
+        .fetch_one(pool)
+        .await
 }

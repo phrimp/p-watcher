@@ -38,8 +38,9 @@ pipeline-up:
 	$(COMPOSE) up -d --wait --build pipeline
 
 ## A pipeline operator command: make pipeline CMD="replay --stage understand --since ... --reason ..."
+## The private corpus is added when it exists (llm eval's private golden items).
 pipeline:
-	$(COMPOSE) --profile tools run --rm --build pipeline-ops $(CMD)
+	$(COMPOSE) $(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.ops-corpus-local.yaml) --profile tools run --rm --build pipeline-ops $(CMD)
 
 ## Stop the stack. Volumes are kept.
 down:

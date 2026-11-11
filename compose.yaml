@@ -242,12 +242,18 @@ services:
     mem_limit: 512m
 
   # On demand: `compose --profile tools run --rm pipeline-ops <command>` (`make pipeline
-  # CMD=...`): replay, and later review, rules, golden set, metrics, LLM eval. Same image as
+  # CMD=...`): replay, review, rules, metrics, LLM usage and eval. Same image as
   # the workers, so a command never disagrees with them.
   pipeline-ops:
     <<: *pipeline
     profiles: ["tools"]
     restart: "no"
+    # Besides the settings: the committed corpus (the golden set, read-only) and
+    # docs/evals/, where `llm eval --report /app/reports/<name>.md` writes its report.
+    volumes:
+      - *config-mount
+      - {type: bind, source: ./corpus, target: /app/corpus, read_only: true}
+      - {type: bind, source: ./docs/evals, target: /app/reports}
 
   # A dump a night into the backups volume, 14 days kept: see db/backup.sh. Dumps as the
   # superuser, since it reads every schema and role grant. pg_dump comes from the same image

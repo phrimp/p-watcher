@@ -492,6 +492,21 @@ accuracy against the labels next to cost and latency. It spends real credit, so 
 runs only on an operator's command, with an estimate shown first. Its result is
 written to the repo when it decides a configuration change.
 
+**Built so far (slice 2.7):** `observe-pipeline llm eval [--model] [--effort] [--prompt]
+[--sample N] [--only-checked] [--concurrency N] [--yes] [--report FILE] [--answers FILE]`.
+The items are the golden files' recorded items as ingestion would store them
+(`inbox/golden-items.jsonl` in each corpus, written by `observe.corpus.golden_inbox`);
+the labels are read from `golden/*.yaml` at run time. Each item goes the live adapter's
+way: normalized, masked, the same request, checks and retry. The estimate is the average
+cost of the last calls of that model and prompt, else a count from the text. Calls are
+recorded in `pipeline.llm_calls` as task `understand-eval` and count toward the day's cap.
+The report gives category agreement (every item, items about the city, items a person
+checked, answers above the threshold), status, needs_location, place precision and
+recall, agreement per confidence band, the category confusion, cost and latency; private
+items appear by number only, and `--answers` (label and answer per item) leaves them
+out. Reports live in `docs/evals/`. The definitions every answerer follows (golden set,
+reviewers, prompt) are in `docs/understand-guide.md`.
+
 **Writing rules:** `write_rule` receives the agreeing examples and the rule language's
 JSON schema, and returns a rule record as data. It goes through the validator like any
 other candidate rule; the LLM's model id is the rule's author.

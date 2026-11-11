@@ -56,10 +56,37 @@ pub fn migrations_dir() -> PathBuf {
         .unwrap_or_else(|_| repo_root().join("db").join("migrations"))
 }
 
+/// The repo's configuration folder as the tests see it: a copy without the operator's
+/// `llm.yaml` (git-ignored, with the live API's settings), so no test can reach the live
+/// API whatever the operator wrote. Tests that want the LLM write their own
+/// ([`config_with_llm`]).
 pub fn config_dir() -> PathBuf {
-    std::env::var("OBSERVE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| repo_root().join("config"))
+    static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| {
+        let from = std::env::var("OBSERVE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| repo_root().join("config"));
+        let to = std::env::temp_dir().join(format!("observe-config-{}", std::process::id()));
+        copy_tree(&from, &to, &from.join("llm.yaml"));
+        to
+    })
+    .clone()
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path, skip: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path == skip {
+            continue;
+        }
+        if path.is_dir() {
+            copy_tree(&path, &target, skip);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
 }
 
 /// The private corpus, when the test stack mounts it (`OBSERVE_CORPUS_LOCAL`).

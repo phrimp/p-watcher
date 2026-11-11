@@ -17,6 +17,9 @@ Golden file format::
           status: resolved             # STATUSES
           needs_location: false
 
+What each field means (category boundaries, which places to list): docs/understand-guide.md,
+the definitions the labels, reviewers and the LLM prompt all follow.
+
 `status` is not enumerated by the pipeline spec yet; STATUSES is the set the seed uses:
 planned (announced, not started), ongoing, resolved (over), info (not an event).
 `needs_location`: an in-city event that belongs on the map but names no site or segment.

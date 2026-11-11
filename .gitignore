@@ -10,3 +10,5 @@ __pycache__/
 graphql_debug/
 corpus-local/
 .claude/
+# The operator's LLM settings (config/llm.example.yaml is the template).
+config/llm.yaml
