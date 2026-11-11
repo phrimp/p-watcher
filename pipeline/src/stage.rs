@@ -7,7 +7,7 @@ use sqlx::PgConnection;
 use crate::state::State;
 
 /// The item a stage is asked to process: one inbox item version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Item {
     /// `ingest.raw_items.id`
     pub raw_item_id: i64,
@@ -15,22 +15,42 @@ pub struct Item {
     pub attempts: i32,
     /// The run's time, from the runner's clock: stages stamp their outputs with it.
     pub now: chrono::DateTime<chrono::Utc>,
+    /// For writes that must outlive the stage's transaction (such as the record of a paid
+    /// API call, kept even when the item fails afterwards). Everything about the item itself
+    /// goes through the stage's connection.
+    pub pool: sqlx::PgPool,
 }
 
-/// Why a stage couldn't process an item. The runner records it and retries the item.
+/// Why a stage couldn't process an item. The runner records it and retries the item; a
+/// failure counts toward the item's attempts unless it is `transient` (an outside service
+/// down or rate limiting: the item is just tried again later).
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct StageError(pub String);
+#[error("{message}")]
+pub struct StageError {
+    pub message: String,
+    pub transient: bool,
+}
 
 impl StageError {
     pub fn new(message: impl Into<String>) -> StageError {
-        StageError(message.into())
+        StageError {
+            message: message.into(),
+            transient: false,
+        }
+    }
+
+    /// A failure of something outside the item: retried later, never counted toward dead.
+    pub fn transient(message: impl Into<String>) -> StageError {
+        StageError {
+            message: message.into(),
+            transient: true,
+        }
     }
 }
 
 impl From<sqlx::Error> for StageError {
     fn from(err: sqlx::Error) -> StageError {
-        StageError(format!("database: {err}"))
+        StageError::new(format!("database: {err}"))
     }
 }
 

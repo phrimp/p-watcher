@@ -65,3 +65,61 @@ pub fn render(figures: &[SourceFigures], days: i32) -> String {
     }
     out
 }
+
+/// The LLM's calls of one day (Ho Chi Minh City day), task and model.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct LlmUsage {
+    pub day: chrono::NaiveDate,
+    pub task: String,
+    pub model: String,
+    pub calls: i64,
+    pub ok: i64,
+    /// unsure, invalid, refused or error
+    pub other: i64,
+    pub input_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub output_tokens: i64,
+    pub cost_usd: f64,
+}
+
+/// `pipeline.llm_calls` summed over the last `days` days.
+pub async fn llm_usage(pool: &PgPool, days: i32) -> Result<Vec<LlmUsage>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (called_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day, task, model,
+                count(*) AS calls, count(*) FILTER (WHERE outcome = 'ok') AS ok,
+                count(*) FILTER (WHERE outcome <> 'ok') AS other,
+                coalesce(sum(input_tokens), 0)::bigint AS input_tokens,
+                coalesce(sum(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+                coalesce(sum(output_tokens), 0)::bigint AS output_tokens,
+                coalesce(sum(cost_usd), 0) AS cost_usd
+           FROM pipeline.llm_calls
+          WHERE called_at > now() - make_interval(days => $1)
+          GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+    )
+    .bind(days)
+    .fetch_all(pool)
+    .await
+}
+
+pub fn render_llm_usage(rows: &[LlmUsage]) -> String {
+    let mut out = format!(
+        "{:<10}  {:<10}  {:<20} {:>5} {:>4} {:>5} {:>8} {:>10} {:>7} {:>9}\n",
+        "day", "task", "model", "calls", "ok", "other", "input", "cache_read", "output", "cost_usd"
+    );
+    for r in rows {
+        out.push_str(&format!(
+            "{:<10}  {:<10}  {:<20} {:>5} {:>4} {:>5} {:>8} {:>10} {:>7} {:>9.4}\n",
+            r.day,
+            r.task,
+            r.model,
+            r.calls,
+            r.ok,
+            r.other,
+            r.input_tokens,
+            r.cache_read_tokens,
+            r.output_tokens,
+            r.cost_usd
+        ));
+    }
+    out
+}

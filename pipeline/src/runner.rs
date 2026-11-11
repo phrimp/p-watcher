@@ -1,7 +1,7 @@
 //! The stage runner (pipeline spec, "Stage runner").
 //!
 //! A [`Pipeline`] is the stage list in order. Each stage claims items in its input state
-//! one at a time with `FOR UPDATE SKIP LOCKED`, so any number of workers can run the same
+//! one at a time with `FOR NO KEY UPDATE SKIP LOCKED`, so any number of workers can run the same
 //! stage; it processes the item and advances its state in the same transaction.
 //!
 //! Failures: the stage runs inside a savepoint. If it returns an error or panics, its
@@ -26,6 +26,10 @@ use crate::stages;
 use crate::state::State;
 
 pub const MAX_ATTEMPTS: i32 = 3;
+/// Transient failures (an outside service down, rate limiting, timing out) don't count
+/// toward the attempts, but an item failing this many times in a row that way is dead
+/// anyway (about an hour at the retry pace), so it can't be retried forever.
+pub const MAX_TRANSIENT_FAILURES: i32 = 30;
 
 /// Wait before the next attempt after `attempts` failures: 2 minutes, then 4.
 pub fn retry_delay(attempts: i32) -> Duration {
@@ -155,6 +159,7 @@ impl Pipeline {
             .replace(Arc::new(stages::Understand::load(
                 &config_dir.join("engine.yaml"),
                 &config_dir.join("sources.yaml"),
+                &config_dir.join("llm.yaml"),
             )?))
     }
 
@@ -204,7 +209,7 @@ impl Pipeline {
               WHERE state = $1 AND (retry_at IS NULL OR retry_at <= $2)
               ORDER BY raw_item_id
               LIMIT 1
-              FOR UPDATE SKIP LOCKED",
+              FOR NO KEY UPDATE SKIP LOCKED",
         )
         .bind(stage.input().as_str())
         .bind(now)
@@ -218,12 +223,14 @@ impl Pipeline {
             raw_item_id,
             attempts,
             now,
+            pool: pool.clone(),
         };
 
         let mut savepoint = tx.begin().await?;
         let outcome = AssertUnwindSafe(stage.process(&mut savepoint, &item))
             .catch_unwind()
             .await;
+        let mut transient = false;
         let error = match outcome {
             Ok(Ok(done)) if stage.outputs().contains(&done.to) => {
                 savepoint.commit().await?;
@@ -233,7 +240,10 @@ impl Pipeline {
                 "{}: returned state {to}, which is not one of its outputs",
                 stage.name()
             ),
-            Ok(Err(err)) => format!("{}: {err}", stage.name()),
+            Ok(Err(err)) => {
+                transient = err.transient;
+                format!("{}: {err}", stage.name())
+            }
             Err(panic) => format!("{}: panicked: {}", stage.name(), panic_message(panic.as_ref())),
         };
         if let Err(rollback) = savepoint.rollback().await {
@@ -248,7 +258,7 @@ impl Pipeline {
             let current: Option<i32> = sqlx::query_scalar(
                 "SELECT attempts FROM pipeline.item_states
                   WHERE raw_item_id = $1 AND state = $2
-                  FOR UPDATE",
+                  FOR NO KEY UPDATE",
             )
             .bind(raw_item_id)
             .bind(stage.input().as_str())
@@ -259,7 +269,11 @@ impl Pipeline {
                 tx.rollback().await?;
                 return Ok(Some(Processed::Failed {
                     raw_item_id,
-                    attempts: item.attempts + 1,
+                    attempts: if transient {
+                        item.attempts
+                    } else {
+                        item.attempts + 1
+                    },
                     error,
                 }));
             };
@@ -267,12 +281,13 @@ impl Pipeline {
                 raw_item_id,
                 attempts,
                 now,
+                pool: pool.clone(),
             };
-            return record_failure(tx, stage.as_ref(), item, error, now)
+            return record_failure(tx, stage.as_ref(), item, error, now, transient)
                 .await
                 .map(Some);
         }
-        record_failure(tx, stage.as_ref(), item, error, now)
+        record_failure(tx, stage.as_ref(), item, error, now, transient)
             .await
             .map(Some)
     }
@@ -305,7 +320,7 @@ async fn advance(
     let to = done.to;
     sqlx::query(
         "UPDATE pipeline.item_states
-            SET state = $2, attempts = 0, retry_at = NULL, last_error = NULL,
+            SET state = $2, attempts = 0, transient_failures = 0, retry_at = NULL, last_error = NULL,
                 stage_versions = stage_versions || jsonb_build_object($3::text, $4::text),
                 updated_at = $5
           WHERE raw_item_id = $1",
@@ -330,7 +345,47 @@ async fn record_failure(
     item: Item,
     error: String,
     now: DateTime<Utc>,
+    transient: bool,
 ) -> Result<Processed, RunnerError> {
+    // A transient failure (an outside service) doesn't count toward the attempts: the item
+    // is tried again later, until MAX_TRANSIENT_FAILURES of them.
+    if transient {
+        let failures: i32 = sqlx::query_scalar(
+            "UPDATE pipeline.item_states
+                SET transient_failures = transient_failures + 1, retry_at = $2, last_error = $3, updated_at = $4
+              WHERE raw_item_id = $1
+          RETURNING transient_failures",
+        )
+        .bind(item.raw_item_id)
+        .bind(now + retry_delay(1))
+        .bind(&error)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?;
+        let processed = if failures >= MAX_TRANSIENT_FAILURES {
+            sqlx::query(
+                "UPDATE pipeline.item_states SET state = 'dead', retry_at = NULL, dead_stage = $2 WHERE raw_item_id = $1",
+            )
+            .bind(item.raw_item_id)
+            .bind(stage.name())
+            .execute(&mut *tx)
+            .await?;
+            tracing::error!(raw_item_id = item.raw_item_id, stage = stage.name(), failures, %error, "item is dead after transient failures");
+            Processed::Dead {
+                raw_item_id: item.raw_item_id,
+                error,
+            }
+        } else {
+            tracing::warn!(raw_item_id = item.raw_item_id, stage = stage.name(), failures, %error, "item failed transiently, will retry");
+            Processed::Failed {
+                raw_item_id: item.raw_item_id,
+                attempts: item.attempts,
+                error,
+            }
+        };
+        tx.commit().await?;
+        return Ok(processed);
+    }
     let attempts = item.attempts + 1;
     let processed = if attempts >= MAX_ATTEMPTS {
         sqlx::query(

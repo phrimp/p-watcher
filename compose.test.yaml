@@ -1,4 +1,4 @@
-# Test overlay: a throwaway Postgres on tmpfs, no published ports, and the test runner
+# Test overlay: a throwaway Postgres on tmpfs (4g: the Rust tests make a database per test), no published ports, and the test runner
 # on the checkout being tested. `make test` gives each run its own project name.
 services:
   postgres:
@@ -6,7 +6,7 @@ services:
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     volumes: !reset []
     tmpfs:
-      - /var/lib/postgresql/data:size=1g
+      - /var/lib/postgresql/data:size=4g
 
   test:
     image: observe-python-dev:local
@@ -53,6 +53,8 @@ services:
       OBSERVE_MIGRATIONS_DIR: /src/db/migrations
       OBSERVE_CORPUS_DIR: /src/corpus
       OBSERVE_CONFIG_DIR: /src/config
+      # A fake key for the LLM adapter tests (they call a local stand-in, never the API).
+      OBSERVE_TEST_LLM_KEY: test-key-not-real
     volumes:
       - ./pipeline:/src/pipeline:ro
       - ./db:/src/db:ro

@@ -57,6 +57,15 @@ enum ReviewAction {
 }
 
 #[derive(Subcommand)]
+enum LlmAction {
+    /// Calls, outcomes, tokens and cost per day (Ho Chi Minh City days), task and model.
+    Usage {
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i32).range(1..))]
+        days: i32,
+    },
+}
+
+#[derive(Subcommand)]
 enum RulesAction {
     /// Load hand-written rule files (config/rules/*.yaml): loading approves them.
     Load {
@@ -99,6 +108,11 @@ enum Command {
         /// Why: kept in the replay log.
         #[arg(long)]
         reason: String,
+    },
+    /// The LLM's calls and cost.
+    Llm {
+        #[command(subcommand)]
+        action: LlmAction,
     },
     /// The human review queue: questions the pipeline couldn't decide.
     Review {
@@ -257,6 +271,15 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                     println!("observe-pipeline: question {id} answered; the item goes on");
                 }
             }
+            Ok(())
+        }
+        Command::Llm {
+            action: LlmAction::Usage { days },
+        } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            let rows = observe_pipeline::metrics::llm_usage(&pool, days).await?;
+            print!("{}", observe_pipeline::metrics::render_llm_usage(&rows));
             Ok(())
         }
         Command::Rules { action } => {

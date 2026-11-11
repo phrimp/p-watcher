@@ -15,6 +15,7 @@ pub mod db;
 pub mod dedupe;
 pub mod engine;
 pub mod intake;
+pub mod llm;
 pub mod metrics;
 pub mod normalize;
 pub mod quality;

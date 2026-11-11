@@ -171,3 +171,23 @@
     verdict: accepted
     reasons: []
     ad_signals: [phone]
+
+- name: a plate is not a shorthand price
+  source: 'format (a plate written in a notice; the price signal took "51K" for 51 thousand)'
+  text: Xe ô tô biển số 51K-123.45 va chạm trên đường Nguyễn Hữu Cảnh, Thành phố Hồ Chí Minh
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: []
+
+- name: a shorthand price at the end of a sentence still counts
+  source: format (a sale post ending on its price)
+  text: Cần bán xe máy ở Quận Bình Thạnh, giá chỉ 500k. Xe đẹp
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [ad]
+    ad_signals: [price, sale]

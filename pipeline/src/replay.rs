@@ -80,7 +80,7 @@ pub async fn replay(
     let mut tx = pool.begin().await?;
     let reset = sqlx::query(
         "UPDATE pipeline.item_states s
-            SET state = $1, attempts = 0, retry_at = NULL, last_error = NULL, dead_stage = NULL,
+            SET state = $1, attempts = 0, transient_failures = 0, retry_at = NULL, last_error = NULL, dead_stage = NULL,
                 stage_versions = s.stage_versions - $7::text[], updated_at = $2
            FROM ingest.raw_items r
           WHERE r.id = s.raw_item_id

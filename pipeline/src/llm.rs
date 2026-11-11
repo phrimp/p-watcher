@@ -1,0 +1,630 @@
+//! The LLM adapter (pipeline spec, "LLM adapter (Claude API)"): the fallback after the
+//! rules, answering the understand task through the Claude Messages API.
+//!
+//! - [`LlmSettings`]: `config/llm.yaml`, every value required (no built-in model, effort,
+//!   threshold, cap or price). The API key comes from the environment variable it names.
+//! - [`ClaudeClient`]: HTTP to the Messages API (Rust has no official Anthropic SDK), as the
+//!   API documents it: `x-api-key`, `anthropic-version`, retries of 408/409/429/5xx/529 and
+//!   connection errors with backoff honouring `retry-after`.
+//! - [`understand_request`] / [`parse_understanding`]: the versioned prompt as a cached
+//!   system block, the item (masked) as data inside `<item>`, a JSON-schema structured
+//!   output, and the checks every answer goes through before it is used.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::{ConfigFileError, decode_yaml, settings_hash};
+use crate::normalize::fold;
+use crate::understanding::{CATEGORIES, Mention, ROLES, STATUSES, Understanding};
+
+/// The Messages API version this client speaks (checked against the API docs when written).
+pub const API_VERSION: &str = "2026-10-21";
+/// The beta header of the server-side refusal fallback's `"default"` form.
+pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
+/// Longest wait honoured from a `retry-after` header.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsFile {
+    version: u32,
+    enabled: bool,
+    api_url: String,
+    api_key_env: String,
+    daily_spend_cap_usd: f64,
+    refusal_fallback: bool,
+    request: RequestSettings,
+    prices: BTreeMap<String, Prices>,
+    tasks: BTreeMap<String, TaskSettings>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestSettings {
+    pub timeout_seconds: u64,
+    pub retries: u32,
+}
+
+/// US$ per million tokens.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prices {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSettings {
+    pub model: String,
+    pub effort: String,
+    pub max_tokens: u32,
+    pub prompt: String,
+    pub confidence_threshold: f64,
+}
+
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum LlmConfigError {
+    #[error(transparent)]
+    File(#[from] ConfigFileError),
+    #[error("{path}: {problem}")]
+    Invalid { path: PathBuf, problem: String },
+    #[error("cannot read the prompt {path}: {source}")]
+    Prompt { path: PathBuf, source: std::io::Error },
+}
+
+/// The settings, checked, with the understand prompt read.
+#[derive(Debug, Clone)]
+pub struct LlmSettings {
+    pub enabled: bool,
+    pub api_url: String,
+    pub api_key_env: String,
+    pub daily_spend_cap_usd: f64,
+    pub refusal_fallback: bool,
+    pub request: RequestSettings,
+    pub prices: BTreeMap<String, Prices>,
+    pub understand: TaskSettings,
+    pub understand_prompt: String,
+    /// Hash of the parsed settings and the prompt (recorded on every call).
+    pub hash: String,
+}
+
+/// What the LLM settings file says now: on, or off and why.
+#[derive(Debug, Clone)]
+pub enum LlmState {
+    On(Box<LlmSettings>),
+    Off(String),
+}
+
+impl LlmSettings {
+    /// `path` is config/llm.yaml; prompts are read from its folder's `prompts/`.
+    pub fn from_bytes(path: &Path, bytes: Vec<u8>) -> Result<LlmSettings, LlmConfigError> {
+        let file: SettingsFile = decode_yaml(path, bytes)?;
+        let invalid = |problem: String| LlmConfigError::Invalid {
+            path: path.to_path_buf(),
+            problem,
+        };
+        if file.version != 1 {
+            return Err(invalid("version must be 1".into()));
+        }
+        if file.api_url.trim().is_empty() || file.api_key_env.trim().is_empty() {
+            return Err(invalid("api_url and api_key_env must be set".into()));
+        }
+        if file.daily_spend_cap_usd.is_nan() || file.daily_spend_cap_usd < 0.0 {
+            return Err(invalid("daily_spend_cap_usd must be 0 or more".into()));
+        }
+        if file.request.timeout_seconds == 0 {
+            return Err(invalid("request.timeout_seconds must be at least 1".into()));
+        }
+        let understand = file
+            .tasks
+            .get("understand")
+            .cloned()
+            .ok_or_else(|| invalid("tasks.understand is missing".into()))?;
+        for (task, settings) in &file.tasks {
+            if !EFFORTS.contains(&settings.effort.as_str()) {
+                return Err(invalid(format!(
+                    "tasks.{task}.effort must be one of {}",
+                    EFFORTS.join(", ")
+                )));
+            }
+            if !(0.0..=1.0).contains(&settings.confidence_threshold) {
+                return Err(invalid(format!(
+                    "tasks.{task}.confidence_threshold must be between 0 and 1"
+                )));
+            }
+            if settings.max_tokens == 0
+                || settings.model.trim().is_empty()
+                || settings.prompt.trim().is_empty()
+            {
+                return Err(invalid(format!(
+                    "tasks.{task}: model, prompt and max_tokens must be set"
+                )));
+            }
+            if !file.prices.contains_key(&settings.model) {
+                return Err(invalid(format!(
+                    "tasks.{task}.model {} has no prices",
+                    settings.model
+                )));
+            }
+            if settings.prompt.contains(['/', '\\']) || settings.prompt.contains("..") {
+                return Err(invalid(format!(
+                    "tasks.{task}.prompt must be a version name, not a path"
+                )));
+            }
+        }
+        for (model, prices) in &file.prices {
+            let all = [prices.input, prices.output, prices.cache_read, prices.cache_write];
+            if all.iter().any(|p| p.is_nan() || *p < 0.0) {
+                return Err(invalid(format!("prices.{model}: every price must be 0 or more")));
+            }
+        }
+        let prompt_path = path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("prompts")
+            .join("understand")
+            .join(format!("{}.md", understand.prompt));
+        let understand_prompt =
+            std::fs::read_to_string(&prompt_path).map_err(|source| LlmConfigError::Prompt {
+                path: prompt_path.clone(),
+                source,
+            })?;
+        let hash = settings_hash(path, &file, &[understand_prompt.as_bytes()])?;
+        Ok(LlmSettings {
+            enabled: file.enabled,
+            api_url: file.api_url.trim_end_matches('/').to_string(),
+            api_key_env: file.api_key_env,
+            daily_spend_cap_usd: file.daily_spend_cap_usd,
+            refusal_fallback: file.refusal_fallback,
+            request: file.request,
+            prices: file.prices,
+            understand,
+            understand_prompt,
+            hash,
+        })
+    }
+
+    /// The state for the stage: an invalid file switches the LLM off, never on guesses.
+    pub fn state(path: &Path, bytes: Vec<u8>) -> LlmState {
+        match LlmSettings::from_bytes(path, bytes) {
+            Ok(settings) if settings.enabled => LlmState::On(Box::new(settings)),
+            Ok(_) => LlmState::Off("llm.yaml: enabled is false".into()),
+            Err(err) => {
+                tracing::error!(%err, "llm_config_invalid: the LLM is off until llm.yaml is fixed");
+                LlmState::Off(format!("llm_config_invalid: {err}"))
+            }
+        }
+    }
+
+    pub fn understand_version(&self) -> String {
+        format!("understand/{}", self.understand.prompt)
+    }
+
+    /// The call's cost from the configured prices (the model asked, if the answering one
+    /// has no price of its own).
+    pub fn cost(&self, model: &str, usage: &Usage) -> f64 {
+        let prices = self
+            .prices
+            .get(model)
+            .or_else(|| self.prices.get(&self.understand.model))
+            .copied()
+            .unwrap_or(Prices {
+                input: 0.0,
+                output: 0.0,
+                cache_read: 0.0,
+                cache_write: 0.0,
+            });
+        (usage.input as f64 * prices.input
+            + usage.output as f64 * prices.output
+            + usage.cache_read as f64 * prices.cache_read
+            + usage.cache_write as f64 * prices.cache_write)
+            / 1_000_000.0
+    }
+}
+
+/// `config/llm.yaml` while the pipeline runs: checked every [`crate::reload::CHECK_EVERY`],
+/// so a file written, fixed, removed or switched off after startup (or a prompt edited)
+/// takes effect within a minute. Unlike other settings files, an invalid one does not keep
+/// the last valid settings: it switches the LLM off, so no call is made on settings nobody
+/// meant. The file and the prompt are read outside the lock.
+pub struct LlmConfig {
+    path: PathBuf,
+    loaded: std::sync::Mutex<Checked>,
+}
+
+struct Checked {
+    /// None: there is no llm.yaml.
+    state: Option<std::sync::Arc<LlmState>>,
+    checked_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl LlmConfig {
+    /// Nothing is read until the first [`LlmConfig::get`].
+    pub fn new(path: &Path) -> LlmConfig {
+        LlmConfig {
+            path: path.to_path_buf(),
+            loaded: std::sync::Mutex::new(Checked {
+                state: None,
+                checked_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+            }),
+        }
+    }
+
+    /// The settings in force (None without llm.yaml), after a check of the file if one is due.
+    pub fn get(&self, now: chrono::DateTime<chrono::Utc>) -> Option<std::sync::Arc<LlmState>> {
+        let previous = {
+            let mut loaded = self.lock();
+            if now - loaded.checked_at < crate::reload::CHECK_EVERY {
+                return loaded.state.clone();
+            }
+            loaded.checked_at = now;
+            loaded.state.clone()
+        };
+        let fresh = match std::fs::read(&self.path) {
+            Ok(bytes) => Some(std::sync::Arc::new(LlmSettings::state(&self.path, bytes))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => {
+                tracing::error!(path = %self.path.display(), %err, "cannot read the LLM settings: the LLM is off");
+                Some(std::sync::Arc::new(LlmState::Off(format!(
+                    "cannot read llm.yaml: {err}"
+                ))))
+            }
+        };
+        let key = |state: &Option<std::sync::Arc<LlmState>>| match state.as_deref() {
+            None => "missing".to_string(),
+            Some(LlmState::On(settings)) => format!("on {}", settings.hash),
+            Some(LlmState::Off(why)) => format!("off {why}"),
+        };
+        if key(&previous) != key(&fresh) {
+            match fresh.as_deref() {
+                None => {
+                    tracing::info!(path = %self.path.display(), "no LLM settings: items no rule decides go to a person")
+                }
+                Some(LlmState::On(settings)) => {
+                    tracing::info!(path = %self.path.display(), hash = %settings.hash, "LLM settings loaded: the LLM is on")
+                }
+                Some(LlmState::Off(why)) => {
+                    tracing::warn!(path = %self.path.display(), %why, "the LLM is off")
+                }
+            }
+        }
+        // Workers checking at the same time read the same file: the last one to finish wins,
+        // and any of them is as fresh as a check can be.
+        self.lock().state = fresh.clone();
+        fresh
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Checked> {
+        // Plain data that every write leaves whole: a panic elsewhere can't half-update it.
+        self.loaded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Token counts of a response.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input: i64,
+    pub output: i64,
+    pub cache_read: i64,
+    pub cache_write: i64,
+}
+
+impl Usage {
+    pub fn of(response: &serde_json::Value) -> Usage {
+        let n = |key: &str| response["usage"][key].as_i64().unwrap_or(0);
+        Usage {
+            input: n("input_tokens"),
+            output: n("output_tokens"),
+            cache_read: n("cache_read_input_tokens"),
+            cache_write: n("cache_creation_input_tokens"),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CallError {
+    /// No key, a rejected key, or no permission: nothing will work until an operator acts.
+    #[error("the API refused the key: {0}")]
+    Unavailable(String),
+    /// The request itself was wrong (a bad model id, a bad parameter): a configuration problem.
+    #[error("the API rejected the request: {0}")]
+    Rejected(String),
+    /// Rate limits, overload, network trouble, after the retries: try again later.
+    #[error("the API is not answering now: {0}")]
+    Transient(String),
+}
+
+/// A successful response: its JSON body and request id.
+#[derive(Debug, Clone)]
+pub struct Response {
+    pub body: serde_json::Value,
+    pub request_id: Option<String>,
+}
+
+pub struct ClaudeClient {
+    http: reqwest::Client,
+}
+
+impl ClaudeClient {
+    pub fn new() -> Result<ClaudeClient, reqwest::Error> {
+        Ok(ClaudeClient {
+            http: reqwest::Client::builder().build()?,
+        })
+    }
+
+    /// POST /v1/messages, with the retries the settings allow.
+    pub async fn messages(
+        &self,
+        settings: &LlmSettings,
+        body: &serde_json::Value,
+    ) -> Result<Response, CallError> {
+        let key = std::env::var(&settings.api_key_env).unwrap_or_default();
+        if key.trim().is_empty() {
+            return Err(CallError::Unavailable(format!(
+                "no API key in ${}",
+                settings.api_key_env
+            )));
+        }
+        let url = format!("{}/v1/messages", settings.api_url);
+        let mut last = String::new();
+        for attempt in 0..=settings.request.retries {
+            let mut request = self
+                .http
+                .post(&url)
+                .timeout(Duration::from_secs(settings.request.timeout_seconds))
+                .header("x-api-key", key.trim())
+                .header("anthropic-version", API_VERSION)
+                .header("content-type", "application/json")
+                .json(body);
+            if settings.refusal_fallback {
+                request = request.header("anthropic-beta", FALLBACK_BETA);
+            }
+            let wait = match request.send().await {
+                Err(err) => {
+                    last = format!("request failed: {err}");
+                    backoff(attempt)
+                }
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    let request_id = response
+                        .headers()
+                        .get("request-id")
+                        .and_then(|v| v.to_str().ok())
+                        .map(String::from);
+                    let retry_after = response
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                        .map(|s| Duration::from_secs(s).min(MAX_RETRY_AFTER));
+                    let text = response
+                        .text()
+                        .await
+                        .map_err(|e| CallError::Transient(format!("reading the response: {e}")))?;
+                    match status {
+                        200 => {
+                            let body = serde_json::from_str(&text).map_err(|e| {
+                                CallError::Transient(format!("the response is not JSON: {e}"))
+                            })?;
+                            return Ok(Response { body, request_id });
+                        }
+                        401 | 403 => {
+                            return Err(CallError::Unavailable(format!(
+                                "HTTP {status}: {}",
+                                error_message(&text)
+                            )));
+                        }
+                        408 | 409 | 429 | 500..=599 => {
+                            last = format!("HTTP {status}: {}", error_message(&text));
+                            retry_after.unwrap_or_else(|| backoff(attempt))
+                        }
+                        _ => {
+                            return Err(CallError::Rejected(format!(
+                                "HTTP {status}: {}",
+                                error_message(&text)
+                            )));
+                        }
+                    }
+                }
+            };
+            if attempt < settings.request.retries {
+                tracing::warn!(attempt, error = %last, ?wait, "Claude API call failed; retrying");
+                tokio::time::sleep(wait).await;
+            }
+        }
+        Err(CallError::Transient(last))
+    }
+}
+
+/// 1 s, 2 s, 4 s … up to a minute.
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_secs(1u64 << attempt.min(6)).min(MAX_RETRY_AFTER)
+}
+
+/// The API's error message, or the start of the body.
+fn error_message(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+        .unwrap_or_else(|| body.chars().take(200).collect())
+}
+
+/// What the LLM is told about an item. Masked on the way out.
+#[derive(Debug, Clone)]
+pub struct ItemForLlm<'a> {
+    pub source_id: &'a str,
+    pub published_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The normalizer's display text (the title is already its first line).
+    pub text: &'a str,
+}
+
+/// The `<item>` block: the item's content as data. The text can't open or close an
+/// `<item>` tag of its own (`<item` and `</item` in it, any case or spacing, get a `_`).
+pub fn item_block(item: &ItemForLlm<'_>) -> String {
+    let published = item
+        .published_at
+        .map(|t| t.to_rfc3339())
+        .unwrap_or_else(|| "unknown".into());
+    format!(
+        "<item>\nsource: {}\npublished: {published}\ntext:\n{}\n</item>",
+        escape_item_tags(item.source_id),
+        escape_item_tags(&crate::normalize::mask_personal(item.text))
+    )
+}
+
+/// `<item…` / `</item…` (whitespace allowed around the `/`, any case) become `<_item…` /
+/// `<_/item…`.
+fn escape_item_tags(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, c) in text.char_indices() {
+        out.push(c);
+        if c == '<' {
+            let rest = text[i + 1..].trim_start();
+            let rest = rest.strip_prefix('/').map(str::trim_start).unwrap_or(rest);
+            let starts_tag = rest
+                .get(..4)
+                .is_some_and(|word| word.eq_ignore_ascii_case("item"));
+            if starts_tag {
+                out.push('_');
+            }
+        }
+    }
+    out
+}
+
+/// The understand answer's JSON schema (structured output).
+pub fn understand_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "category": {"type": "string", "enum": CATEGORIES},
+            "summary": {"type": "string"},
+            "mentions": {"type": "array", "items": {
+                "type": "object",
+                "properties": {
+                    "place": {"type": "string"},
+                    "role": {"type": "string", "enum": ROLES},
+                    "district": {"type": "string"}
+                },
+                "required": ["place", "role", "district"],
+                "additionalProperties": false
+            }},
+            "status": {"type": "string", "enum": STATUSES},
+            "needs_location": {"type": "boolean"},
+            "confidence": {"type": "number"}
+        },
+        "required": ["category", "summary", "mentions", "status", "needs_location", "confidence"],
+        "additionalProperties": false
+    })
+}
+
+/// The Messages request for one item. The system block (the prompt) is the same bytes for
+/// every item, marked for caching; `retry` adds the previous answer and what was wrong.
+pub fn understand_request(
+    settings: &LlmSettings,
+    item: &str,
+    retry: Option<(&str, &str)>,
+) -> serde_json::Value {
+    let mut messages = vec![serde_json::json!({"role": "user", "content": item})];
+    if let Some((previous, problem)) = retry {
+        messages.push(serde_json::json!({"role": "assistant", "content": previous}));
+        messages.push(serde_json::json!({"role": "user", "content": format!(
+            "That answer can't be used: {problem}. Answer again for the same item, following the instructions."
+        )}));
+    }
+    let mut body = serde_json::json!({
+        "model": settings.understand.model,
+        "max_tokens": settings.understand.max_tokens,
+        "system": [{"type": "text", "text": settings.understand_prompt, "cache_control": {"type": "ephemeral"}}],
+        "messages": messages,
+        "output_config": {
+            "effort": settings.understand.effort,
+            "format": {"type": "json_schema", "schema": understand_schema()}
+        }
+    });
+    if settings.refusal_fallback {
+        body["fallbacks"] = serde_json::json!("default");
+    }
+    body
+}
+
+/// What a response says.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reply {
+    /// A usable answer and the confidence the model gave it.
+    Answer(Understanding, f64),
+    /// The model declined (stop_reason refusal).
+    Refused,
+    /// Not usable: the text, and what is wrong with it.
+    Invalid(String, String),
+}
+
+/// Reads and checks a response: stop reason first, then the text as the answer, then the
+/// checks every answer goes through (the output format, a confidence from 0 to 1, and
+/// mentions of places the item really names). `item_texts` are the item's texts a place
+/// may be written as (as written, and with abbreviations expanded), folded.
+pub fn parse_understanding(response: &serde_json::Value, item_texts: &[&str]) -> Reply {
+    let stop = response["stop_reason"].as_str().unwrap_or("");
+    if stop == "refusal" {
+        return Reply::Refused;
+    }
+    let text: String = response["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter(|b| b["type"] == "text")
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default();
+    if stop == "max_tokens" {
+        return Reply::Invalid(text, "the answer was cut off at max_tokens".into());
+    }
+    let value: serde_json::Value = match serde_json::from_str(text.trim()) {
+        Ok(value) => value,
+        Err(err) => return Reply::Invalid(text, format!("not JSON: {err}")),
+    };
+    let Some(confidence) = value["confidence"].as_f64().filter(|c| (0.0..=1.0).contains(c)) else {
+        return Reply::Invalid(text, "confidence must be a number from 0 to 1".into());
+    };
+    let mut fields = value.clone();
+    if let Some(object) = fields.as_object_mut() {
+        object.remove("confidence");
+    }
+    let answer = match Understanding::from_answer(&fields) {
+        Ok(answer) => answer,
+        Err(err) => return Reply::Invalid(text, err.to_string()),
+    };
+    let named = |place: &str| item_texts.iter().any(|text| names_in(place, text));
+    if let Some(Mention { place, .. }) = answer.mentions.iter().find(|m| !named(&m.place)) {
+        return Reply::Invalid(text, format!("the item does not name the place {place:?}"));
+    }
+    Reply::Answer(answer, confidence)
+}
+
+/// Every word of the place appears among the item's words (accents and case aside).
+fn names_in(place: &str, item_folded: &str) -> bool {
+    let words: std::collections::BTreeSet<String> = item_folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect();
+    let folded = fold(place);
+    let place_words: Vec<&str> = folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    !place_words.is_empty() && place_words.iter().all(|w| words.contains(*w))
+}

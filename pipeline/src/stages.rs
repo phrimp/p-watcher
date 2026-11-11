@@ -422,17 +422,41 @@ impl Stage for Dedupe {
 /// The understand stage (slice 2.5): the decision engine for `understand`.
 /// 1. A person already answered for this item (an example, kept across replays): use it.
 /// 2. An active rule decides it: use the rule's answer (counted on the rule).
-/// 3. Otherwise the fallback chain: (the LLM, from slice 2.6, then) a person: the item is
-///    asked about in the review queue and waits in `in_review`; the answer sends it back.
+/// 3. Otherwise the fallback chain: the LLM (slice 2.6), then a person: the item is asked
+///    about in the review queue and waits in `in_review`; the answer sends it back.
 pub struct Understand {
     settings: crate::engine::EngineSettings,
     threshold: f64,
     sources: ScopesFile,
     rules: std::sync::Mutex<Option<(RulesToken, Arc<crate::engine::RuleSet>)>>,
+    /// Without config/llm.yaml the fallback chain goes straight to a person.
+    llm: crate::llm::LlmConfig,
+    client: crate::llm::ClaudeClient,
+    /// After an outage, no call until then: the items wait instead of each paying for
+    /// the retries of a call that is bound to fail.
+    paused_until: std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>>,
     version: String,
 }
 
 type RulesToken = crate::rule_store::Token;
+
+/// One API call, for its record.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    item: &'a Item,
+    settings: &'a crate::llm::LlmSettings,
+    latency_ms: i32,
+}
+
+/// How long the LLM adapter pauses after a call failed for an outage or rate limit.
+pub const LLM_PAUSE: chrono::Duration = chrono::Duration::minutes(1);
+
+/// What the fallback chain decided for an item no rule fits.
+enum Fallback {
+    /// The answer, who decided it, the confidence, and whether it is new (an example to keep).
+    Decided(crate::understanding::Understanding, String, f64, bool),
+    Ask(&'static str, Option<serde_json::Value>),
+}
 
 pub const UNDERSTAND_VERSION: &str = "understand-1";
 
@@ -444,12 +468,16 @@ pub enum UnderstandSetupError {
     NoThreshold(String),
     #[error(transparent)]
     Sources(#[from] crate::reload::LoadError<crate::sources::SourcesError>),
+    #[error("cannot set up the HTTP client: {0}")]
+    Http(#[from] reqwest::Error),
 }
 
 impl Understand {
+    /// `llm_yaml` may be missing: the LLM is then off and the fallback goes to a person.
     pub fn load(
         engine_yaml: &std::path::Path,
         sources_yaml: &std::path::Path,
+        llm_yaml: &std::path::Path,
     ) -> Result<Understand, UnderstandSetupError> {
         let settings = crate::engine::EngineSettings::from_file(engine_yaml)?;
         let threshold = settings
@@ -460,8 +488,208 @@ impl Understand {
             threshold,
             sources: ScopesFile::load(sources_yaml, crate::sources::Scopes::from_bytes)?,
             rules: std::sync::Mutex::new(None),
+            llm: crate::llm::LlmConfig::new(llm_yaml),
+            client: crate::llm::ClaudeClient::new()?,
+            paused_until: std::sync::Mutex::new(None),
             version: UNDERSTAND_VERSION.to_string(),
         })
+    }
+
+    /// The fallback chain after the rules: the LLM when it is on and within the day's
+    /// budget, else a person. An answer this model and prompt already gave for the item (a
+    /// replay) is used again, not paid for twice. Every call is recorded in
+    /// `pipeline.llm_calls`, outside the stage's transaction: the money is spent whatever
+    /// happens to the item. An outage or rate limit after the retries is a transient error
+    /// (the item is tried again later) and pauses the calls for [`LLM_PAUSE`].
+    async fn fallback(
+        &self,
+        conn: &mut PgConnection,
+        item: &Item,
+        llm_item: &crate::llm::ItemForLlm<'_>,
+        item_texts: &[&str],
+    ) -> Result<Fallback, StageError> {
+        let Some(state) = self.llm.get(item.now) else {
+            return Ok(Fallback::Ask("no_rule", None));
+        };
+        let settings = match state.as_ref() {
+            crate::llm::LlmState::Off(_) => return Ok(Fallback::Ask("no_llm", None)),
+            crate::llm::LlmState::On(settings) => settings,
+        };
+        let by = format!(
+            "llm:{}@{}",
+            settings.understand.model,
+            settings.understand_version()
+        );
+        let earlier: Option<(serde_json::Value, Option<f64>)> = sqlx::query_as(
+            "SELECT output, confidence FROM pipeline.examples
+              WHERE task = 'understand' AND raw_item_id = $1 AND decided_by = $2
+              ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(item.raw_item_id)
+        .bind(&by)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some((output, confidence)) = earlier {
+            let output = crate::understanding::Understanding::from_answer(&output)
+                .map_err(|e| StageError::new(format!("stored LLM answer: {e}")))?;
+            let confidence = confidence.unwrap_or(settings.understand.confidence_threshold);
+            if confidence >= settings.understand.confidence_threshold {
+                return Ok(Fallback::Decided(output, by, confidence, false));
+            }
+        }
+        {
+            let paused = self
+                .paused_until
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(until) = *paused
+                && item.now < until
+            {
+                return Err(StageError::transient(format!(
+                    "Claude API: paused after an outage until {until}"
+                )));
+            }
+        }
+        // The day's spending, Ho Chi Minh City day (UTC+7, no daylight saving). Read and
+        // spent without a lock: one worker runs the stage, so no two calls race past the cap.
+        let offset = chrono::Duration::hours(7);
+        let day_start =
+            ((item.now + offset).date_naive().and_time(chrono::NaiveTime::MIN) - offset).and_utc();
+        let spent: f64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(cost_usd), 0) FROM pipeline.llm_calls WHERE called_at >= $1",
+        )
+        .bind(day_start)
+        .fetch_one(&item.pool)
+        .await?;
+        if spent >= settings.daily_spend_cap_usd {
+            tracing::warn!(
+                spent,
+                cap = settings.daily_spend_cap_usd,
+                "llm_budget_spent: items go to a person until tomorrow"
+            );
+            return Ok(Fallback::Ask("budget", None));
+        }
+
+        let block = crate::llm::item_block(llm_item);
+        let mut retry: Option<(String, String)> = None;
+        loop {
+            let body = crate::llm::understand_request(
+                settings,
+                &block,
+                retry.as_ref().map(|(t, p)| (t.as_str(), p.as_str())),
+            );
+            let started = std::time::Instant::now();
+            let result = self.client.messages(settings, &body).await;
+            let latency = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
+            let call = Call {
+                item,
+                settings,
+                latency_ms: latency,
+            };
+            let response = match result {
+                Ok(response) => response,
+                Err(crate::llm::CallError::Transient(err)) => {
+                    let message = err.clone();
+                    self.record_call(&call, None, "error", Some(&message)).await?;
+                    let until = item.now + LLM_PAUSE;
+                    *self
+                        .paused_until
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(until);
+                    tracing::warn!(error = %err, %until, "Claude API not answering; calls paused");
+                    return Err(StageError::transient(format!("Claude API: {err}")));
+                }
+                Err(err) => {
+                    tracing::error!(%err, "Claude API call failed; the item goes to a person");
+                    self.record_call(&call, None, "error", Some(&err.to_string()))
+                        .await?;
+                    let reason = match err {
+                        crate::llm::CallError::Unavailable(_) => "llm_unavailable",
+                        _ => "llm_error",
+                    };
+                    return Ok(Fallback::Ask(reason, None));
+                }
+            };
+            match crate::llm::parse_understanding(&response.body, item_texts) {
+                crate::llm::Reply::Answer(answer, confidence) => {
+                    let sure = confidence >= settings.understand.confidence_threshold;
+                    self.record_call(&call, Some(&response), if sure { "ok" } else { "unsure" }, None)
+                        .await?;
+                    if sure {
+                        let model = response.body["model"]
+                            .as_str()
+                            .unwrap_or(&settings.understand.model);
+                        let by = format!("llm:{model}@{}", settings.understand_version());
+                        return Ok(Fallback::Decided(answer, by, confidence, true));
+                    }
+                    let mut suggestion = serde_json::to_value(&answer)
+                        .map_err(|e| StageError::new(format!("suggestion: {e}")))?;
+                    suggestion["confidence"] = serde_json::json!(confidence);
+                    return Ok(Fallback::Ask("unsure", Some(suggestion)));
+                }
+                crate::llm::Reply::Refused => {
+                    self.record_call(&call, Some(&response), "refused", None).await?;
+                    return Ok(Fallback::Ask("refused", None));
+                }
+                crate::llm::Reply::Invalid(text, problem) => {
+                    self.record_call(&call, Some(&response), "invalid", Some(&problem))
+                        .await?;
+                    if retry.is_some() {
+                        return Ok(Fallback::Ask("invalid", None));
+                    }
+                    retry = Some((text, problem));
+                }
+            }
+        }
+    }
+
+    /// Records a call in its own transaction, so the record outlives the stage's.
+    async fn record_call(
+        &self,
+        call: &Call<'_>,
+        response: Option<&crate::llm::Response>,
+        outcome: &str,
+        error: Option<&str>,
+    ) -> Result<(), StageError> {
+        let Call {
+            item,
+            settings,
+            latency_ms,
+        } = *call;
+        let usage = response
+            .map(|r| crate::llm::Usage::of(&r.body))
+            .unwrap_or_default();
+        let answered_by = response.and_then(|r| r.body["model"].as_str()).map(String::from);
+        let cost = settings.cost(
+            answered_by.as_deref().unwrap_or(&settings.understand.model),
+            &usage,
+        );
+        let tokens = |n: i64| i32::try_from(n).unwrap_or(i32::MAX);
+        sqlx::query(
+            "INSERT INTO pipeline.llm_calls (task, raw_item_id, model, answered_by, prompt_version, settings_hash,
+                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, latency_ms,
+                 stop_reason, outcome, request_id, error, called_at)
+             VALUES ('understand', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+        )
+        .bind(item.raw_item_id)
+        .bind(&settings.understand.model)
+        .bind(answered_by)
+        .bind(settings.understand_version())
+        .bind(&settings.hash)
+        .bind(tokens(usage.input))
+        .bind(tokens(usage.output))
+        .bind(tokens(usage.cache_read))
+        .bind(tokens(usage.cache_write))
+        .bind(cost)
+        .bind(latency_ms)
+        .bind(response.and_then(|r| r.body["stop_reason"].as_str()))
+        .bind(outcome)
+        .bind(response.and_then(|r| r.request_id.as_deref()))
+        .bind(error)
+        .bind(item.now)
+        .execute(&item.pool)
+        .await?;
+        Ok(())
     }
 
     /// The active understand rules, compiled again only when they changed.
@@ -526,16 +754,28 @@ impl Stage for Understand {
             String,
             serde_json::Value,
             Vec<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
         );
         let row: Option<Row> = sqlx::query_as(
-            "SELECT r.source_id, r.title, r.url, n.display_text, n.expanded_text, n.folded_text, n.admin_names, n.flags
+            "SELECT r.source_id, r.title, r.url, n.display_text, n.expanded_text, n.folded_text, n.admin_names, n.flags,
+                    r.published_at
                FROM pipeline.normalized_items n JOIN ingest.raw_items r ON r.id = n.raw_item_id
               WHERE n.raw_item_id = $1",
         )
         .bind(item.raw_item_id)
         .fetch_optional(&mut *conn)
         .await?;
-        let Some((source_id, title, url, display_text, expanded_text, folded_text, admin_json, flags)) = row
+        let Some((
+            source_id,
+            title,
+            url,
+            display_text,
+            expanded_text,
+            folded_text,
+            admin_json,
+            flags,
+            published_at,
+        )) = row
         else {
             return Err(StageError::new("no normalized item: replay from normalize"));
         };
@@ -544,6 +784,7 @@ impl Stage for Understand {
         let signature = crate::engine::signature(&self.settings, &source_id, &folded_text, &admin_names);
         let sources = self.sources.get(item.now);
 
+        let mut asked: Option<(&'static str, Option<serde_json::Value>)> = None;
         // 1. A person's answer, from before a replay or just given.
         let answered: Option<(serde_json::Value, String)> = sqlx::query_as(
             "SELECT output, decided_by FROM pipeline.examples
@@ -578,13 +819,52 @@ impl Stage for Understand {
                         let by = format!("rule:{}@{}", decision.rule_id, decision.rule_version);
                         Some((decision.output, by, decision.confidence))
                     }
-                    None => None,
+                    // 3. The fallback chain: the LLM, then a person.
+                    None => {
+                        let llm_item = crate::llm::ItemForLlm {
+                            source_id: &source_id,
+                            published_at,
+                            text: &display_text,
+                        };
+                        // A place may be written as in the item, or as the normalizer
+                        // expanded an abbreviation ("TP.HCM").
+                        let display_folded = crate::normalize::fold(&display_text);
+                        let texts = [display_folded.as_str(), folded_text.as_str()];
+                        match self.fallback(conn, item, &llm_item, &texts).await? {
+                            Fallback::Decided(output, by, confidence, new) => {
+                                if new {
+                                    // A fallback result: kept as an example for learning rules.
+                                    sqlx::query(
+                                        "INSERT INTO pipeline.examples (task, raw_item_id, signature, output, decided_by,
+                                             confidence, created_at)
+                                         VALUES ('understand', $1, $2, $3, $4, $5, $6)",
+                                    )
+                                    .bind(item.raw_item_id)
+                                    .bind(&signature)
+                                    .bind(
+                                        serde_json::to_value(&output)
+                                            .map_err(|e| StageError::new(format!("example: {e}")))?,
+                                    )
+                                    .bind(&by)
+                                    .bind(confidence)
+                                    .bind(item.now)
+                                    .execute(&mut *conn)
+                                    .await?;
+                                }
+                                Some((output, by, confidence))
+                            }
+                            Fallback::Ask(reason, suggestion) => {
+                                asked = Some((reason, suggestion));
+                                None
+                            }
+                        }
+                    }
                 }
             }
         };
 
         let Some((output, decided_by, confidence)) = decided else {
-            // 3. The fallback chain: a person (the LLM joins in slice 2.6).
+            let (reason, suggestion) = asked.unwrap_or(("no_rule", None));
             let question = serde_json::json!({
                 "source_id": source_id,
                 "url": url,
@@ -594,16 +874,15 @@ impl Stage for Understand {
                 "admin_names": admin_names.iter().map(|a| a.phrase.clone()).collect::<Vec<_>>(),
                 "flags": flags,
             });
-            crate::review::ask(
-                conn,
-                "understand",
-                item.raw_item_id,
-                &signature,
-                &question,
-                "no_rule",
-                item.now,
-            )
-            .await?;
+            let ask = crate::review::Ask {
+                task: "understand",
+                raw_item_id: item.raw_item_id,
+                signature: &signature,
+                input: &question,
+                reason,
+                suggestion: suggestion.as_ref(),
+            };
+            crate::review::ask(conn, ask, item.now).await?;
             return Ok(Done::new(State::InReview, self.version.as_str()));
         };
         // Decided after all (a rule, after a replay): an open question is moot.

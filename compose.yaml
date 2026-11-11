@@ -51,7 +51,7 @@ x-config-mount: &config-mount
   read_only: true
 
 # What pipeline and pipeline-ops share: the Rust image, the pipeline role's database login.
-# No internet access is needed yet; the Claude API and Places come with slices 2.6 and 2.8.
+# They reach the Claude API over the internet (slice 2.6); Places comes with slice 2.8.
 x-pipeline: &pipeline
   image: ${OBSERVE_PIPELINE_IMAGE:-observe-pipeline:local}
   build:
@@ -71,6 +71,9 @@ x-pipeline: &pipeline
   environment:
     DATABASE_PIPELINE_URL: postgres://observe_pipeline@postgres:5432/observe?sslmode=disable
     DATABASE_PIPELINE_PASSWORD_FILE: /run/secrets/observe_pipeline_password
+    # The Claude API key, from the repo's .env (llm.yaml's api_key_env names it). Only the
+    # pipeline's containers get it.
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   depends_on:
     db-init:
       condition: service_completed_successfully

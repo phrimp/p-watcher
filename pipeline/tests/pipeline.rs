@@ -534,3 +534,55 @@ async fn a_stage_that_breaks_its_connection_still_has_the_attempt_counted() {
     assert_eq!((state.as_str(), attempts), ("new", 1));
     assert!(error.unwrap().contains("broke the database connection"));
 }
+
+/// A normalize stage whose outside service is always down for one item.
+struct AlwaysDownFor(i64);
+
+#[async_trait::async_trait]
+impl Stage for AlwaysDownFor {
+    fn name(&self) -> &str {
+        "normalize"
+    }
+    fn version(&self) -> String {
+        "down-1".into()
+    }
+    fn input(&self) -> State {
+        State::New
+    }
+    fn outputs(&self) -> &[State] {
+        &[State::Normalized]
+    }
+    async fn process(&self, _conn: &mut sqlx::PgConnection, item: &Item) -> Result<Done, StageError> {
+        if item.raw_item_id == self.0 {
+            return Err(StageError::transient("the service timed out"));
+        }
+        Ok(Done::new(State::Normalized, "down-1"))
+    }
+}
+
+#[tokio::test]
+async fn an_outside_service_that_never_answers_for_an_item_ends_it_after_the_transient_limit() {
+    let db = TestDb::new().await;
+    db.load_inbox(SOAK).await;
+    let bad = some_soak_item(&db).await;
+    let clock = FakeClock::at(soak_now());
+    let pipeline = Pipeline::skeleton()
+        .replace(Arc::new(AlwaysDownFor(bad)))
+        .unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+
+    // Each failure leaves the attempts alone; the transient count grows.
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    let (state, attempts, _, _, _) = item_state(&db, bad).await;
+    assert_eq!((state.as_str(), attempts), ("new", 0));
+    for _ in 1..observe_pipeline::runner::MAX_TRANSIENT_FAILURES {
+        clock.advance(Duration::hours(1));
+        pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    }
+    let (state, _, error, dead_stage, _) = item_state(&db, bad).await;
+    assert_eq!(
+        (state.as_str(), dead_stage.as_deref()),
+        ("dead", Some("normalize"))
+    );
+    assert!(error.unwrap().contains("timed out"));
+}

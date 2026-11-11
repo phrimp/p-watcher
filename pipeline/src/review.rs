@@ -35,20 +35,34 @@ pub enum ReviewError {
     Database(#[from] sqlx::Error),
 }
 
+/// A question for a person about one item.
+#[derive(Debug, Clone, Copy)]
+pub struct Ask<'a> {
+    pub task: &'a str,
+    pub raw_item_id: i64,
+    pub signature: &'a str,
+    /// What the reviewer sees.
+    pub input: &'a serde_json::Value,
+    /// Why no one else decided: no_rule, unsure, invalid, refused, budget, no_llm…
+    pub reason: &'a str,
+    /// The LLM's answer when it was unsure.
+    pub suggestion: Option<&'a serde_json::Value>,
+}
+
 /// Asks a person about an item, unless the question is already open. Runs in the stage's
 /// transaction.
-pub async fn ask(
-    conn: &mut PgConnection,
-    task: &str,
-    raw_item_id: i64,
-    signature: &str,
-    input: &serde_json::Value,
-    reason: &str,
-    now: DateTime<Utc>,
-) -> Result<(), sqlx::Error> {
+pub async fn ask(conn: &mut PgConnection, question: Ask<'_>, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    let Ask {
+        task,
+        raw_item_id,
+        signature,
+        input,
+        reason,
+        suggestion,
+    } = question;
     sqlx::query(
-        "INSERT INTO pipeline.review_queue (task, raw_item_id, signature, input, reason, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO pipeline.review_queue (task, raw_item_id, signature, input, reason, suggestion, created_at)
+         VALUES ($1, $2, $3, $4, $5, $7, $6)
          ON CONFLICT (task, raw_item_id) WHERE answered_at IS NULL AND withdrawn_at IS NULL DO NOTHING",
     )
     .bind(task)
@@ -57,6 +71,7 @@ pub async fn ask(
     .bind(input)
     .bind(reason)
     .bind(now)
+    .bind(suggestion)
     .execute(conn)
     .await?;
     Ok(())
@@ -148,7 +163,7 @@ pub async fn answer(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "UPDATE pipeline.item_states SET state = $2, attempts = 0, retry_at = NULL, last_error = NULL, updated_at = $3
+        "UPDATE pipeline.item_states SET state = $2, attempts = 0, transient_failures = 0, retry_at = NULL, last_error = NULL, updated_at = $3
           WHERE raw_item_id = $1 AND state = 'in_review'",
     )
     .bind(raw_item_id)

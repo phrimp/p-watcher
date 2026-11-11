@@ -20,7 +20,8 @@ ad:
       pattern: '\b(?:can ban|ban gap|minh ban|em ban|chinh chu|cho thue|can thue|sang nhuong|chuyen nhuong|gia chao|hoa hong)\b'
     - name: price
       # Shorthand prices: 22tr5, 6tr800, 14tr, 500k, 80tr/thang, 80trieu/thang.
-      pattern: '\b\d+(?:[.,]\d+)?\s?(?:tr|trieu|k|ty)\s?/\s?(?:thang|nam)\b|\b\d+tr\d*\b|\b\d+k\b'
+      # "500k" only as a word on its own: a plate such as 51K-123.45 is no price.
+      pattern: '\b\d+(?:[.,]\d+)?\s?(?:tr|trieu|k|ty)\s?/\s?(?:thang|nam)\b|\b\d+tr\d*\b|\b\d+k(?:$|[\s,!?;:)]|\.(?:\s|$))'
     - name: contact
       # Ad shorthand only: "liên hệ" is in every official notice with a hotline.
       pattern: '\b(?:lh|inbox|ib|zalo)\b'

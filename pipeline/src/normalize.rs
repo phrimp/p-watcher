@@ -382,6 +382,19 @@ fn tidy(text: &str) -> String {
     BLANK_LINES.replace_all(joined.trim(), "\n\n").into_owned()
 }
 
+// A failure here is a bug in a literal, caught by every test run.
+#[allow(clippy::expect_used)]
+static EMAIL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+").expect("built-in pattern"));
+
+/// The text with phone numbers, licence plates and emails masked: what may leave for an
+/// outside service (the LLM). The same patterns as the normalizer's flags.
+pub fn mask_personal(text: &str) -> String {
+    let masked = PHONE.replace_all(text, "[số điện thoại]");
+    let masked = PLATE.replace_all(&masked, "[biển số]");
+    EMAIL.replace_all(&masked, "[email]").into_owned()
+}
+
 /// Lower case, accents removed, `đ` → `d`.
 pub fn fold(text: &str) -> String {
     text.to_lowercase()

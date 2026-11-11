@@ -379,9 +379,10 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
 - Claude through the Claude API, billed to the project's Console credit. The pipeline
   is Rust, which has no official Anthropic SDK, so it uses its own small client over
   the documented HTTP API (`docs/specs/pipeline-rust.md`, "Claude API client").
-- The API key is a Compose secret mounted read-only into the `pipeline` and
-  `pipeline-ops` containers only; the LLM configuration file names its path. It never goes into the
-  image, a table or a log.
+- The API key comes from an environment variable (decided 2026-11-11): `ANTHROPIC_API_KEY`
+  in the repo's git-ignored `.env`, which Compose passes to the `pipeline` and
+  `pipeline-ops` containers only; `llm.yaml`'s `api_key_env` names the variable. It never
+  goes into the image, a table or a log.
 - **Every LLM setting comes from the LLM configuration file, which the operator writes
   (below). The code has no built-in model, effort, threshold, cap or price.**
 
@@ -389,7 +390,7 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
 `sources.yaml`; no secrets in it, so it's committed and reviewed like `sources.yaml`):
 - **Required, no defaults in code:**
   - `enabled`: whether the LLM is in the fallback chain at all
-  - `api_key_file`: the container path of the mounted key
+  - `api_url` (the API's base URL) and `api_key_env` (the variable holding the key)
   - per task (`understand`, `pick_candidate`, `same_story`, `write_rule`): `model`,
     `effort`, `max_tokens`, `prompt` (which prompt version to use), and
     `confidence_threshold` (below it, the answer goes to human review)
@@ -399,17 +400,41 @@ confidence | Unsure(reason)`. Tasks: `understand`, `pick_candidate`, `same_story
     is where they're kept current)
   - `request`: timeout and retry count
   - `refusal_fallback`: whether requests carry the server-side refusal fallback
-- **Validation:** the file is checked against a schema when it's loaded. A missing or
-  invalid file, a task without settings, or a model without a price stops the LLM
-  adapter with an `llm_config_invalid` alert naming the problem; the fallback chain
-  continues to human review. Nothing falls back to a guessed value.
+- **Validation:** the file is checked against a schema when it's loaded. An invalid file,
+  a task without settings, or a model without a price switches the LLM off with an
+  `llm_config_invalid` error log naming the problem (questions say `no_llm`); without the
+  file at all the LLM is off from the start (questions say `no_rule`). The fallback chain
+  continues to human review either way. Nothing falls back to a guessed value.
 - **Reload:** the workers pick up a changed file within a minute, like the quality
   configuration. The settings in force (file hash) are recorded on every LLM call, so a
   decision can be traced to the configuration that made it.
 - **Prompts** stay in the repository as versioned files, because they're code-reviewed
   text with tests; the configuration only chooses which version each task uses.
 - An example file with every field documented and no values filled in ships with the
-  repo; the operator's file is the only source of values.
+  repo (`config/llm.example.yaml`); the operator's `config/llm.yaml` is the only source of
+  values. Prompts: `config/prompts/<task>/<version>.md`; the first is `understand/1`.
+
+**Built so far (slice 2.6):** the `understand` task. Review reasons: `unsure` (with the
+answer as a suggestion), `invalid` (twice), `refused`, `budget`, `llm_unavailable` (no key,
+or the key refused), `llm_error` (the API rejected the request), `no_llm`. An outage or
+rate limit after the retries is a transient failure: the item is tried again later and
+it doesn't count toward its 3 attempts, only toward a limit of 30 transient failures
+(then it is dead, so an item that always times out isn't retried forever). After such a
+failure the adapter pauses its calls for a minute: the waiting items don't each pay for
+retries bound to fail. Every call, failed ones included, is recorded in
+`pipeline.llm_calls` in its own transaction, so the record survives whatever happens to
+the item. A replay reuses the answer the same model and prompt gave the item before
+(kept as an example with its confidence) instead of paying again. Every answer's
+mentions must name places the item really names, as written or as the normalizer
+expanded them ("TP.HCM"); an invented place is invalid. The item is sent once (its
+display text, which starts with the title) inside `<item>`, and `<item`/`</item` in its
+text are escaped so it can't close its own data block. `llm.yaml` is checked every
+minute: written, removed, fixed or switched off while running (a prompt edit too), it
+takes effect within the minute; an invalid file switches the LLM off. The day's spending
+is summed from `pipeline.llm_calls` (Ho Chi Minh City day) without a lock: one worker
+runs the stage. The prompt alone may be shorter than the
+model's minimum cacheable prefix; then caching doesn't engage until worked examples are
+added to it.
 
 **Requests:**
 - **One prompt per task, versioned** (`understand@3`). The version is part of the
@@ -628,8 +653,10 @@ Rust binary and runs through the `pipeline-ops` container (`make pipeline CMD=..
      Facebook test) in, fields and verdicts out. They're kept separate because the
      case lists are long and change often.
   4. **LLM adapter, at its boundary with the Claude API:** the HTTP client talks to a
-     local stand-in that serves **recorded real API responses** (captured once from
-     real items by an operator command, like the Places recordings). Covers request
+     local stand-in that serves responses in the Messages API's documented shape. Until
+     there is a key, these are written by hand from the documented shape; recorded real
+     responses (captured once from real items by an operator command, like the Places
+     recordings) replace them once the key is in. Covers request
      building (cached prefix stable byte for byte, masking, the data block), schema
      and semantic validation, the retry on an invalid answer, confidence routing,
      refusals, the spend cap, usage records, and rate-limit/outage handling. **No test

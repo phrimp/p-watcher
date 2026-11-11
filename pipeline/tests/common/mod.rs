@@ -260,3 +260,180 @@ pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_p
         )))
         .unwrap()
 }
+
+/// One request the stand-in received: its headers (lower-case names) and JSON body.
+pub type Recorded = (Vec<(String, String)>, serde_json::Value);
+
+/// A stand-in for the Claude API on a local port: answers each request with the next
+/// canned response (status, extra headers, JSON body) and records what it was sent.
+pub struct FakeClaude {
+    pub url: String,
+    pub requests: std::sync::Arc<std::sync::Mutex<Vec<Recorded>>>,
+}
+
+pub struct Canned {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: serde_json::Value,
+}
+
+impl Canned {
+    pub fn ok(body: serde_json::Value) -> Canned {
+        Canned {
+            status: 200,
+            headers: vec![("request-id", "req_test".into())],
+            body,
+        }
+    }
+
+    pub fn status(status: u16, headers: Vec<(&'static str, String)>) -> Canned {
+        let kind = match status {
+            401 => "authentication_error",
+            429 => "rate_limit_error",
+            529 => "overloaded_error",
+            _ => "api_error",
+        };
+        Canned {
+            status,
+            headers,
+            body: serde_json::json!({"type": "error", "error": {"type": kind, "message": "canned"}}),
+        }
+    }
+}
+
+/// A Messages API response with `text` as its one text block (after a thinking block, as
+/// adaptive thinking returns), and the given usage.
+pub fn message(model: &str, text: &str, stop_reason: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": "msg_test", "type": "message", "role": "assistant", "model": model,
+        "content": [{"type": "thinking", "thinking": "", "signature": "sig"}, {"type": "text", "text": text}],
+        "stop_reason": stop_reason, "stop_sequence": null,
+        "usage": {"input_tokens": 120, "output_tokens": 80, "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 0}
+    })
+}
+
+impl FakeClaude {
+    pub async fn start(responses: Vec<Canned>) -> FakeClaude {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(responses)));
+        let seen = requests.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let (seen, queue) = (seen.clone(), queue.clone());
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 8192];
+                    let (head_end, length) = loop {
+                        let n = socket.read(&mut chunk).await.unwrap();
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
+                            let length = head
+                                .lines()
+                                .find_map(|l| {
+                                    l.strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap())
+                                })
+                                .unwrap_or(0);
+                            break (end + 4, length);
+                        }
+                    };
+                    while buf.len() < head_end + length {
+                        let n = socket.read(&mut chunk).await.unwrap();
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                    let headers = head
+                        .lines()
+                        .skip(1)
+                        .filter_map(|l| {
+                            l.split_once(':')
+                                .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
+                        })
+                        .collect();
+                    let body = serde_json::from_slice(&buf[head_end..head_end + length])
+                        .unwrap_or(serde_json::Value::Null);
+                    seen.lock().unwrap().push((headers, body));
+                    let canned = queue
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .unwrap_or_else(|| Canned::status(500, vec![]));
+                    let body = canned.body.to_string();
+                    let mut response = format!(
+                        "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
+                        canned.status,
+                        body.len()
+                    );
+                    for (k, v) in canned.headers {
+                        response.push_str(&format!("{k}: {v}\r\n"));
+                    }
+                    response.push_str("\r\n");
+                    response.push_str(&body);
+                    socket.write_all(response.as_bytes()).await.unwrap();
+                    socket.shutdown().await.unwrap_or(());
+                });
+            }
+        });
+        FakeClaude { url, requests }
+    }
+
+    pub fn sent(&self) -> Vec<Recorded> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+/// A copy of the repo's config folder with an llm.yaml pointing at `api_url`, for tests
+/// of the LLM adapter (`extra` is appended as YAML lines, replacing nothing).
+pub fn config_with_llm(name: &str, api_url: &str, cap_usd: f64, retries: u32) -> PathBuf {
+    let from = config_dir();
+    let dir = std::env::temp_dir().join(format!(
+        "llm-config-{name}-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(dir.join("admin-units")).unwrap();
+    std::fs::create_dir_all(dir.join("prompts/understand")).unwrap();
+    for file in [
+        "normalizer.yaml",
+        "quality.yaml",
+        "dedupe.yaml",
+        "engine.yaml",
+        "sources.yaml",
+        "admin-units/hcmc-2025.tsv",
+        "prompts/understand/1.md",
+    ] {
+        std::fs::copy(from.join(file), dir.join(file)).unwrap();
+    }
+    std::fs::write(
+        dir.join("llm.yaml"),
+        format!(
+            "version: 1
+enabled: true
+api_url: {api_url}
+api_key_env: OBSERVE_TEST_LLM_KEY
+daily_spend_cap_usd: {cap_usd}
+refusal_fallback: true
+request: {{timeout_seconds: 10, retries: {retries}}}
+prices:
+  claude-opus-5-5: {{input: 4, output: 20, cache_read: 0.2, cache_write: 5}}
+tasks:
+  understand: {{model: claude-opus-5-5, effort: low, max_tokens: 4000, prompt: '1', confidence_threshold: 0.7}}
+"
+        ),
+    )
+    .unwrap();
+    dir
+}

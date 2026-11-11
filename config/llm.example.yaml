@@ -1,0 +1,50 @@
+# LLM settings (docs/specs/pipeline.md, "LLM adapter (Claude API)"). Copy this file to
+# config/llm.yaml and fill in every value: the pipeline has no built-in model, effort,
+# threshold, cap or price. Without config/llm.yaml (or with an invalid one) the LLM is off
+# and items no rule decides go to human review. The pipeline re-reads the file within a
+# minute of a change.
+#
+# The API key is never in this file: it is read from the environment variable named by
+# api_key_env (Compose passes ANTHROPIC_API_KEY from the repo's .env to the pipeline
+# containers only).
+
+version: 1
+
+# true: the LLM is in the fallback chain; false: straight to human review.
+enabled:
+
+# The Claude API base URL, e.g. https://api.anthropic.com
+api_url:
+# The environment variable holding the API key, e.g. ANTHROPIC_API_KEY
+api_key_env:
+
+# Spending stops for the day (Ho Chi Minh City day) once the day's calls cost this much;
+# items then go to human review. US dollars.
+daily_spend_cap_usd:
+
+# true: requests carry the server-side refusal fallback (fallbacks: "default"), so a
+# classifier refusal is retried on another model first. Only for models that accept it.
+refusal_fallback:
+
+request:
+  # Seconds before a call is given up (and retried later).
+  timeout_seconds:
+  # Retries of a rate-limited, overloaded or failed call, with backoff.
+  retries:
+
+# US$ per million tokens, per model used below: input, output, cache_read, cache_write.
+# Copy them from the Console's current price list.
+prices:
+  # <model id>: {input: , output: , cache_read: , cache_write: }
+
+tasks:
+  understand:
+    # A model id, e.g. claude-opus-5-5, claude-sonnet-5-5 or claude-haiku-5-5
+    model:
+    # low | medium | high | xhigh | max
+    effort:
+    max_tokens:
+    # The prompt version: config/prompts/understand/<prompt>.md
+    prompt:
+    # Below this confidence (0-1) the answer goes to human review as a suggestion.
+    confidence_threshold:
