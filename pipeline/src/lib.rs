@@ -12,6 +12,7 @@ pub mod admin;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod dedupe;
 pub mod intake;
 pub mod metrics;
 pub mod normalize;

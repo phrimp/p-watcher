@@ -231,10 +231,28 @@ metrics --days N`): items, accepted share and each reason's share. Later-stage r
 
 ### Duplicate detector
 
-- **Fingerprint:** shingles of the folded text, using a near-duplicate signature.
-- **Window:** compared against canonical items from the last 72 hours.
-- **Above the similarity threshold:** the item is marked `duplicate` and linked to the
-  canonical item (the earliest). Copies skip understanding and resolution.
+- **Fingerprint:** the word shingles (3 words) of the folded text, hashed with 64-bit
+  FNV-1a (stable across builds, since fingerprints are stored). Similarity is the Jaccard
+  index of two fingerprints. Candidates are found through 16 band hashes of a 64-value
+  MinHash signature (texts 0.7 alike share a band with probability about 0.99), then
+  checked exactly.
+- **Window and threshold** (`config/dedupe.yaml`): compared against originals first
+  seen up to 72 hours earlier, at a threshold of 0.7. Measured on the soak: an article
+  republished under a new URL with a light edit scores 0.82–0.92; different posts sharing
+  boilerplate (VTV24 quizzes) up to 0.57; one story rewritten by another outlet 0.3–0.55,
+  which is a separate report for the story assembler, not a copy.
+- **Not copies:** other versions of the same post (same source and external id; the
+  story assembler sees updates), and texts under 5 shingles (too short to tell).
+- **Originals:** only canonical items first seen *earlier* (within the window), still
+  canonical (not quarantined or sent back by a replay), and the newest version of their
+  post. An original processed after its copy (ingest committed out of order, a retry)
+  never becomes the copy's duplicate: both stay canonical and the story assembler
+  groups them.
+- **Above the threshold:** the item is marked `duplicate` and linked to the most alike
+  original (on a tie, the earliest); copies that were linked to the item itself move to
+  that original, so no copy points at a copy. Copies skip understanding and resolution.
+  Items are deduplicated one at a time (an advisory lock), so two copies processed
+  together can't both become canonical.
 - **How copies count:** a copy counts as *spread* on the canonical item's story, never
   as an independent source.
 
@@ -526,7 +544,8 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 | Table | Contents |
 |---|---|
 | `item_states` | item version, stage state, attempts, last error, stage versions |
-| `duplicate_links` | copy → canonical item |
+| `duplicate_links` | copy → canonical item, similarity, stage version |
+| `dedupe_fingerprints`, `dedupe_bands` | shingle hashes of every deduplicated item; MinHash band hashes of canonical ones, for lookup |
 | `understandings` | understand-task output per item version |
 | `mentions` | item version, place id, role, excerpt, weight |
 | `places` | id, kind (point / area), geometry, name, address |

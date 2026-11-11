@@ -41,6 +41,7 @@ fn scratch_config(name: &str) -> PathBuf {
     for file in [
         "normalizer.yaml",
         "quality.yaml",
+        "dedupe.yaml",
         "sources.yaml",
         "admin-units/hcmc-2025.tsv",
     ] {

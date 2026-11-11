@@ -236,3 +236,183 @@ impl Stage for Gate {
         Ok(Done::new(to, rules.version()))
     }
 }
+
+/// The duplicate detector stage (slice 2.4): fingerprints the accepted item and looks for
+/// an original it copies: a canonical item at least `threshold` alike, first seen earlier
+/// within the window, still canonical (not quarantined or sent back by a replay), the
+/// newest version of its post, and another post than this one. Found: the item becomes a
+/// `duplicate` linked to the most alike (on a tie, the earliest) original, and copies that
+/// were linked to the item itself move to that original, so no copy points at a copy.
+/// Else it is `canonical`. An original processed after its copy (ingest committed out of
+/// order, or a retry) never becomes that copy's duplicate: both stay canonical, and the
+/// story assembler groups them. Items are deduplicated one at a time (a
+/// transaction-level advisory lock). A replay redoes an item's fingerprint and link.
+pub struct Dedupe {
+    deduper: crate::dedupe::Deduper,
+}
+
+/// The advisory lock key that serializes the dedupe stage ("dedupe" in ASCII).
+const DEDUPE_LOCK: i64 = 0x6465_6475_7065;
+
+impl Dedupe {
+    pub fn new(deduper: crate::dedupe::Deduper) -> Dedupe {
+        Dedupe { deduper }
+    }
+}
+
+#[async_trait]
+impl Stage for Dedupe {
+    fn name(&self) -> &str {
+        "dedupe"
+    }
+
+    fn version(&self) -> String {
+        self.deduper.version().to_string()
+    }
+
+    fn input(&self) -> State {
+        State::Accepted
+    }
+
+    fn outputs(&self) -> &[State] {
+        &[State::Canonical, State::Duplicate]
+    }
+
+    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
+        let version = self.deduper.version();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(DEDUPE_LOCK)
+            .execute(&mut *conn)
+            .await?;
+        type Row = (String, String, String, chrono::DateTime<chrono::Utc>);
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT n.folded_text, r.source_id, r.external_id, r.first_seen_at
+               FROM pipeline.normalized_items n JOIN ingest.raw_items r ON r.id = n.raw_item_id
+              WHERE n.raw_item_id = $1",
+        )
+        .bind(item.raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((folded_text, source_id, external_id, first_seen_at)) = row else {
+            return Err(StageError::new("no normalized item: replay from normalize"));
+        };
+        // A replay: what this stage decided for the item before is decided again.
+        sqlx::query("DELETE FROM pipeline.duplicate_links WHERE raw_item_id = $1")
+            .bind(item.raw_item_id)
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query("DELETE FROM pipeline.dedupe_fingerprints WHERE raw_item_id = $1")
+            .bind(item.raw_item_id)
+            .execute(&mut *conn)
+            .await?;
+
+        let fingerprint = self.deduper.fingerprint(&folded_text);
+        // Band hashes for lookup and storage; none for a text too short to judge.
+        let bands: Option<(Vec<i16>, Vec<i64>)> =
+            (!self.deduper.too_short(&fingerprint)).then(|| fingerprint.bands().into_iter().unzip());
+        let best = match &bands {
+            None => None,
+            Some((band_numbers, hashes)) => {
+                // From the band index to the candidates, then the checks on each.
+                let candidates: Vec<(i64, Vec<i64>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+                    "WITH hits AS (
+                         SELECT DISTINCT b.raw_item_id
+                           FROM unnest($6::smallint[], $7::bigint[]) AS u (band, hash)
+                           JOIN pipeline.dedupe_bands b USING (band, hash))
+                     SELECT f.raw_item_id, f.shingles, f.first_seen_at
+                       FROM hits
+                       JOIN pipeline.dedupe_fingerprints f USING (raw_item_id)
+                       JOIN pipeline.item_states s USING (raw_item_id)
+                       JOIN ingest.raw_items r ON r.id = f.raw_item_id
+                      WHERE f.canonical
+                        AND s.state IN ('canonical', 'understood', 'resolved', 'assembled', 'published')
+                        AND f.first_seen_at >= $2 - make_interval(hours => $3)
+                        AND (f.first_seen_at < $2 OR (f.first_seen_at = $2 AND f.raw_item_id < $1))
+                        AND NOT (f.source_id = $4 AND f.external_id = $5)
+                        AND NOT EXISTS (SELECT 1 FROM ingest.raw_items newer
+                                         WHERE newer.source_id = r.source_id
+                                           AND newer.external_id = r.external_id
+                                           AND newer.version > r.version)",
+                )
+                .bind(item.raw_item_id)
+                .bind(first_seen_at)
+                .bind(self.deduper.window_hours)
+                .bind(&source_id)
+                .bind(&external_id)
+                .bind(band_numbers)
+                .bind(hashes)
+                .fetch_all(&mut *conn)
+                .await?;
+                candidates
+                    .into_iter()
+                    .map(|(id, shingles, seen)| {
+                        (
+                            fingerprint.similarity(&crate::dedupe::Fingerprint::from_stored(&shingles)),
+                            seen,
+                            id,
+                        )
+                    })
+                    .filter(|(similarity, _, _)| *similarity >= self.deduper.threshold)
+                    // Most alike first; on a tie, the earliest seen.
+                    .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)))
+            }
+        };
+
+        sqlx::query(
+            "INSERT INTO pipeline.dedupe_fingerprints (raw_item_id, canonical, shingles, source_id, external_id,
+                 first_seen_at, stage_version)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(item.raw_item_id)
+        .bind(best.is_none())
+        .bind(fingerprint.stored())
+        .bind(&source_id)
+        .bind(&external_id)
+        .bind(first_seen_at)
+        .bind(version)
+        .execute(&mut *conn)
+        .await?;
+
+        match (best, bands) {
+            (Some((similarity, _, canonical)), _) => {
+                sqlx::query(
+                    "INSERT INTO pipeline.duplicate_links (raw_item_id, canonical_raw_item_id, similarity,
+                         stage_version, linked_at)
+                     VALUES ($1, $2, $3, $4, $5)",
+                )
+                .bind(item.raw_item_id)
+                .bind(canonical)
+                .bind(similarity as f32)
+                .bind(version)
+                .bind(item.now)
+                .execute(&mut *conn)
+                .await?;
+                // Copies of this item (from before a replay made it a copy) follow it to
+                // its original.
+                sqlx::query(
+                    "UPDATE pipeline.duplicate_links SET canonical_raw_item_id = $2
+                      WHERE canonical_raw_item_id = $1",
+                )
+                .bind(item.raw_item_id)
+                .bind(canonical)
+                .execute(&mut *conn)
+                .await?;
+                Ok(Done::new(State::Duplicate, version))
+            }
+            (None, bands) => {
+                if let Some((band_numbers, hashes)) = bands {
+                    sqlx::query(
+                        "INSERT INTO pipeline.dedupe_bands (raw_item_id, band, hash)
+                         SELECT $1, band, hash FROM unnest($2::smallint[], $3::bigint[]) AS t (band, hash)",
+                    )
+                    .bind(item.raw_item_id)
+                    .bind(&band_numbers)
+                    .bind(&hashes)
+                    .execute(&mut *conn)
+                    .await?;
+                }
+                Ok(Done::new(State::Canonical, version))
+            }
+        }
+    }
+}

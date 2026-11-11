@@ -1,0 +1,17 @@
+# Duplicate detector settings (docs/specs/pipeline.md, "Duplicate detector"), read when the
+# pipeline workers start; the dedupe stage's version is a hash of them.
+#
+# An accepted item is a duplicate when its text is at least `threshold` alike (Jaccard
+# similarity of word shingles of the folded text) to a canonical item first seen within
+# `window_hours` of it, from another item (other versions of the same post never count).
+# Measured on the soak (2026-11-11): articles republished under a new URL score 0.82–0.92;
+# different posts sharing boilerplate score up to 0.57; one story rewritten by another
+# outlet scores 0.3–0.55 and is a separate report, not a copy.
+version: 1
+threshold: 0.7
+window_hours: 72
+# Words per shingle.
+shingle_words: 3
+# Texts with fewer shingles than this are too short to tell a copy from a coincidence:
+# they are always canonical.
+min_shingles: 5

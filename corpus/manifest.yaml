@@ -248,3 +248,15 @@ fixtures:
       - plus every version of the 14 items that got a second version (changed text) during the soak
       - community pages (fb.sgct1, fb.atgt-vhgt) left out; they belong in corpus-local
     notes: Exported with psql from the live inbox; ordered by first_seen_at, id.
+  - id: inbox-duplicates-20261111
+    kind: recording
+    path: inbox/duplicates-20261111.jsonl
+    platform: inbox
+    source: {name: stage-1 soak inbox (public sources only)}
+    captured_at: "2026-11-11T08:00:00Z"
+    privacy: public
+    quirks:
+      - "four articles republished under a new URL with a light edit (same article number): VnExpress Cần Thơ expressway (TP.HCM), Nha Trang flyover, Thanh Hóa bridge; Thanh Niên Huế fire"
+      - two VTV24 quiz posts that share a long boilerplate but ask different questions
+      - "two stories each reported by Tuổi Trẻ and Thanh Niên in their own words (Trần Quốc Bình; Đồng Nai vice-chair)"
+    notes: Rows of ingest.raw_items 654, 701, 967, 991, 983, 879, 152, 400, 642, 822, 563, 593, 981, 966, exported with psql; same format as soak-20261109.jsonl.

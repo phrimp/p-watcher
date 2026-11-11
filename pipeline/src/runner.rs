@@ -42,6 +42,8 @@ pub enum PipelineError {
     Config(#[from] crate::normalize::ConfigError),
     #[error(transparent)]
     GateConfig(#[from] stages::GateSetupError),
+    #[error(transparent)]
+    DedupeConfig(#[from] crate::dedupe::ConfigError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -138,14 +140,16 @@ impl Pipeline {
         Pipeline { stages }
     }
 
-    /// The pipeline as built so far: the real stages (normalize, gate), configured from
+    /// The pipeline as built so far: the real stages (normalize, gate, dedupe), configured from
     /// `config_dir`, and stubs for the rest.
     pub fn with_config(config_dir: &std::path::Path) -> Result<Pipeline, PipelineError> {
         let normalizer = crate::normalize::Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
         let gate = stages::Gate::load(&config_dir.join("quality.yaml"), &config_dir.join("sources.yaml"))?;
+        let deduper = crate::dedupe::Deduper::from_file(&config_dir.join("dedupe.yaml"))?;
         Pipeline::skeleton()
             .replace(Arc::new(stages::Normalize::new(normalizer)))?
-            .replace(Arc::new(gate))
+            .replace(Arc::new(gate))?
+            .replace(Arc::new(stages::Dedupe::new(deduper)))
     }
 
     /// The same pipeline with the stage of the same name swapped for `stage`.

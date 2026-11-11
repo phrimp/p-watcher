@@ -225,6 +225,10 @@ impl FakeClock {
         FakeClock(Mutex::new(now))
     }
 
+    pub fn now_minus(&self, by: Duration) -> DateTime<Utc> {
+        self.now() - by
+    }
+
     pub fn now_rfc3339(&self) -> String {
         self.now().to_rfc3339()
     }
