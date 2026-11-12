@@ -65,3 +65,11 @@ tasks:
     max_tokens:
     prompt:
     confidence_threshold:
+  # Optional: the learner's rule writing (observe-pipeline rules learn). Without it, rules
+  # are written by hand. The same fields; prompts in config/prompts/write_rule/<prompt>.md.
+  write_rule:
+    model:
+    effort:
+    max_tokens:
+    prompt:
+    confidence_threshold:

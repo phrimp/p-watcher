@@ -134,6 +134,35 @@ enum RulesAction {
     Show { id: String },
     /// Stop a rule from acting.
     Retire { id: String },
+    /// Propose rules from repeated LLM and person answers (the LLM's write_rule task),
+    /// validate them on their examples and the golden set, and put those that pass in
+    /// shadow.
+    Learn {
+        /// The committed corpus (its golden set).
+        #[arg(long, default_value = "/app/corpus")]
+        corpus: PathBuf,
+        /// The local (private) corpus; skipped when absent.
+        #[arg(long, default_value = "/app/corpus-local")]
+        corpus_local: PathBuf,
+    },
+    /// Make a shadow rule active (a person's approval), once its trial reached the bar.
+    Approve {
+        id: String,
+        /// Who approves: human:<name>.
+        #[arg(long)]
+        by: String,
+        /// Approve before the trial reached the bar.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Retire a candidate or shadow rule.
+    Reject {
+        id: String,
+        #[arg(long)]
+        by: String,
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -477,6 +506,20 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                     for line in rule_store::list(&pool).await? {
                         println!("{line}");
                     }
+                    let engine =
+                        observe_pipeline::engine::EngineSettings::from_file(&config_dir.join("engine.yaml"))?;
+                    let ready = rule_store::ready(
+                        &pool,
+                        engine.learning.shadow_items,
+                        engine.learning.shadow_agreement,
+                    )
+                    .await?;
+                    if !ready.is_empty() {
+                        println!(
+                            "ready for approval (rules approve <id> --by human:<name>): {}",
+                            ready.join(", ")
+                        );
+                    }
                 }
                 RulesAction::Show { id } => println!(
                     "{}",
@@ -485,6 +528,48 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                 RulesAction::Retire { id } => {
                     rule_store::retire(&pool, &id, chrono::Utc::now()).await?;
                     println!("observe-pipeline: rule {id} retired");
+                }
+                RulesAction::Learn { corpus, corpus_local } => {
+                    let engine =
+                        observe_pipeline::engine::EngineSettings::from_file(&config_dir.join("engine.yaml"))?;
+                    let normalizer = observe_pipeline::normalize::Normalizer::from_file(
+                        &config_dir.join("normalizer.yaml"),
+                    )?;
+                    let sources_path = config_dir.join("sources.yaml");
+                    let registry = observe_pipeline::sources::Registry::from_bytes(
+                        &sources_path,
+                        std::fs::read(&sources_path).with_context(|| sources_path.display().to_string())?,
+                    )?;
+                    let mut golden = observe_pipeline::eval::load_golden(&corpus, false)?;
+                    golden.extend(observe_pipeline::eval::load_golden(&corpus_local, true)?);
+                    let inputs = observe_pipeline::learner::golden_inputs(&golden, &normalizer, &registry);
+                    let llm = observe_pipeline::llm::LlmConfig::new(&config_dir.join("llm.yaml"));
+                    let report = observe_pipeline::learner::learn(
+                        &pool,
+                        &engine.learning,
+                        &llm,
+                        &registry,
+                        &inputs,
+                        chrono::Utc::now(),
+                    )
+                    .await?;
+                    if report.is_empty() {
+                        println!("observe-pipeline: no group of answers is ready for a rule");
+                    }
+                    for (signature, outcome) in report {
+                        println!("{signature}: {outcome:?}");
+                    }
+                }
+                RulesAction::Approve { id, by, force } => {
+                    let engine =
+                        observe_pipeline::engine::EngineSettings::from_file(&config_dir.join("engine.yaml"))?;
+                    let bar = (engine.learning.shadow_items, engine.learning.shadow_agreement);
+                    rule_store::approve(&pool, &id, &by, bar, force, chrono::Utc::now()).await?;
+                    println!("observe-pipeline: rule {id} approved: active");
+                }
+                RulesAction::Reject { id, by, reason } => {
+                    rule_store::reject(&pool, &id, &by, &reason, chrono::Utc::now()).await?;
+                    println!("observe-pipeline: rule {id} rejected: retired");
                 }
             }
             Ok(())

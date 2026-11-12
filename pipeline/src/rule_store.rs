@@ -24,6 +24,10 @@ pub enum StoreError {
     Stored { id: String, problem: String },
     #[error("no rule {0:?}")]
     NoSuchRule(String),
+    #[error(
+        "rule {id} isn't ready for approval: {agreed} of {shadow} trial items agreed (--force to approve anyway)"
+    )]
+    NotReady { id: String, shadow: i64, agreed: i64 },
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -194,10 +198,21 @@ pub async fn active_in(
     conn: &mut PgConnection,
     task: &str,
 ) -> Result<(Vec<Rule>, Vec<StoreError>), sqlx::Error> {
+    in_state(conn, task, "active").await
+}
+
+/// A task's rules in one state (`active`, `shadow`…) that read back, and what was wrong
+/// with the others.
+pub async fn in_state(
+    conn: &mut PgConnection,
+    task: &str,
+    state: &str,
+) -> Result<(Vec<Rule>, Vec<StoreError>), sqlx::Error> {
     let rows: Vec<StoredRule> = sqlx::query_as(&format!(
-        "SELECT {STORED_COLUMNS} FROM pipeline.rules WHERE task = $1 AND state = 'active' ORDER BY id"
+        "SELECT {STORED_COLUMNS} FROM pipeline.rules WHERE task = $1 AND state = $2 ORDER BY id"
     ))
     .bind(task)
+    .bind(state)
     .fetch_all(conn)
     .await?;
     let (mut good, mut bad) = (Vec::new(), Vec::new());
@@ -226,12 +241,13 @@ pub async fn active(pool: &PgPool, task: &str) -> Result<Vec<Rule>, StoreError> 
 /// The cache token of a task's active rules.
 pub type Token = (i64, Option<DateTime<Utc>>, Option<i64>);
 
-/// A token that changes whenever the task's active rules do (for caches): every change adds
-/// or removes an active rule or raises a version, whatever the clocks say.
+/// A token that changes whenever the task's active or shadow rules do (for caches): every
+/// change adds or removes such a rule, moves one between the two, or raises a version,
+/// whatever the clocks say.
 pub async fn token(conn: &mut PgConnection, task: &str) -> Result<Token, sqlx::Error> {
     sqlx::query_as(
-        "SELECT count(*), max(updated_at), sum(version)::bigint FROM pipeline.rules
-          WHERE task = $1 AND state = 'active'",
+        "SELECT count(*) + 1000000 * count(*) FILTER (WHERE state = 'shadow'), max(updated_at), sum(version)::bigint
+           FROM pipeline.rules WHERE task = $1 AND state IN ('active', 'shadow')",
     )
     .bind(task)
     .fetch_one(conn)
@@ -263,12 +279,24 @@ struct Listed {
     scope_value: Option<String>,
     confidence: f64,
     applied: i32,
+    shadow: i64,
+    shadow_agreed: i64,
+    audits: i64,
+    audits_agreed: i64,
 }
 
-/// One line per rule: id, state, version, scope, confidence, times applied.
+/// One line per rule: id, state, version, scope, confidence, times applied, and its shadow
+/// trial and audit figures (of its current version).
 pub async fn list(pool: &PgPool) -> Result<Vec<String>, StoreError> {
     let rows: Vec<Listed> = sqlx::query_as(
-        "SELECT id, state, version, scope_kind, scope_value, confidence, applied FROM pipeline.rules ORDER BY task, id",
+        "SELECT r.id, r.state, r.version, r.scope_kind, r.scope_value, r.confidence, r.applied,
+                count(a.*) FILTER (WHERE a.kind = 'shadow') AS shadow,
+                count(a.*) FILTER (WHERE a.kind = 'shadow' AND a.agreed) AS shadow_agreed,
+                count(a.*) FILTER (WHERE a.kind = 'audit') AS audits,
+                count(a.*) FILTER (WHERE a.kind = 'audit' AND a.agreed) AS audits_agreed
+           FROM pipeline.rules r
+           LEFT JOIN pipeline.rule_audits a ON a.rule_id = r.id AND a.rule_version = r.version
+          GROUP BY r.id ORDER BY r.task, r.id",
     )
     .fetch_all(pool)
     .await?;
@@ -276,17 +304,39 @@ pub async fn list(pool: &PgPool) -> Result<Vec<String>, StoreError> {
         .into_iter()
         .map(|r| {
             format!(
-                "{} {} v{} scope={}{} confidence={:.2} applied={}",
+                "{} {} v{} scope={}{} confidence={:.2} applied={} shadow={}/{} audits={}/{}",
                 r.id,
                 r.state,
                 r.version,
                 r.scope_kind,
                 r.scope_value.map(|v| format!(":{v}")).unwrap_or_default(),
                 r.confidence,
-                r.applied
+                r.applied,
+                r.shadow_agreed,
+                r.shadow,
+                r.audits_agreed,
+                r.audits,
             )
         })
         .collect())
+}
+
+/// The shadow rules ready for approval: at least `items` trial items, agreeing on at least
+/// `agreement` of them.
+pub async fn ready(pool: &PgPool, items: i64, agreement: f64) -> Result<Vec<String>, StoreError> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT r.id FROM pipeline.rules r
+           JOIN pipeline.rule_audits a ON a.rule_id = r.id AND a.rule_version = r.version AND a.kind = 'shadow'
+          WHERE r.state = 'shadow'
+          GROUP BY r.id
+         HAVING count(*) >= $1 AND count(*) FILTER (WHERE a.agreed)::float8 / count(*) >= $2
+          ORDER BY r.id",
+    )
+    .bind(items)
+    .bind(agreement)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
 /// The stored rule as JSON (with its counters and provenance).
@@ -297,4 +347,152 @@ pub async fn show(pool: &PgPool, id: &str) -> Result<serde_json::Value, StoreErr
             .fetch_optional(pool)
             .await?;
     row.ok_or_else(|| StoreError::NoSuchRule(id.to_string()))
+}
+
+/// Records a rule event (`proposed`, `validated`, `rejected`, `approved`, `demoted`,
+/// `retired`) with its detail.
+pub async fn event(
+    conn: &mut PgConnection,
+    rule_id: &str,
+    event: &str,
+    detail: serde_json::Value,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO pipeline.rule_events (rule_id, event, detail, at) VALUES ($1, $2, $3, $4)")
+        .bind(rule_id)
+        .bind(event)
+        .bind(detail)
+        .bind(now)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Adds a rule the learner proposed, in `state` (`shadow` after validation, `retired` when
+/// it failed), with its provenance.
+pub async fn add_learned(
+    conn: &mut PgConnection,
+    rule: &Rule,
+    state: &str,
+    provenance: serde_json::Value,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let stored = StoredRule::from_rule(rule)?;
+    sqlx::query(
+        "INSERT INTO pipeline.rules (id, task, kind, scope_kind, scope_value, match, extract, output, confidence,
+             state, provenance, version, created_at, updated_at, retired_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $12, CASE WHEN $10 = 'retired' THEN $12 END)",
+    )
+    .bind(&stored.id)
+    .bind(&stored.task)
+    .bind(&stored.kind)
+    .bind(&stored.scope_kind)
+    .bind(&stored.scope_value)
+    .bind(&stored.matcher)
+    .bind(&stored.extract)
+    .bind(&stored.output)
+    .bind(stored.confidence)
+    .bind(state)
+    .bind(provenance)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A rule's trial and audit figures: (shadow items, shadow agreed, audits, audits agreed),
+/// counted for its current version.
+pub async fn figures(conn: &mut PgConnection, id: &str) -> Result<(i64, i64, i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE a.kind = 'shadow'), count(*) FILTER (WHERE a.kind = 'shadow' AND a.agreed),
+                count(*) FILTER (WHERE a.kind = 'audit'), count(*) FILTER (WHERE a.kind = 'audit' AND a.agreed)
+           FROM pipeline.rule_audits a JOIN pipeline.rules r ON r.id = a.rule_id AND r.version = a.rule_version
+          WHERE a.rule_id = $1",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await
+}
+
+/// Moves a shadow rule to active (a person's approval), recording who. Refused unless the
+/// rule is in shadow and its trial reached the bar (`items`, `agreement`), or `force`. The
+/// active rule is a new version: its audits count from the approval.
+pub async fn approve(
+    pool: &PgPool,
+    id: &str,
+    by: &str,
+    bar: (i64, f64),
+    force: bool,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    let (shadow, agreed, _, _) = figures(&mut tx, id).await?;
+    #[allow(clippy::cast_precision_loss)] // counts of trial items: far below 2^52
+    let agreement = if shadow == 0 {
+        0.0
+    } else {
+        agreed as f64 / shadow as f64
+    };
+    if !force && (shadow < bar.0 || agreement < bar.1) {
+        return Err(StoreError::NotReady {
+            id: id.to_string(),
+            shadow,
+            agreed,
+        });
+    }
+    let changed = sqlx::query(
+        "UPDATE pipeline.rules SET state = 'active', version = version + 1, approved_at = $2, updated_at = $2
+          WHERE id = $1 AND state = 'shadow'",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(StoreError::NoSuchRule(format!("{id} (in shadow)")));
+    }
+    event(
+        &mut tx,
+        id,
+        "approved",
+        serde_json::json!({"by": by, "shadow_items": shadow, "shadow_agreed": agreed, "forced": force}),
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Retires a candidate or shadow rule a person rejected.
+pub async fn reject(
+    pool: &PgPool,
+    id: &str,
+    by: &str,
+    reason: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE pipeline.rules SET state = 'retired', retired_at = $2, updated_at = $2
+          WHERE id = $1 AND state IN ('candidate', 'shadow')",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(StoreError::NoSuchRule(format!("{id} (candidate or in shadow)")));
+    }
+    event(
+        &mut tx,
+        id,
+        "rejected",
+        serde_json::json!({"by": by, "reason": reason}),
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }

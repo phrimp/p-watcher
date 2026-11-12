@@ -87,3 +87,38 @@ impl Understanding {
         Ok(())
     }
 }
+
+impl Understanding {
+    /// Whether two answers agree on what the learning loop compares (pipeline spec,
+    /// "Validator"): category, status, needs_location, and the same places in the same
+    /// roles (folded, any order). The summary is free text and isn't compared.
+    pub fn agrees(&self, other: &Understanding) -> bool {
+        let places = |u: &Understanding| {
+            let mut found: Vec<(String, String)> = u
+                .mentions
+                .iter()
+                .map(|m| (crate::normalize::fold(m.place.trim()), m.role.clone()))
+                .collect();
+            found.sort();
+            found
+        };
+        self.category == other.category
+            && self.status == other.status
+            && self.needs_location == other.needs_location
+            && places(self) == places(other)
+    }
+
+    /// Whether two answers have the same shape (what the learner groups on): category,
+    /// status, needs_location and the mentions' roles.
+    pub fn same_shape(&self, other: &Understanding) -> bool {
+        fn roles(u: &Understanding) -> Vec<&str> {
+            let mut roles: Vec<&str> = u.mentions.iter().map(|m| m.role.as_str()).collect();
+            roles.sort_unstable();
+            roles
+        }
+        self.category == other.category
+            && self.status == other.status
+            && self.needs_location == other.needs_location
+            && roles(self) == roles(other)
+    }
+}

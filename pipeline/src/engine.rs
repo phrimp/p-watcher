@@ -30,6 +30,20 @@ struct SettingsFile {
     version: u32,
     tasks: BTreeMap<String, TaskSettings>,
     signature: SignatureFile,
+    learning: Learning,
+}
+
+/// The learning loop's numbers (pipeline spec, "Learner" and "Validator").
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Learning {
+    pub min_examples: usize,
+    pub shadow_items: i64,
+    pub shadow_agreement: f64,
+    pub audit_rate: f64,
+    pub audit_rate_first_week: f64,
+    pub demote_below: f64,
+    pub demote_after_audits: i64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -57,6 +71,7 @@ pub enum SettingsError {
 
 #[derive(Debug)]
 pub struct EngineSettings {
+    pub learning: Learning,
     thresholds: BTreeMap<String, f64>,
     signature_words: usize,
     places: Option<Regex>,
@@ -90,6 +105,22 @@ impl EngineSettings {
         if file.signature.words == 0 {
             return Err(invalid("signature.words must be at least 1".into()));
         }
+        let l = file.learning;
+        let shares = [
+            l.shadow_agreement,
+            l.audit_rate,
+            l.audit_rate_first_week,
+            l.demote_below,
+        ];
+        if l.min_examples < 2
+            || l.shadow_items < 1
+            || l.demote_after_audits < 1
+            || shares.iter().any(|s| !(0.0..=1.0).contains(s))
+        {
+            return Err(invalid(
+                "learning: min_examples >= 2, shadow_items and demote_after_audits >= 1, shares between 0 and 1".into(),
+            ));
+        }
         let mut thresholds = BTreeMap::new();
         for (task, settings) in file.tasks {
             if !(0.0..=1.0).contains(&settings.threshold) {
@@ -111,6 +142,7 @@ impl EngineSettings {
             )
         };
         Ok(EngineSettings {
+            learning: file.learning,
             thresholds,
             signature_words: file.signature.words,
             places,
@@ -173,6 +205,8 @@ pub struct Decision {
 pub struct RuleSet {
     rules: Vec<CompiledRule>,
     threshold: f64,
+    /// The task's shadow rules: tried next to the fallback, never deciding.
+    pub shadow: Vec<CompiledRule>,
 }
 
 impl RuleSet {
@@ -204,7 +238,11 @@ impl RuleSet {
                 .then(b.confidence.total_cmp(&a.confidence))
                 .then(a.id.cmp(&b.id))
         });
-        RuleSet { rules, threshold }
+        RuleSet {
+            rules,
+            threshold,
+            shadow: Vec::new(),
+        }
     }
 
     pub fn len(&self) -> usize {

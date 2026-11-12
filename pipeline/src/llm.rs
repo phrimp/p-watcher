@@ -69,8 +69,8 @@ pub struct TaskSettings {
 }
 
 /// The tasks llm.yaml may add to `understand`: the place resolver's pick among Places
-/// candidates, and the story assembler's same-story judgement.
-pub const OPTIONAL_TASKS: [&str; 2] = ["pick_candidate", "same_story"];
+/// candidates, the story assembler's same-story judgement, and the learner's rule writing.
+pub const OPTIONAL_TASKS: [&str; 3] = ["pick_candidate", "same_story", "write_rule"];
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 

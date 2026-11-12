@@ -353,6 +353,55 @@ adapter to propose a rule:
 - **Widening scope:** a rule may be proposed for platform or global scope only after
   matching active rules exist on 2 or more sources.
 
+**Built so far (slice 2.12, `understand` rules; settings under `learning:` in
+`config/engine.yaml`):**
+- **Learner** (`observe-pipeline rules learn`, in the ops container with the corpus):
+  each item's latest LLM or person answer, grouped by signature. A group whose largest
+  set of same-shape answers (category, status, needs_location, mention roles) reaches
+  `min_examples` (5), and that has no rule yet in any state, is offered to the LLM's
+  optional `write_rule` task (`config/prompts/write_rule/1.md`). It shows up to 8
+  examples (folded text, expanded text, answer) and returns the rule in the rule
+  language, as a JSON string inside the structured answer, because the language is
+  recursive. Without the task, nothing is proposed. The rule is scoped to the source,
+  its id is `learned.<source>.<signature hash>`, and its confidence is capped at 0.95.
+- **Validator:** the rule must reproduce every example (`Understanding::agrees`: the
+  same category, status, needs_location, and the same places in the same roles; the
+  summary is free). On the golden items of its source it matches, it must give the
+  golden category, status and needs_location. Passing puts it in `shadow`; failing
+  retires it with the reason.
+- **Shadow:** whenever the LLM or a person decides an item, every shadow rule that covers
+  it is compared (`pipeline.rule_audits`, kind `shadow`). `rules list` shows the figures,
+  and the rules with 95% agreement over 20 items or more as ready.
+- **Approval:** `rules approve <id> --by human:<name>` makes the rule active;
+  `rules reject <id> --by … --reason …` retires it.
+- **Audit:** an active rule's items, 5% of them (10% in its first week after approval),
+  also go to the LLM. The sample is a hash of rule and item, so the same items every
+  time, and the item keeps the rule's answer. Each comparison is recorded (kind
+  `audit`). Below 90% precision over 10 audits or more, the rule goes back to `shadow`.
+- **History:** every change is recorded in `pipeline.rule_events` (proposed, validated,
+  rejected, approved, demoted, retired).
+- **Versions:** approval and demotion each start a new version of the rule, so its trial
+  or its audits count afresh. `rules approve` refuses a rule below the bar unless
+  `--force`, which is recorded.
+- **Fair trials:**
+  - the items a rule was learned from (`provenance.items`) are left out of its trial and
+    its audits, where they would agree by construction;
+  - items with context aren't tried, since rules never decide them;
+  - an LLM outage during an audit skips that audit and keeps the rule's answer.
+- **No duplicates:** the learner skips a group an existing active or shadow rule
+  (hand-written too) already answers on every example.
+
+Not yet:
+- the golden check covers only the golden items the new rule itself matches, and only
+  their category, status and needs_location: not what existing rules get right, and
+  not places
+- audits go to the LLM only: with the LLM off or its budget spent, no audit happens
+- learning `pick_candidate` and `same_story` rules (aliases and judgements are already
+  remembered answers)
+- widening a rule's scope to a platform or globally
+- automatic promotion after a month
+- the learner running in the workers rather than as a command
+
 **Hand-written rules:** use the same format. They're kept in reviewed configuration
 files (`config/rules/`) and loaded into the rule store with `observe-pipeline rules load`,
 with the human as author; running the load is the explicit approval that lets them skip

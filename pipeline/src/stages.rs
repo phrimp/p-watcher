@@ -460,6 +460,62 @@ enum Fallback {
 
 pub const UNDERSTAND_VERSION: &str = "understand-1";
 
+/// Whether the item is in the rule's audit sample: the same answer every time for one item
+/// and rule (a hash of both), about `rate` of items.
+pub fn sampled(rule_id: &str, raw_item_id: i64, rate: f64) -> bool {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{rule_id}#{raw_item_id}").as_bytes());
+    let value = u16::from_be_bytes([digest[0], digest[1]]);
+    f64::from(value) < rate * 65536.0
+}
+
+/// Whether the item is one the rule was learned from (its provenance's `items`).
+async fn learned_from(conn: &mut PgConnection, rule_id: &str, raw_item_id: i64) -> Result<bool, StageError> {
+    let found: Option<bool> = sqlx::query_scalar(
+        "SELECT coalesce(provenance->'items' @> to_jsonb($2::bigint), false) FROM pipeline.rules WHERE id = $1",
+    )
+    .bind(rule_id)
+    .bind(raw_item_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// Records a rule's answer next to the fallback's (one per rule version, item and kind).
+async fn record_audit(
+    conn: &mut PgConnection,
+    item: &Item,
+    (rule_id, rule_version): (&str, i32),
+    kind: &str,
+    rule_output: &crate::understanding::Understanding,
+    answer: &crate::understanding::Understanding,
+    decided_by: &str,
+) -> Result<(), StageError> {
+    let encode = |u: &crate::understanding::Understanding| {
+        serde_json::to_value(u).map_err(|e| StageError::new(format!("audit: {e}")))
+    };
+    sqlx::query(
+        "INSERT INTO pipeline.rule_audits (rule_id, rule_version, raw_item_id, kind, agreed, rule_output,
+             fallback_output, decided_by, audited_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (rule_id, rule_version, raw_item_id, kind) DO UPDATE SET agreed = EXCLUDED.agreed,
+             rule_output = EXCLUDED.rule_output, fallback_output = EXCLUDED.fallback_output,
+             decided_by = EXCLUDED.decided_by, audited_at = EXCLUDED.audited_at",
+    )
+    .bind(rule_id)
+    .bind(rule_version)
+    .bind(item.raw_item_id)
+    .bind(kind)
+    .bind(rule_output.agrees(answer))
+    .bind(encode(rule_output)?)
+    .bind(encode(answer)?)
+    .bind(decided_by)
+    .bind(item.now)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UnderstandSetupError {
     #[error(transparent)]
@@ -663,7 +719,145 @@ impl Understand {
         Ok(())
     }
 
-    /// The active understand rules, compiled again only when they changed.
+    /// Records how each shadow rule that covers the item compares with its answer, leaving
+    /// out the items the rule was learned from (they would agree by construction).
+    async fn try_shadow(
+        &self,
+        conn: &mut PgConnection,
+        item: &Item,
+        rules: &crate::engine::RuleSet,
+        input: &crate::engine::UnderstandInput<'_>,
+        answer: &crate::understanding::Understanding,
+        decided_by: &str,
+    ) -> Result<(), StageError> {
+        for rule in &rules.shadow {
+            if !rule.covers(input) {
+                continue;
+            }
+            let Some(rule_output) = rule.apply(input) else {
+                continue;
+            };
+            if learned_from(conn, &rule.id, item.raw_item_id).await? {
+                continue;
+            }
+            record_audit(
+                conn,
+                item,
+                (&rule.id, rule.version),
+                "shadow",
+                &rule_output,
+                answer,
+                decided_by,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// For a sample of an active rule's items (`audit_rate`, `audit_rate_first_week` in its
+    /// first week), the LLM answers too; the comparison is recorded, and a rule whose
+    /// precision falls below `demote_below` (over `demote_after_audits` or more) goes back
+    /// to shadow. The item keeps the rule's answer. The sample is fixed per item and rule.
+    #[allow(clippy::too_many_arguments)] // the item, the rule's answer, and what the LLM needs
+    async fn audit(
+        &self,
+        conn: &mut PgConnection,
+        item: &Item,
+        rule_id: &str,
+        version: i32,
+        rule_output: &crate::understanding::Understanding,
+        llm_item: &crate::llm::ItemForLlm<'_>,
+        texts: &[&str],
+        signature: &str,
+    ) -> Result<(), StageError> {
+        let learning = self.settings.learning;
+        let approved: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT approved_at FROM pipeline.rules WHERE id = $1")
+                .bind(rule_id)
+                .fetch_optional(&mut *conn)
+                .await?
+                .flatten();
+        let first_week = approved.is_some_and(|at| item.now - at < chrono::Duration::days(7));
+        let rate = if first_week {
+            learning.audit_rate_first_week
+        } else {
+            learning.audit_rate
+        };
+        if !sampled(rule_id, item.raw_item_id, rate) || learned_from(conn, rule_id, item.raw_item_id).await? {
+            return Ok(());
+        }
+        let fell = match self.fallback(conn, item, llm_item, &[], texts).await {
+            Ok(fell) => fell,
+            // The rule decided the item already: an outage only costs this audit.
+            Err(err) if err.transient => {
+                tracing::warn!(rule_id, raw_item_id = item.raw_item_id, %err, "audit skipped: the LLM isn't answering");
+                return Ok(());
+            }
+            Err(err) => return Err(err),
+        };
+        let (answer, by) = match fell {
+            Fallback::Decided(answer, by, confidence, new) => {
+                if new {
+                    sqlx::query(
+                        "INSERT INTO pipeline.examples (task, raw_item_id, signature, output, decided_by, confidence,
+                             created_at)
+                         VALUES ('understand', $1, $2, $3, $4, $5, $6)",
+                    )
+                    .bind(item.raw_item_id)
+                    .bind(signature)
+                    .bind(serde_json::to_value(&answer).map_err(|e| StageError::new(format!("example: {e}")))?)
+                    .bind(&by)
+                    .bind(confidence)
+                    .bind(item.now)
+                    .execute(&mut *conn)
+                    .await?;
+                }
+                (answer, by)
+            }
+            // No answer to compare with (no LLM, its budget, unsure): no audit this time.
+            Fallback::Ask(..) => return Ok(()),
+        };
+        record_audit(conn, item, (rule_id, version), "audit", rule_output, &answer, &by).await?;
+        let (_, _, audits, agreed) = crate::rule_store::figures(conn, rule_id).await?;
+        #[allow(clippy::cast_precision_loss)] // counts of audits: far below 2^52
+        let precision = if audits == 0 {
+            1.0
+        } else {
+            agreed as f64 / audits as f64
+        };
+        if audits >= learning.demote_after_audits && precision < learning.demote_below {
+            let demoted = sqlx::query(
+                // A new version: its trial starts afresh, old audits don't count against it.
+                "UPDATE pipeline.rules SET state = 'shadow', version = version + 1, updated_at = $2
+                  WHERE id = $1 AND state = 'active'",
+            )
+            .bind(rule_id)
+            .bind(item.now)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
+            if demoted > 0 {
+                tracing::warn!(
+                    rule_id,
+                    audits,
+                    agreed,
+                    "rule precision below the bar: back to shadow"
+                );
+                crate::rule_store::event(
+                    conn,
+                    rule_id,
+                    "demoted",
+                    serde_json::json!({"audits": audits, "agreed": agreed, "precision": precision}),
+                    item.now,
+                )
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The active understand rules (and the shadow ones), compiled again only when they
+    /// changed.
     async fn rules(&self, conn: &mut PgConnection) -> Result<Arc<crate::engine::RuleSet>, StageError> {
         let token = crate::rule_store::token(conn, "understand").await?;
         {
@@ -679,7 +873,17 @@ impl Understand {
             }
         }
         let (rules, unreadable) = crate::rule_store::active_in(conn, "understand").await?;
-        let (set, invalid) = crate::engine::RuleSet::lenient(rules, self.threshold);
+        let (mut set, invalid) = crate::engine::RuleSet::lenient(rules, self.threshold);
+        let (shadow, unreadable_shadow) = crate::rule_store::in_state(conn, "understand", "shadow").await?;
+        for err in &unreadable_shadow {
+            tracing::error!(%err, "understand shadow rule left out");
+        }
+        for rule in &shadow {
+            match crate::rules::CompiledRule::compile(rule) {
+                Ok(compiled) => set.shadow.push(compiled),
+                Err(err) => tracing::error!(%err, "understand shadow rule left out"),
+            }
+        }
         // A bad stored rule is left out, not allowed to stop every item.
         for err in &unreadable {
             tracing::error!(%err, "understand rule left out");
@@ -889,6 +1093,39 @@ impl Stage for Understand {
             crate::review::ask(conn, ask, item.now).await?;
             return Ok(Done::new(State::InReview, self.version.as_str()));
         };
+        // The learning loop: shadow rules tried against the LLM's or a person's answer; a
+        // sample of an active rule's items also answered by the LLM (an audit).
+        {
+            let rules = self.rules(conn).await?;
+            let input = crate::engine::UnderstandInput {
+                source_id: &source_id,
+                platform: sources.platform(&source_id),
+                folded_text: &folded_text,
+                expanded_text: &expanded_text,
+                has_admin_names: !admin_names.is_empty(),
+            };
+            // Items with context aren't a rule's to decide: no shadow trial on them.
+            if !has_context && (decided_by.starts_with("llm:") || decided_by.starts_with("human:")) {
+                self.try_shadow(conn, item, &rules, &input, &output, &decided_by)
+                    .await?;
+            } else if let Some((rule_id, version)) = decided_by
+                .strip_prefix("rule:")
+                .and_then(|r| r.rsplit_once('@'))
+                .and_then(|(id, v)| v.parse::<i32>().ok().map(|v| (id.to_string(), v)))
+            {
+                let llm_item = crate::llm::ItemForLlm {
+                    source_id: &source_id,
+                    published_at,
+                    text: &display_text,
+                };
+                let display_folded = crate::normalize::fold(&display_text);
+                let texts = [display_folded.as_str(), folded_text.as_str()];
+                self.audit(
+                    conn, item, &rule_id, version, &output, &llm_item, &texts, &signature,
+                )
+                .await?;
+            }
+        }
         // Decided after all (a rule, after a replay): an open question is moot.
         crate::review::withdraw(conn, "understand", item.raw_item_id, item.now).await?;
         sqlx::query(

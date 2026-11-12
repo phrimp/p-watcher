@@ -19,6 +19,7 @@ pub mod engine;
 pub mod eval;
 pub mod fallback;
 pub mod intake;
+pub mod learner;
 pub mod llm;
 pub mod metrics;
 pub mod normalize;

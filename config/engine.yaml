@@ -47,3 +47,20 @@ signature:
     - dong thap
     - ca mau
     - an giang
+
+# The learning loop (pipeline spec, "Learner" and "Validator"): rules proposed from
+# repeated answers, tried in shadow next to the fallback, approved by a person, audited.
+learning:
+  # Agreeing fallback answers (LLM or person) of one source and signature that make the
+  # learner propose a rule.
+  min_examples: 5
+  # A shadow rule is ready for approval at this agreement over at least this many items.
+  shadow_items: 20
+  shadow_agreement: 0.95
+  # Share of an active rule's items also sent to the fallback (higher in its first week).
+  audit_rate: 0.05
+  audit_rate_first_week: 0.10
+  # Below this precision, over at least this many audits, an active rule goes back to shadow.
+  demote_below: 0.90
+  demote_after_audits: 10
+
