@@ -70,6 +70,8 @@ class Claimed:
     attempts: int
     contexts: list[dict[str, Any]] = field(default_factory=list)
     answer: list[dict[str, Any]] | None = None
+    # The resolver didn't try it (it stopped first): let go, no attempt counted.
+    deferred: str | None = None
 
 
 def run_context_job(
@@ -151,7 +153,7 @@ def _run_claimed(
                 read_anything = _read_output(conn, out_path, claimed, counts, run_id, finished, problems)
             elif run.exit_code == EXIT_OK:
                 problems.append("resolver output: missing")
-            unanswered = [c.id for c in claimed if c.answer is None and not c.contexts]
+            unanswered = [c.id for c in claimed if c.answer is None and not c.contexts and c.deferred is None]
             if unanswered and run.exit_code == EXIT_OK:
                 problems.append(f"no answer for {len(unanswered)} of {len(claimed)} requests")
             if problems and run.stderr_tail:
@@ -267,7 +269,8 @@ def _read_output(
         except json.JSONDecodeError as exc:
             problems.append(f"resolver output: unreadable line: {exc}")
             continue
-        request = by_id.get(entry.get("request", entry.get("answer"))) if isinstance(entry, dict) else None
+        key = entry.get("request", entry.get("answer", entry.get("defer"))) if isinstance(entry, dict) else None
+        request = by_id.get(key)
         if request is None:
             problems.append(f"resolver output: a line for no claimed request: {line[:200]}")
             continue
@@ -281,6 +284,8 @@ def _read_output(
             if raw_item_id is not None:
                 request.contexts.append({"kind": env["item_kind"], "raw_item_id": raw_item_id})
                 read_anything = True
+        elif "defer" in entry:
+            request.deferred = str(entry.get("reason") or "deferred by the resolver")
         elif "answer" in entry:
             targets = entry.get("targets")
             if not isinstance(targets, list) or not all(
@@ -302,6 +307,9 @@ def _answer(conn: psycopg.Connection, claimed: list[Claimed], now: datetime, why
     understood again with what was found)."""
     for c in claimed:
         targets = c.answer or []
+        if c.deferred is not None and not c.contexts:
+            _release(conn, [c])
+            continue
         if c.contexts:
             _answered(conn, c, now, {"outcome": "resolved", "contexts": c.contexts, "targets": targets})
         elif c.answer is not None and targets and all(t["result"] in NOTHING for t in targets):

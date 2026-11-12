@@ -16,7 +16,9 @@ per line:
 
 - ``{"item": <context item>, "request": <id>}``: a context found for the request;
 - ``{"answer": <id>, "targets": [{"target", "result", "reason"}]}``: the request is done,
-  each target ``found``, ``none``, ``gone``, ``private``, ``unsupported`` or ``failed``.
+  each target ``found``, ``none``, ``gone``, ``private``, ``unsupported`` or ``failed``;
+- ``{"defer": <id>, "reason"}``: the resolver stopped before trying it (its budget, its
+  account): let go for a later run, no attempt counted.
 
 A context item is generic, whatever the resolver: ``{"kind": "comment" | "article" | "post",
 "id", "url", "title", "text", "published_at", "reactions"}`` (only ``kind`` and ``id`` and
@@ -66,8 +68,16 @@ def python_module(name: str) -> tuple[str, ...]:
 _SOCIAL = ["*.facebook.com", "fb.watch", "*.tiktok.com", "*.youtube.com", "youtu.be", "*.instagram.com",
            "t.me", "*.zalo.me", "zalo.me", "*.x.com", "x.com", "*.twitter.com"]
 
-# The declared resolvers. The Facebook resolver comes with slice C.3.
+# The declared resolvers.
 RESOLVERS: dict[str, Resolver] = {
+    "facebook": Resolver(
+        id="facebook",
+        accepts=({"post": ["facebook_page", "facebook_group"]},
+                 {"url": {"hosts": ["*.facebook.com", "facebook.com"], "except": []}}),
+        produces=("comments", "post"),
+        account_platform="facebook_page",
+        command=python_module("facebook"),
+    ),
     "article": Resolver(
         id="article",
         accepts=({"url": {"hosts": ["*"], "except": _SOCIAL}},),

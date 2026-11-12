@@ -60,12 +60,12 @@ def pipeline(role_conn):
     return role_conn("pipeline_writer")
 
 
-def request(conn, raw_item_id: int, offer: dict) -> int:
+def request(conn, raw_item_id: int, offer: dict, resolver: str = "article") -> int:
     """A request as the pipeline writes it (``conn`` acts as pipeline_writer)."""
     return conn.execute(
         "INSERT INTO ingest.context_requests (raw_item_id, round, resolver, targets, requested_at)"
-        " VALUES (%s, 0, 'article', %s, %s) RETURNING id",
-        (raw_item_id, json.dumps([offer]), T0 - timedelta(minutes=5)),
+        " VALUES (%s, 0, %s, %s, %s) RETURNING id",
+        (raw_item_id, resolver, json.dumps([offer]), T0 - timedelta(minutes=5)),
     ).fetchone()[0]
 
 
@@ -183,3 +183,49 @@ def test_a_claim_left_by_a_run_that_died_is_claimed_again_after_its_time(ingest,
     clock.now = T0 + timedelta(minutes=2)
     assert run_context_job(ingest, JOB, fake, clock=clock, lock_dir=tmp_path).outcome == "ok"
     assert [(r[1], r[3]["outcome"]) for r in requests(ingest)] == [("answered", "unresolvable")]
+
+
+def test_the_facebook_resolvers_recorded_answer_is_stored_under_its_post(ingest, pipeline, tmp_path, admin_conn):
+    local = corpus.require_local()  # the recorded comments are private: skipped without them
+    recording = local.fixture("context-facebook-vtv24-1482540164081850-20261112").path
+    # A VTV24 post in the inbox (the recorded timeline), with a comments request for it.
+    vtv24 = registry.get_source(SOURCES, "fb.tintucvtv24")
+    from facebook_captures import raw_items, write_output
+    posts = raw_items(corpus.committed().fixture("facebook_page-tintucvtv24-20261104").path)[:1]
+    ingest_output(ingest, vtv24, write_output(tmp_path / "timeline.jsonl", posts), fetched_at=T0)
+    item_id, external_id = ingest.execute("SELECT id, external_id FROM ingest.raw_items").fetchone()
+    offer = {"target": {"post": {"platform": "facebook_page", "external_id": external_id,
+                                 "url": f"https://www.facebook.com/{external_id}"}},
+             "produces": "comments", "hint": {"comments": 29}}
+    request(pipeline, item_id, offer, resolver="facebook")
+    cookie = tmp_path / "cookies.json"
+    cookie.write_text("{}")
+    accounts.register(ingest, "facebook_page", "account-a", str(cookie), hourly_budget=30)
+    fake = Resolver("facebook", ({"post": ["facebook_page"]},), ("comments", "post"), "facebook_page",
+                    (sys.executable, str(FAKE), "--replay", str(recording), "--requests", "8"))
+
+    result = run_context_job(ingest, registry.ContextJob("facebook", True, 15, 5, 300), fake,
+                             clock=Clock(), lock_dir=tmp_path)
+
+    assert result.outcome == "ok"
+    rows = ingest.execute(
+        "SELECT item_kind, parent_external_id, author_label, source_id FROM ingest.raw_items"
+        " WHERE parent_external_id IS NOT NULL"
+    ).fetchall()
+    assert len(rows) == 26  # 25 comments and the post read by its link
+    assert {r[0] for r in rows} == {"comment", "post"}
+    assert all(r[1] == external_id and r[2] is None and r[3] == vtv24.id for r in rows)
+    [(state, answer)] = ingest.execute("SELECT state, answer FROM ingest.context_requests").fetchall()
+    assert state == "answered" and answer["outcome"] == "resolved" and len(answer["contexts"]) == 26
+    assert ingest.execute("SELECT requests_used FROM ingest.fetch_runs").fetchone() == (8,)
+
+
+def test_a_request_the_resolver_deferred_waits_without_an_attempt(ingest, pipeline, tmp_path):
+    [(a, a_ext, offer)] = vnexpress_items(ingest, tmp_path, 1)
+    request(pipeline, a, offer)
+    out = tmp_path / "deferred.jsonl"
+    out.write_text(json.dumps({"defer": 0, "reason": "request budget spent"}) + "\n")
+    fake = resolver(tmp_path, {}, "--replay", out)
+    result = run_context_job(ingest, JOB, fake, clock=Clock(), lock_dir=tmp_path)
+    assert result.outcome == "ok"
+    assert [(r[1], r[2]) for r in requests(ingest)] == [("open", 0)]

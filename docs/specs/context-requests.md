@@ -211,7 +211,7 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
   | Resolver | Accepts | Produces | Account |
   |---|---|---|---|
   | `article` | `url` on any host except social platforms | `article` | no |
-  | `facebook` | `post` of `facebook_page` / `facebook_group`; `url` on `*.facebook.com`, `fb.watch` | `comments` (for a post), `post` (for a post URL) | the Facebook pool |
+  | `facebook` | `post` of `facebook_page` / `facebook_group`; `url` on `*.facebook.com` | `comments` (for a post), `post` (for a post URL) | the Facebook pool |
 
 ### Pipeline: choosing (signals)
 
@@ -455,6 +455,36 @@ Decided while building:
   removed.
 - A page that renders its comments in HTML could have them taken as the body of a short
   article.
+
+### Built so far (slice C.3)
+
+**The `facebook` resolver** (`observe/ingest/resolvers/facebook.py`): in `sources.yaml`
+but switched off (`enabled: false`) until the operator chooses to spend the account
+budget; when on, every 15 minutes, 3 requests a run, 600 s.
+- **Reading:** the leased `facebook_page` account, through the page scraper's library setup
+  (session state, request counter, delay).
+- **Comments:** a `post` target's comments are the post by its id, then up to 50
+  top-level comments, read from the library's comment model data (`_data`): id, text,
+  creation_time, reaction_count. Never the author.
+- **Post links:** a `url` target is a Facebook post link (`/posts/<pfbid or id>`,
+  `story_fbid`, `/groups/<g>/posts/<id>`), read as a `post` context. Videos, reels and
+  profiles are `unsupported`.
+- **Results:**
+  - a missing post is `gone`;
+  - a post refused to the account is `private`;
+  - a photo or video post is `unsupported`;
+  - a post's title isn't kept, because the library's title can be a person's name.
+- **Stops:** an expired session or a limit ends the run (exit 2 or 3), so the account
+  pool marks the account; a spent budget ends it with a warning. The request in hand and
+  the later ones are deferred with a `{"defer": id}` line in the resolve-mode output: let
+  go for a later run, with no attempt counted.
+- **Whole requests only:** a request's lines are written only once it is done, so a stop
+  never leaves half a request.
+- **Checked live** on one public VTV24 post (2026-11-12, library afe9492): 25 comments and
+  the post by its link in 8 account requests. The output is kept as a recording in the
+  local corpus (`context/`), and a test replays it through the context job.
+- **Packaging:** `observe.ingest.resolvers` is now in `pyproject.toml`'s package list. The
+  dev stack had hidden that it was missing, because it mounts the source.
 
 ## Testing Decisions
 

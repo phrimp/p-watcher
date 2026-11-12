@@ -137,3 +137,11 @@ context:
     # each fetch is cut at 45 s: 10 of them fit the run's limit
     batch: 10
     timeout_seconds: 600
+  # Comments of posts (3+ comments, config/context.yaml) and Facebook post links, through
+  # the facebook_page account pool: about 4 to 8 account requests a post. Off until the
+  # operator decides to spend the accounts' budget on it.
+  - resolver: facebook
+    enabled: false
+    interval_minutes: 15
+    batch: 3
+    timeout_seconds: 600

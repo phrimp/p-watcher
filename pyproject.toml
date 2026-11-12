@@ -29,7 +29,7 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["observe", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms", "observe.ingest.scrapers"]
+packages = ["observe", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms", "observe.ingest.scrapers", "observe.ingest.resolvers"]
 
 [tool.setuptools.package-data]
 "observe.ingest" = ["schemas/*.json"]
