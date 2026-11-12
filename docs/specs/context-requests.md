@@ -395,9 +395,10 @@ Decided while building:
 - **Contexts outrank rules and older answers:** an item with contexts is decided neither
   by a rule (rules read the item's text only) nor by a person's answer given before its
   latest context; it goes to the LLM, or to a person.
-- **Reconsidered fates:** targets that went nowhere for a reason that may change
-  (`no_resolver`, `not_in_policy`, `below_hint`, `cap`) are considered again an hour
-  later, while the item is under `max_age_hours`.
+- **Reconsidered fates:** an item with no target yet (`no_target`: its offers come with
+  a later fetch, a post's comments grow), and targets that went nowhere for a reason that
+  may change (`no_resolver`, `not_in_policy`, `below_hint`, `cap`), are considered again
+  an hour later, while the item is under `max_age_hours`.
 - **Acknowledgement and answers:** acknowledgement takes only a request still `answered`,
   and ingestion answers only a request it still holds (`claimed`).
 - **Crashed runs:** a run that crashes counts a failed attempt for its requests.

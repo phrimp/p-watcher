@@ -10,8 +10,7 @@
 //!    one of them and whose conditions hold (`min_comments`, `daily_cap`). The targets
 //!    given to a resolver make one request for it in the ledger. Every target's fate is
 //!    recorded: `requested`, `no_resolver`, `not_in_policy`, `below_hint`, `cap` or
-//!    `too_old`; an item with no target at all gets one `no_target` row, so it is asked
-//!    about once.
+//!    `too_old`; an item with no target yet gets a `no_target` row.
 //! 2. **Answers** (oldest first), each in one transaction that acknowledges it first (only
 //!    while still `answered`: one worker takes it), closing the request for good. A
 //!    `resolved` answer's contexts are attached to the item, which is understood again
@@ -24,8 +23,10 @@
 //!    contexts and still without a place asks for the links in its last round's contexts;
 //!    with none due, it settles as `unplaced` (its contexts came but placed nothing).
 //!
-//! Targets that went nowhere for reasons that may change (`no_resolver`, `not_in_policy`,
-//! `cap`, `below_hint`) are considered again an hour later, while the item is young enough.
+//! Items with no target yet (`no_target`: offers come with a later fetch, a post's comments
+//! grow) and targets that went nowhere for reasons that may change (`no_resolver`,
+//! `not_in_policy`, `cap`, `below_hint`) are considered again an hour later, while the item
+//! is young enough (then `too_old`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -457,11 +458,12 @@ async fn request_round0(
            JOIN ingest.raw_items r ON r.id = s.raw_item_id
           WHERE s.state IN ('resolved', 'assembled', 'published') AND u.needs_location
             AND r.parent_external_id IS NULL
-            -- not asked yet; or asked nothing, for reasons that may change (no resolver in
-            -- the catalog yet, not in the policy, the cap), an hour ago or more
+            -- not asked yet; or asked nothing, for reasons that may change (no target yet:
+            -- offers come with a later fetch; no resolver in the catalog yet, not in the
+            -- policy, the cap), an hour ago or more
             AND NOT EXISTS (SELECT 1 FROM pipeline.context_targets t
                              WHERE t.raw_item_id = s.raw_item_id AND t.round = 0
-                               AND (t.fate IN ('requested', 'too_old', 'no_target') OR t.decided_at > $1))
+                               AND (t.fate IN ('requested', 'too_old') OR t.decided_at > $1))
             AND NOT EXISTS (SELECT 1 FROM pipeline.context_outcomes o WHERE o.raw_item_id = s.raw_item_id)
           ORDER BY s.raw_item_id
           LIMIT 200",
@@ -506,7 +508,7 @@ async fn request_follow_ups(
             -- an hour ago or more
             AND NOT EXISTS (SELECT 1 FROM pipeline.context_targets t
                              WHERE t.raw_item_id = s.raw_item_id AND t.round = c.round + 1
-                               AND (t.fate IN ('requested', 'too_old', 'no_target') OR t.decided_at > $1))
+                               AND (t.fate IN ('requested', 'too_old') OR t.decided_at > $1))
             AND NOT EXISTS (SELECT 1 FROM pipeline.context_outcomes o WHERE o.raw_item_id = s.raw_item_id)
           ORDER BY s.raw_item_id
           LIMIT 200",
