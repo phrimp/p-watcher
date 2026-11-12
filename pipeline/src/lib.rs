@@ -10,6 +10,7 @@
 
 pub mod admin;
 pub mod assemble;
+pub mod batch;
 pub mod clock;
 pub mod config;
 pub mod context;

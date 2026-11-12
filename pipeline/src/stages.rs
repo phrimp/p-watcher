@@ -577,24 +577,41 @@ impl Understand {
             settings.understand.model,
             settings.understand_version()
         );
-        // An answer given before the item's latest context came isn't this question's.
-        let earlier: Option<(serde_json::Value, Option<f64>)> = sqlx::query_as(
-            "SELECT output, confidence FROM pipeline.examples
-              WHERE task = 'understand' AND raw_item_id = $1 AND decided_by = $2
-                AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
-                                             WHERE raw_item_id = $1), '-infinity')
-              ORDER BY created_at DESC, id DESC LIMIT 1",
+        if let Some((output, confidence)) = earlier_answer(conn, item.raw_item_id, settings).await? {
+            return Ok(Fallback::Decided(output, by, confidence, false));
+        }
+        let block = crate::llm::item_block(llm_item) + &crate::llm::context_block(contexts);
+        // A batch replay's answer to this very question (slice 2.13): already paid for,
+        // checked as a live answer is.
+        let question = crate::llm::question_hash(&crate::llm::understand_request(settings, &block, None));
+        let batched: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT q.response FROM pipeline.batch_requests q JOIN pipeline.llm_batches b ON b.id = q.batch_id
+              WHERE q.raw_item_id = $1 AND q.request_hash = $2 AND q.result = 'succeeded'
+              ORDER BY b.answered_at DESC LIMIT 1",
         )
         .bind(item.raw_item_id)
-        .bind(&by)
+        .bind(&question)
         .fetch_optional(&mut *conn)
-        .await?;
-        if let Some((output, confidence)) = earlier {
-            let output = crate::understanding::Understanding::from_answer(&output)
-                .map_err(|e| StageError::new(format!("stored LLM answer: {e}")))?;
-            let confidence = confidence.unwrap_or(settings.understand.confidence_threshold);
-            if confidence >= settings.understand.confidence_threshold {
-                return Ok(Fallback::Decided(output, by, confidence, false));
+        .await?
+        .flatten();
+        if let Some(response) = batched {
+            match crate::llm::parse_understanding(&response, item_texts) {
+                crate::llm::Reply::Answer(answer, confidence) => {
+                    if confidence >= settings.understand.confidence_threshold {
+                        // As for a live answer: the answering model, or the one asked when the
+                        // response doesn't say (the request named it).
+                        let model = response["model"].as_str().unwrap_or(&settings.understand.model);
+                        let by = format!("llm:{model}@{}", settings.understand_version());
+                        return Ok(Fallback::Decided(answer, by, confidence, true));
+                    }
+                    let mut suggestion = serde_json::to_value(&answer)
+                        .map_err(|e| StageError::new(format!("suggestion: {e}")))?;
+                    suggestion["confidence"] = serde_json::json!(confidence);
+                    return Ok(Fallback::Ask("unsure", Some(suggestion)));
+                }
+                // Refused or invalid in the batch: asked live, with the refusal fallback
+                // and the retry a batch can't give.
+                crate::llm::Reply::Refused | crate::llm::Reply::Invalid(..) => {}
             }
         }
         {
@@ -622,7 +639,6 @@ impl Understand {
             return Ok(Fallback::Ask("budget", None));
         }
 
-        let block = crate::llm::item_block(llm_item) + &crate::llm::context_block(contexts);
         let mut retry: Option<(String, String)> = None;
         loop {
             let body = crate::llm::understand_request(
@@ -714,6 +730,7 @@ impl Understand {
             outcome,
             error,
             called_at: call.item.now,
+            batch: None,
         };
         crate::llm::record_call(&call.item.pool, &record).await?;
         Ok(())
@@ -901,6 +918,213 @@ impl Understand {
     }
 }
 
+/// An item as the understand stage reads it: the normalized text and its contexts.
+struct Loaded {
+    source_id: String,
+    title: Option<String>,
+    url: String,
+    display_text: String,
+    expanded_text: String,
+    folded_text: String,
+    admin_names: Vec<crate::admin::AdminName>,
+    flags: Vec<String>,
+    published_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The item's contexts (docs/specs/context-requests.md).
+    contexts: Vec<crate::llm::ContextForLlm>,
+}
+
+impl Loaded {
+    async fn read(conn: &mut PgConnection, raw_item_id: i64) -> Result<Loaded, StageError> {
+        type Row = (
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            String,
+            serde_json::Value,
+            Vec<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
+        );
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT r.source_id, r.title, r.url, n.display_text, n.expanded_text, n.folded_text, n.admin_names,
+                    n.flags, r.published_at
+               FROM pipeline.normalized_items n JOIN ingest.raw_items r ON r.id = n.raw_item_id
+              WHERE n.raw_item_id = $1",
+        )
+        .bind(raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((
+            source_id,
+            title,
+            url,
+            display_text,
+            expanded_text,
+            folded_text,
+            admin_json,
+            flags,
+            published_at,
+        )) = row
+        else {
+            return Err(StageError::new("no normalized item: replay from normalize"));
+        };
+        let admin_names: Vec<crate::admin::AdminName> = serde_json::from_value(admin_json)
+            .map_err(|e| StageError::new(format!("stored administrative names are unreadable: {e}")))?;
+        type ContextRow = (String, Option<String>, Option<String>, Option<i64>);
+        let contexts: Vec<ContextRow> = sqlx::query_as(
+            "SELECT c.kind, r.title, r.text, (r.engagement->>'reactions')::bigint
+               FROM pipeline.item_contexts c
+               JOIN ingest.raw_items r ON r.id = c.context_raw_item_id
+              WHERE c.raw_item_id = $1 ORDER BY c.context_raw_item_id",
+        )
+        .bind(raw_item_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        let contexts = contexts
+            .into_iter()
+            .map(|(kind, title, text, reactions)| crate::llm::ContextForLlm {
+                kind,
+                text: [title, text].into_iter().flatten().collect::<Vec<_>>().join("\n"),
+                reactions,
+            })
+            .collect();
+        Ok(Loaded {
+            source_id,
+            title,
+            url,
+            display_text,
+            expanded_text,
+            folded_text,
+            admin_names,
+            flags,
+            published_at,
+            contexts,
+        })
+    }
+}
+
+/// The texts a place the LLM names may be written as: the item as written, as the
+/// normalizer expanded an abbreviation ("TP.HCM"), or its contexts; folded.
+fn item_texts(display_text: &str, folded_text: &str, contexts: &[crate::llm::ContextForLlm]) -> Vec<String> {
+    let mut texts = vec![crate::normalize::fold(display_text), folded_text.to_string()];
+    texts.extend(contexts.iter().map(|c| crate::normalize::fold(&c.text)));
+    texts
+}
+
+/// A person's answer, from before a replay or just given (after the latest context).
+async fn human_answer(
+    conn: &mut PgConnection,
+    raw_item_id: i64,
+) -> Result<Option<(serde_json::Value, String)>, StageError> {
+    Ok(sqlx::query_as(
+        "SELECT output, decided_by FROM pipeline.examples
+          WHERE task = 'understand' AND raw_item_id = $1 AND decided_by LIKE 'human:%'
+            AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
+                                         WHERE raw_item_id = $1), '-infinity')
+          ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(raw_item_id)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// A sure answer this model and prompt already gave for the item (a replay), after its
+/// latest context: used again, not paid for twice.
+async fn earlier_answer(
+    conn: &mut PgConnection,
+    raw_item_id: i64,
+    settings: &crate::llm::LlmSettings,
+) -> Result<Option<(crate::understanding::Understanding, f64)>, StageError> {
+    let by = format!(
+        "llm:{}@{}",
+        settings.understand.model,
+        settings.understand_version()
+    );
+    let earlier: Option<(serde_json::Value, Option<f64>)> = sqlx::query_as(
+        "SELECT output, confidence FROM pipeline.examples
+          WHERE task = 'understand' AND raw_item_id = $1 AND decided_by = $2
+            AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
+                                         WHERE raw_item_id = $1), '-infinity')
+          ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(raw_item_id)
+    .bind(&by)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((output, confidence)) = earlier else {
+        return Ok(None);
+    };
+    let output = crate::understanding::Understanding::from_answer(&output)
+        .map_err(|e| StageError::new(format!("stored LLM answer: {e}")))?;
+    let confidence = confidence.unwrap_or(settings.understand.confidence_threshold);
+    Ok((confidence >= settings.understand.confidence_threshold).then_some((output, confidence)))
+}
+
+/// The question the stage would ask the LLM about an item now (for a batch replay).
+#[derive(Debug, Clone)]
+pub struct LlmQuestion {
+    /// The Messages request, without the refusal fallback (batches don't take it).
+    pub request: serde_json::Value,
+    /// [`crate::llm::question_hash`] of the request: how the stage finds the answer.
+    pub hash: String,
+    /// The texts a place in the answer must be written in, folded.
+    pub item_texts: Vec<String>,
+}
+
+impl Understand {
+    /// The LLM settings in force now, when the LLM is on.
+    pub fn llm_settings(&self, now: chrono::DateTime<chrono::Utc>) -> Option<Arc<crate::llm::LlmState>> {
+        self.llm.get(now)
+    }
+
+    /// What the stage would ask the LLM about the item if it ran now, or `None` when it
+    /// wouldn't ask: a person answered, a rule decides it, or the LLM already gave a sure
+    /// answer to this model and prompt.
+    pub async fn question(
+        &self,
+        conn: &mut PgConnection,
+        settings: &crate::llm::LlmSettings,
+        raw_item_id: i64,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Option<LlmQuestion>, StageError> {
+        let loaded = Loaded::read(conn, raw_item_id).await?;
+        if human_answer(conn, raw_item_id).await?.is_some() {
+            return Ok(None);
+        }
+        if loaded.contexts.is_empty() {
+            let rules = self.rules(conn).await?;
+            let sources = self.sources.get(now);
+            let input = crate::engine::UnderstandInput {
+                source_id: &loaded.source_id,
+                platform: sources.platform(&loaded.source_id),
+                folded_text: &loaded.folded_text,
+                expanded_text: &loaded.expanded_text,
+                has_admin_names: !loaded.admin_names.is_empty(),
+            };
+            if rules.decide(&input).is_some() {
+                return Ok(None);
+            }
+        }
+        if earlier_answer(conn, raw_item_id, settings).await?.is_some() {
+            return Ok(None);
+        }
+        let llm_item = crate::llm::ItemForLlm {
+            source_id: &loaded.source_id,
+            published_at: loaded.published_at,
+            text: &loaded.display_text,
+        };
+        let block = crate::llm::item_block(&llm_item) + &crate::llm::context_block(&loaded.contexts);
+        let request = crate::llm::batch_request(&crate::llm::understand_request(settings, &block, None));
+        let hash = crate::llm::question_hash(&request);
+        Ok(Some(LlmQuestion {
+            request,
+            hash,
+            item_texts: item_texts(&loaded.display_text, &loaded.folded_text, &loaded.contexts),
+        }))
+    }
+}
+
 #[async_trait]
 impl Stage for Understand {
     fn name(&self) -> &str {
@@ -920,42 +1144,18 @@ impl Stage for Understand {
     }
 
     async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
-        type Row = (
-            String,
-            Option<String>,
-            String,
-            String,
-            String,
-            String,
-            serde_json::Value,
-            Vec<String>,
-            Option<chrono::DateTime<chrono::Utc>>,
-        );
-        let row: Option<Row> = sqlx::query_as(
-            "SELECT r.source_id, r.title, r.url, n.display_text, n.expanded_text, n.folded_text, n.admin_names, n.flags,
-                    r.published_at
-               FROM pipeline.normalized_items n JOIN ingest.raw_items r ON r.id = n.raw_item_id
-              WHERE n.raw_item_id = $1",
-        )
-        .bind(item.raw_item_id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some((
+        let Loaded {
             source_id,
             title,
             url,
             display_text,
             expanded_text,
             folded_text,
-            admin_json,
+            admin_names,
             flags,
             published_at,
-        )) = row
-        else {
-            return Err(StageError::new("no normalized item: replay from normalize"));
-        };
-        let admin_names: Vec<crate::admin::AdminName> = serde_json::from_value(admin_json)
-            .map_err(|e| StageError::new(format!("stored administrative names are unreadable: {e}")))?;
+            contexts,
+        } = Loaded::read(conn, item.raw_item_id).await?;
         let signature = crate::engine::signature(&self.settings, &source_id, &folded_text, &admin_names);
         let sources = self.sources.get(item.now);
 
@@ -963,23 +1163,9 @@ impl Stage for Understand {
         // Context fetched for the item (docs/specs/context-requests.md): it was asked for
         // because the item had no place, so neither a rule (which reads the item's text
         // only) nor an answer given before it decides the item now.
-        let has_context: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pipeline.item_contexts WHERE raw_item_id = $1)")
-                .bind(item.raw_item_id)
-                .fetch_one(&mut *conn)
-                .await?;
+        let has_context = !contexts.is_empty();
         // 1. A person's answer, from before a replay or just given (after the latest context).
-        let answered: Option<(serde_json::Value, String)> = sqlx::query_as(
-            "SELECT output, decided_by FROM pipeline.examples
-              WHERE task = 'understand' AND raw_item_id = $1 AND decided_by LIKE 'human:%'
-                AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
-                                             WHERE raw_item_id = $1), '-infinity')
-              ORDER BY created_at DESC, id DESC LIMIT 1",
-        )
-        .bind(item.raw_item_id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        let decided = match answered {
+        let decided = match human_answer(conn, item.raw_item_id).await? {
             Some((output, decided_by)) => {
                 let output = crate::understanding::Understanding::from_answer(&output)
                     .map_err(|e| StageError::new(format!("stored answer: {e}")))?;
@@ -1012,32 +1198,8 @@ impl Stage for Understand {
                             published_at,
                             text: &display_text,
                         };
-                        // The item's contexts (docs/specs/context-requests.md).
-                        let contexts: Vec<(String, Option<String>, Option<String>, Option<i64>)> =
-                            sqlx::query_as(
-                                "SELECT c.kind, r.title, r.text, (r.engagement->>'reactions')::bigint
-                                   FROM pipeline.item_contexts c
-                                   JOIN ingest.raw_items r ON r.id = c.context_raw_item_id
-                                  WHERE c.raw_item_id = $1 ORDER BY c.context_raw_item_id",
-                            )
-                            .bind(item.raw_item_id)
-                            .fetch_all(&mut *conn)
-                            .await?;
-                        let contexts: Vec<crate::llm::ContextForLlm> = contexts
-                            .into_iter()
-                            .map(|(kind, title, text, reactions)| crate::llm::ContextForLlm {
-                                kind,
-                                text: [title, text].into_iter().flatten().collect::<Vec<_>>().join("\n"),
-                                reactions,
-                            })
-                            .collect();
-                        // A place may be written as in the item, as the normalizer expanded
-                        // an abbreviation ("TP.HCM"), or in the item's context.
-                        let display_folded = crate::normalize::fold(&display_text);
-                        let context_folded: Vec<String> =
-                            contexts.iter().map(|c| crate::normalize::fold(&c.text)).collect();
-                        let mut texts = vec![display_folded.as_str(), folded_text.as_str()];
-                        texts.extend(context_folded.iter().map(String::as_str));
+                        let owned = item_texts(&display_text, &folded_text, &contexts);
+                        let texts: Vec<&str> = owned.iter().map(String::as_str).collect();
                         match self.fallback(conn, item, &llm_item, &contexts, &texts).await? {
                             Fallback::Decided(output, by, confidence, new) => {
                                 if new {

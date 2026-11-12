@@ -526,6 +526,41 @@ added to it.
   Batches API (half price, results within hours), for re-processing history after a
   prompt or model change. Live items always use the normal API.
 
+**Built so far (slice 2.13, `understand` only; `batch: {price_share: 0.5}` in llm.yaml,
+without which batch replays are refused):**
+- **Sending** (`observe-pipeline replay --stage understand … --batch`): the items the
+  replay would reset are looked at as the stage would look at them now. Those a person
+  answered, a rule decides, or this model and prompt already answered surely are left
+  out; for each of the others, the exact request the stage would send (without the
+  refusal fallback, which the Batches API rejects) goes into one batch, keyed
+  `item-<id>`. Nothing is reset yet (`pipeline.llm_batches`, state `submitted`;
+  `pipeline.batch_requests`, one per item with the question's hash). With no question to
+  ask, the replay runs at once. A range open at its end is closed at sending, so items
+  that come later stay the live workers'. The batch is refused when the day's spending
+  plus its estimate (the model's latest live calls' average cost, at the batch price)
+  passes the daily cap; its cost lands on the day it is collected.
+- **Collecting** (`observe-pipeline batch collect`, by an operator; `batch list` shows the
+  batches and their cost): a batch still in progress is left. An ended one has its
+  results read (from the configured API URL, in any order), each recorded in
+  `llm_calls` as task `understand-batch` with its `batch_id`, its cost at
+  `price_share` of the configured price, and the outcome the stage's checks give
+  (errored, canceled and expired requests as `error`, at no cost). Results and records
+  go in one transaction (state `answered`); then the range is reset (`replayed`, with
+  the batch id in the replay log's reason). Calls are recorded with the model and prompt
+  version the batch asked; if llm.yaml has changed them since, a warning says the stage
+  won't use the answers (its questions no longer match). One batch's failure is reported
+  and tried again on the next collect without holding up the others.
+- **Using the answers:** the stage, after a sure earlier answer and before the day's cap,
+  looks for a batch answer to the question it would ask (by the hash of the request
+  without the refusal fallback), and checks it as a live answer: the same validation
+  and the threshold in force. A sure answer decides the item and is kept as an example;
+  an unsure one goes to a person as a suggestion; a refused or invalid one, or a failed
+  request, is asked live (with the refusal fallback and the one retry a batch can't
+  give).
+- **Not built yet:** batches for the optional tasks (`pick_candidate`, `same_story`,
+  `write_rule`); collecting from the workers on a timer (an operator runs `batch
+  collect`); splitting a range larger than one batch (100,000 questions: refused).
+
 **Failures:**
 - Rate limits, overload and network errors are retried by the client with backoff
   that honours `retry-after`; if they persist,
@@ -836,6 +871,7 @@ Rust binary and runs through the `pipeline-ops` container (`make pipeline CMD=..
 |---|---|
 | `pipeline work [--stage S]` | run stage workers |
 | `pipeline replay --stage S --source X --since D` | reset items in a range to a stage's input state |
+| `pipeline replay --stage understand … --batch` / `pipeline batch collect / list` | the same replay with the LLM questions sent as a Message Batch first; the items are reset when the answers are collected |
 | `pipeline review` | show the human review queue and record answers |
 | `pipeline rules list / show / approve / reject / retire` | manage rules |
 | `pipeline golden add / run` | maintain and run the golden set |

@@ -73,3 +73,10 @@ tasks:
     max_tokens:
     prompt:
     confidence_threshold:
+
+# Optional: batch replays (observe-pipeline replay --batch, then batch collect) through the
+# Message Batches API. Without this section they are refused.
+batch:
+  # What a batch call costs as a share of the price above (the Console's batch discount,
+  # e.g. 0.5 for half price).
+  price_share:

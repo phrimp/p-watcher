@@ -15,7 +15,7 @@ use observe_pipeline::db::connect_from_env;
 use observe_pipeline::replay::{ReplayRange, replay};
 use observe_pipeline::schema::check_schema;
 use observe_pipeline::work::{WorkOptions, work};
-use observe_pipeline::{review, rule_store};
+use observe_pipeline::{batch, review, rule_store};
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
@@ -53,6 +53,17 @@ enum ReviewAction {
         json: Option<String>,
         #[arg(long)]
         file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BatchAction {
+    /// Read the answers of the batches that have ended and run their replays.
+    Collect,
+    /// The batches sent, newest first.
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: i64,
     },
 }
 
@@ -193,6 +204,15 @@ enum Command {
         /// Why: kept in the replay log.
         #[arg(long)]
         reason: String,
+        /// Send the LLM questions through the Message Batches API first (understand only):
+        /// the items are reset when `batch collect` finds the answers.
+        #[arg(long)]
+        batch: bool,
+    },
+    /// Batch replays sent with `replay --batch`.
+    Batch {
+        #[command(subcommand)]
+        action: BatchAction,
     },
     /// The LLM's calls and cost.
     Llm {
@@ -254,6 +274,15 @@ fn main() -> ExitCode {
     }
 }
 
+/// The understand stage on its own, as the workers load it (for batch replays).
+fn understand_stage(config_dir: &Path) -> anyhow::Result<observe_pipeline::stages::Understand> {
+    Ok(observe_pipeline::stages::Understand::load(
+        &config_dir.join("engine.yaml"),
+        &config_dir.join("sources.yaml"),
+        &config_dir.join("llm.yaml"),
+    )?)
+}
+
 async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
     match command {
         Command::Work { stage, poll_seconds } => {
@@ -304,6 +333,7 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             since,
             until,
             reason,
+            batch,
         } => {
             let pool = connect_from_env(2).await?;
             check_schema(&pool).await?;
@@ -314,8 +344,66 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                 until,
                 reason: &reason,
             };
-            let reset = replay(&Pipeline::with_config(config_dir)?, &pool, &range, &SystemClock).await?;
-            println!("observe-pipeline: replay from {stage}: {reset} items reset");
+            let pipeline = Pipeline::with_config(config_dir)?;
+            if !batch {
+                let reset = replay(&pipeline, &pool, &range, &SystemClock).await?;
+                println!("observe-pipeline: replay from {stage}: {reset} items reset");
+                return Ok(());
+            }
+            let understand = understand_stage(config_dir)?;
+            let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+            match batch::submit(&pipeline, &understand, &pool, &client, &range, &SystemClock).await? {
+                batch::Submitted::Sent { batch_id, requests } => println!(
+                    "observe-pipeline: batch {batch_id} sent with {requests} questions; \
+                     run `observe-pipeline batch collect` to replay once it has ended"
+                ),
+                batch::Submitted::Replayed { reset } => println!(
+                    "observe-pipeline: no item needs the LLM; replay from {stage}: {reset} items reset"
+                ),
+            }
+            Ok(())
+        }
+        Command::Batch { action } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            match action {
+                BatchAction::Collect => {
+                    let pipeline = Pipeline::with_config(config_dir)?;
+                    let understand = understand_stage(config_dir)?;
+                    let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+                    let collected =
+                        batch::collect(&pipeline, &understand, &pool, &client, &SystemClock).await?;
+                    if collected.is_empty() {
+                        println!("observe-pipeline: no batch waiting");
+                    }
+                    let mut failed = 0;
+                    for c in collected {
+                        match c {
+                            batch::Collected::Waiting { batch_id, status } => {
+                                println!("{batch_id}: {status}")
+                            }
+                            batch::Collected::Replayed {
+                                batch_id,
+                                answers,
+                                reset,
+                            } => println!("{batch_id}: {answers} answers read; {reset} items reset"),
+                            batch::Collected::Failed { batch_id, error } => {
+                                failed += 1;
+                                eprintln!("{batch_id}: not collected: {error}")
+                            }
+                        }
+                    }
+                    anyhow::ensure!(
+                        failed == 0,
+                        "{failed} batches not collected (tried again on the next collect)"
+                    );
+                }
+                BatchAction::List { limit } => {
+                    for row in batch::list(&pool, limit).await? {
+                        println!("{row}");
+                    }
+                }
+            }
             Ok(())
         }
         Command::Review { action } => {

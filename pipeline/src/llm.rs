@@ -24,6 +24,10 @@ use crate::understanding::{CATEGORIES, Mention, ROLES, STATUSES, Understanding};
 pub const API_VERSION: &str = "2026-10-21";
 /// The beta header of the server-side refusal fallback's `"default"` form.
 pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
+/// The time allowed to send a batch or read its results (up to 100,000 requests or 256 MB
+/// each way), when the settings' own timeout is shorter: a property of the transfer, not a
+/// tuning value.
+const BATCH_TIMEOUT: Duration = Duration::from_secs(600);
 /// Longest wait honoured from a `retry-after` header.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -39,6 +43,17 @@ struct SettingsFile {
     request: RequestSettings,
     prices: BTreeMap<String, Prices>,
     tasks: BTreeMap<String, TaskSettings>,
+    /// Optional: batch replays (`observe-pipeline batch`); without it they are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    batch: Option<BatchSettings>,
+}
+
+/// Batch replays through the Message Batches API.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchSettings {
+    /// What a batch call costs as a share of the same call's price (0.5: half price).
+    pub price_share: f64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -99,6 +114,8 @@ pub struct LlmSettings {
     /// The optional tasks llm.yaml has ([`OPTIONAL_TASKS`]): each one's settings and
     /// prompt. A task missing here goes straight to a person.
     pub optional: BTreeMap<String, (TaskSettings, String)>,
+    /// The batch section, when llm.yaml has one.
+    pub batch: Option<BatchSettings>,
     /// Hash of the parsed settings and the prompts (recorded on every call).
     pub hash: String,
     /// config/llm.yaml: prompts are read from its folder's `prompts/`.
@@ -169,6 +186,13 @@ impl LlmSettings {
                 )));
             }
         }
+        if let Some(batch) = file.batch
+            && !(batch.price_share > 0.0 && batch.price_share <= 1.0)
+        {
+            return Err(invalid(
+                "batch.price_share must be more than 0 and at most 1".into(),
+            ));
+        }
         for (model, prices) in &file.prices {
             let all = [prices.input, prices.output, prices.cache_read, prices.cache_write];
             if all.iter().any(|p| p.is_nan() || *p < 0.0) {
@@ -206,6 +230,7 @@ impl LlmSettings {
             understand,
             understand_prompt,
             optional,
+            batch: file.batch,
             hash,
             path: path.to_path_buf(),
         })
@@ -456,6 +481,97 @@ impl ClaudeClient {
         settings: &LlmSettings,
         body: &serde_json::Value,
     ) -> Result<Response, CallError> {
+        let (text, request_id) = self
+            .send(
+                settings,
+                reqwest::Method::POST,
+                "/v1/messages",
+                Some(body),
+                settings.refusal_fallback,
+                Duration::from_secs(settings.request.timeout_seconds),
+            )
+            .await?;
+        let body = serde_json::from_str(&text)
+            .map_err(|e| CallError::Transient(format!("the response is not JSON: {e}")))?;
+        Ok(Response { body, request_id })
+    }
+
+    /// POST /v1/messages/batches: `requests` as (custom_id, Messages request). Batches take
+    /// no refusal fallback: the requests must not carry it, and no beta header is sent.
+    pub async fn create_batch(
+        &self,
+        settings: &LlmSettings,
+        requests: &[(String, serde_json::Value)],
+    ) -> Result<Batch, CallError> {
+        let body = serde_json::json!({
+            "requests": requests.iter().map(|(id, params)| serde_json::json!({"custom_id": id, "params": params}))
+                .collect::<Vec<_>>()
+        });
+        let (text, _) = self
+            .send(
+                settings,
+                reqwest::Method::POST,
+                "/v1/messages/batches",
+                Some(&body),
+                false,
+                BATCH_TIMEOUT.max(Duration::from_secs(settings.request.timeout_seconds)),
+            )
+            .await?;
+        Batch::read(&text)
+    }
+
+    /// GET /v1/messages/batches/{id}.
+    pub async fn batch(&self, settings: &LlmSettings, id: &str) -> Result<Batch, CallError> {
+        let (text, _) = self
+            .send(
+                settings,
+                reqwest::Method::GET,
+                &format!("/v1/messages/batches/{id}"),
+                None,
+                false,
+                Duration::from_secs(settings.request.timeout_seconds),
+            )
+            .await?;
+        Batch::read(&text)
+    }
+
+    /// GET /v1/messages/batches/{id}/results: one result per line, in any order. Read from
+    /// the configured API URL (not a URL the response names: the key goes nowhere else).
+    pub async fn batch_results(
+        &self,
+        settings: &LlmSettings,
+        id: &str,
+    ) -> Result<Vec<BatchResult>, CallError> {
+        let (text, _) = self
+            .send(
+                settings,
+                reqwest::Method::GET,
+                &format!("/v1/messages/batches/{id}/results"),
+                None,
+                false,
+                BATCH_TIMEOUT.max(Duration::from_secs(settings.request.timeout_seconds)),
+            )
+            .await?;
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                serde_json::from_str::<BatchResult>(line)
+                    .map_err(|e| CallError::Transient(format!("a batch result line is unreadable: {e}")))
+            })
+            .collect()
+    }
+
+    /// One request to the API, with the retries the settings allow: the 200 response's
+    /// text and request id.
+    async fn send(
+        &self,
+        settings: &LlmSettings,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        fallback_beta: bool,
+        timeout: Duration,
+    ) -> Result<(String, Option<String>), CallError> {
         let key = std::env::var(&settings.api_key_env).unwrap_or_default();
         if key.trim().is_empty() {
             return Err(CallError::Unavailable(format!(
@@ -463,18 +579,19 @@ impl ClaudeClient {
                 settings.api_key_env
             )));
         }
-        let url = format!("{}/v1/messages", settings.api_url);
+        let url = format!("{}{path}", settings.api_url);
         let mut last = String::new();
         for attempt in 0..=settings.request.retries {
             let mut request = self
                 .http
-                .post(&url)
-                .timeout(Duration::from_secs(settings.request.timeout_seconds))
+                .request(method.clone(), &url)
+                .timeout(timeout)
                 .header("x-api-key", key.trim())
-                .header("anthropic-version", API_VERSION)
-                .header("content-type", "application/json")
-                .json(body);
-            if settings.refusal_fallback {
+                .header("anthropic-version", API_VERSION);
+            if let Some(body) = body {
+                request = request.header("content-type", "application/json").json(body);
+            }
+            if fallback_beta {
                 request = request.header("anthropic-beta", FALLBACK_BETA);
             }
             let wait = match request.send().await {
@@ -500,12 +617,7 @@ impl ClaudeClient {
                         .await
                         .map_err(|e| CallError::Transient(format!("reading the response: {e}")))?;
                     match status {
-                        200 => {
-                            let body = serde_json::from_str(&text).map_err(|e| {
-                                CallError::Transient(format!("the response is not JSON: {e}"))
-                            })?;
-                            return Ok(Response { body, request_id });
-                        }
+                        200 => return Ok((text, request_id)),
                         401 | 403 => {
                             return Err(CallError::Unavailable(format!(
                                 "HTTP {status}: {}",
@@ -532,6 +644,47 @@ impl ClaudeClient {
         }
         Err(CallError::Transient(last))
     }
+}
+
+/// A message batch as the API describes it (the fields the pipeline reads).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Batch {
+    /// The API's batch id (`msgbatch_…`).
+    pub id: String,
+    /// in_progress | canceling | ended
+    pub processing_status: String,
+}
+
+impl Batch {
+    fn read(text: &str) -> Result<Batch, CallError> {
+        serde_json::from_str(text).map_err(|e| CallError::Transient(format!("the batch is unreadable: {e}")))
+    }
+}
+
+/// One line of a batch's results.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BatchResult {
+    /// The id the request was sent with.
+    pub custom_id: String,
+    /// `{"type": "succeeded", "message": …}`, or errored, canceled or expired.
+    pub result: serde_json::Value,
+}
+
+/// The question a Messages request asks, as a hash: the request without the refusal
+/// fallback (batches don't take it), so a batch answer is found for the same question
+/// the stage would ask live.
+pub fn question_hash(body: &serde_json::Value) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(batch_request(body).to_string().as_bytes()))
+}
+
+/// A Messages request as a batch takes it: without the refusal fallback.
+pub fn batch_request(body: &serde_json::Value) -> serde_json::Value {
+    let mut request = body.clone();
+    if let Some(object) = request.as_object_mut() {
+        object.remove("fallbacks");
+    }
+    request
 }
 
 /// 1 s, 2 s, 4 s … up to a minute.
@@ -835,6 +988,8 @@ pub struct CallRecord<'a> {
     pub outcome: &'a str,
     pub error: Option<&'a str>,
     pub called_at: chrono::DateTime<chrono::Utc>,
+    /// Answered in this batch, at this share of the price (`batch.price_share`).
+    pub batch: Option<(&'a str, f64)>,
 }
 
 impl LlmSettings {
@@ -858,15 +1013,15 @@ impl LlmSettings {
 
 /// Writes the call's row, on its own (not in a stage's transaction): the money is spent
 /// whatever happens next.
-pub async fn record_call(pool: &sqlx::PgPool, call: &CallRecord<'_>) -> Result<(), sqlx::Error> {
+pub async fn record_call(db: impl sqlx::PgExecutor<'_>, call: &CallRecord<'_>) -> Result<(), sqlx::Error> {
     let usage = call.response.map(|r| Usage::of(&r.body)).unwrap_or_default();
     // Counts past i32 are not real token counts or latencies: saturate rather than fail.
     let small = |n: i64| i32::try_from(n).unwrap_or(i32::MAX);
     sqlx::query(
         "INSERT INTO pipeline.llm_calls (task, raw_item_id, model, answered_by, prompt_version, settings_hash,
              input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, latency_ms,
-             stop_reason, outcome, request_id, error, called_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+             stop_reason, outcome, request_id, error, called_at, batch_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(call.task)
     .bind(call.raw_item_id)
@@ -878,14 +1033,19 @@ pub async fn record_call(pool: &sqlx::PgPool, call: &CallRecord<'_>) -> Result<(
     .bind(small(usage.output))
     .bind(small(usage.cache_read))
     .bind(small(usage.cache_write))
-    .bind(call.response.map(|r| call.settings.cost_for(call.model, r)).unwrap_or(0.0))
+    .bind(
+        call.response
+            .map(|r| call.settings.cost_for(call.model, r) * call.batch.map_or(1.0, |(_, share)| share))
+            .unwrap_or(0.0),
+    )
     .bind(small(call.latency_ms))
     .bind(call.response.and_then(|r| r.body["stop_reason"].as_str()))
     .bind(call.outcome)
     .bind(call.response.and_then(|r| r.request_id.as_deref()))
     .bind(call.error)
     .bind(call.called_at)
-    .execute(pool)
+    .bind(call.batch.map(|(id, _)| id))
+    .execute(db)
     .await?;
     Ok(())
 }
@@ -1041,6 +1201,7 @@ impl AskCall<'_> {
             outcome: self.outcome,
             error: self.error.as_deref(),
             called_at: self.question.now,
+            batch: None,
         };
         record_call(self.pool, &call).await
     }

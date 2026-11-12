@@ -347,7 +347,8 @@ pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_p
         .unwrap()
 }
 
-/// One request the stand-in received: its headers (lower-case names) and JSON body.
+/// One request the stand-in received: its headers (lower-case names, with the request line
+/// as `@line`, e.g. `GET /v1/messages/batches/b1 HTTP/1.1`) and JSON body.
 pub type Recorded = (Vec<(String, String)>, serde_json::Value);
 
 /// A stand-in for the Claude API on a local port: answers each request with the next
@@ -457,7 +458,8 @@ impl FakeClaude {
                         buf.extend_from_slice(&chunk[..n]);
                     }
                     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
-                    let headers = head
+                    let line = head.lines().next().unwrap_or("").to_string();
+                    let mut headers: Vec<(String, String)> = head
                         .lines()
                         .skip(1)
                         .filter_map(|l| {
@@ -465,12 +467,17 @@ impl FakeClaude {
                                 .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
                         })
                         .collect();
+                    headers.push(("@line".into(), line));
                     let body = serde_json::from_slice(&buf[head_end..head_end + length])
                         .unwrap_or(serde_json::Value::Null);
                     let request: Recorded = (headers, body);
                     let canned = handler(&request);
                     seen.lock().unwrap().push(request);
-                    let body = canned.body.to_string();
+                    // A JSON string is sent as it is (JSON lines, e.g. batch results).
+                    let body = match &canned.body {
+                        serde_json::Value::String(raw) => raw.clone(),
+                        other => other.to_string(),
+                    };
                     let mut response = format!(
                         "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
                         canned.status,

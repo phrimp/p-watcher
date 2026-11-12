@@ -324,6 +324,7 @@ impl Run<'_> {
             outcome,
             error,
             called_at: self.now,
+            batch: None,
         };
         if let Err(err) = crate::llm::record_call(self.pool, &call).await {
             tracing::error!(%err, outcome, request_id = ?response.and_then(|r| r.request_id.as_deref()),
