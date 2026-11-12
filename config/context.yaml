@@ -1,0 +1,31 @@
+# Context requests (docs/specs/context-requests.md), the pipeline's side, read when the
+# pipeline workers start: which unplaced items ask for more, of which resolvers.
+version: 1
+
+# How often the workers write requests and take in answers.
+interval_seconds: 60
+
+# No requests for items older than this (published, else fetched): the live map has no use
+# for yesterday's jam.
+max_age_hours: 24
+
+# Follow-up rounds for links found in contexts (slice C.2): 0 = round 0 only.
+max_depth: 1
+
+# The resolvers to use, in order: each target goes to the first entry whose resolver
+# accepts it (in the catalog ingestion publishes), produces what the target offers, and
+# meets its conditions. A resolver in the catalog but not here is never used.
+#   produces: what this entry takes the resolver for
+#   min_comments: only targets with at least this many comments (hint)
+#   daily_cap: targets requested per day (Ho Chi Minh City day)
+policy:
+  - resolver: article
+    produces: [article]
+    daily_cap: 500
+  - resolver: facebook
+    produces: [comments]
+    min_comments: 3
+    daily_cap: 100
+  - resolver: facebook
+    produces: [post]
+    daily_cap: 100

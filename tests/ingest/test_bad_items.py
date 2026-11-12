@@ -34,7 +34,7 @@ FETCHED_AT = datetime(2026, 11, 6, 3, 56, 46, tzinfo=timezone.utc)
 def ingest(admin_conn, role_conn):
     yield role_conn("ingest_writer")
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs RESTART IDENTITY CASCADE"
     )
 

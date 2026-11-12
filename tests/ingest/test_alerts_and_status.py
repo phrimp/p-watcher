@@ -42,7 +42,7 @@ class FakeClock:
 def ingest(admin_conn, role_conn):
     yield role_conn("ingest_writer")
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs, ingest.source_state, ingest.account_leases, ingest.accounts,"
         " ingest.alerts RESTART IDENTITY CASCADE"
     )
@@ -149,7 +149,7 @@ def test_an_account_whose_session_expires_raises_one_alert(ingest, clock, record
 # --- status -------------------------------------------------------------------------
 
 
-def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, recorded, tmp_path):
+def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, recorded, tmp_path, role_conn):
     cookie = tmp_path / "cookies.json"
     cookie.write_text("{}")
     accounts.register(ingest, "rss", "account-a", str(cookie), hourly_budget=10)
@@ -157,8 +157,9 @@ def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, rec
     replay = recorded("rss-vnexpress-20261106")
     run(ingest, VNE, clock, fake("--replay", replay, "--requests", 4, needs_account=True), tmp_path)
     failing_runs(ingest, TUOITRE, clock, tmp_path, 3)  # 3 failures, 7 h apart
-    ingest.execute(
-        "INSERT INTO ingest.comment_requests (raw_item_id, requested_at) VALUES (1, %s)", (T0,)
+    role_conn("pipeline_writer").execute(  # the pipeline writes requests
+        "INSERT INTO ingest.context_requests (raw_item_id, round, resolver, targets, requested_at)"
+        " VALUES (1, 0, 'article', '[]', %s)", (T0,)
     )
     now = clock()  # T0 + 21 h
 
@@ -186,7 +187,10 @@ def test_status_shows_sources_accounts_queues_and_open_alerts(ingest, clock, rec
     assert (acc["account-a"].state, acc["account-a"].requests_this_hour,
             acc["account-a"].last_ok_at) == ("active", 0, T0)
     assert (acc["account-b"].state, acc["account-b"].last_ok_at) == ("active", None)
-    assert report.queues == {"comment_requests_open": 1}
+    assert report.queues == {"article": {
+        "open": 1, "claimed": 0, "unacknowledged": 0, "oldest_open": T0,
+        "resolved_24h": 0, "unresolvable_24h": 0,
+    }}
     assert [(a.kind, a.subject) for a in report.alerts] == [("source_failing", TUOITRE.id)]
 
     text = status.render(report)

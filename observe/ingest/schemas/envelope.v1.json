@@ -16,13 +16,13 @@
       "description": "The source's id in sources.yaml.",
       "type": "string", "minLength": 1
     },
-    "item_kind": {"enum": ["post", "comment"]},
+    "item_kind": {"enum": ["post", "comment", "article"]},
     "external_id": {
       "description": "Stable id of the item within its source.",
       "type": "string", "minLength": 1
     },
     "parent_external_id": {
-      "description": "external_id of the parent post; required for comments, null for posts.",
+      "description": "external_id of the parent item: required for comments; on a post or article, it is a context a resolver fetched for that item (docs/specs/context-requests.md); null otherwise.",
       "type": ["string", "null"], "minLength": 1
     },
     "url": {
@@ -66,16 +66,41 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
     },
+    "context_offers": {
+      "description": "What more could be fetched about the item (docs/specs/context-requests.md, 'Context offers'); optional, default none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "produces"],
+        "properties": {
+          "target": {
+            "type": "object",
+            "anyOf": [
+              {"required": ["url"], "additionalProperties": false,
+               "properties": {"url": {"type": "string", "pattern": "^https?://[^\\s]+$"}}},
+              {"required": ["post"], "additionalProperties": false,
+               "properties": {"post": {"type": "object", "required": ["platform", "external_id", "url"],
+                                       "additionalProperties": false,
+                                       "properties": {"platform": {"type": "string"},
+                                                      "external_id": {"type": "string", "minLength": 1},
+                                                      "url": {"type": "string"}}}}}
+            ]
+          },
+          "produces": {"type": "string", "minLength": 1},
+          "hint": {"type": "object"}
+        }
+      }
+    },
     "payload": {
       "description": "The raw item exactly as the scraper wrote it (one line of its output); replay re-parses it."
     }
   },
   "allOf": [
     {
-      "description": "A comment names its parent post; a post has none.",
+      "description": "A comment names its parent item.",
       "if": {"properties": {"item_kind": {"const": "comment"}}},
-      "then": {"properties": {"parent_external_id": {"type": "string"}}},
-      "else": {"properties": {"parent_external_id": {"type": "null"}}}
+      "then": {"properties": {"parent_external_id": {"type": "string"}}}
     },
     {
       "description": "An item says something: a title or a text.",

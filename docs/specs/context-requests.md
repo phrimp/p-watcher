@@ -107,7 +107,7 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
 
 12. As an operator, I want each platform module to declare an item's context offers when the item is stored (kind, target, hint), so that what the platform knows (a post's comments and their count, a shared link) is recorded where it is parsed.
 13. As an operator, I want an RSS item to offer its article and a Facebook post to offer its comments and its shared links, so that each source gives what it really has.
-14. As an operator, I want offers refreshed with engagement and recomputed on replay, so that a post that gained comments offers them, and a fixed module applies to history.
+14. As an operator, I want offers refreshed with each fetch, like engagement, so that a post that gained comments offers them (replay, which re-reads the first fetch's payload, leaves them as they are).
 15. As an operator, I want the pipeline to collect the links in an item's text as targets too, so that a link written in the post, not attached, is used.
 16. As an operator, I want links found in an item's contexts (a link in a comment) to become targets of a follow-up round, up to a configured depth (1 by default), so that "xem ở đây: <link>" leads somewhere without endless chains.
 17. As an operator, I want a target already requested for an item never requested again for it, so that rounds don't repeat themselves.
@@ -182,7 +182,7 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
   | `web` | none (the page is read in full) |
 
 - Offers are stored with the inbox row (`context_offers`, optional in the envelope, default
-  empty), refreshed with engagement, and recomputed on replay.
+  empty), refreshed with engagement (they follow the latest fetch, so replay, which re-reads the first fetch's payload, leaves them as they are).
 - The platform module becomes the one place that holds each platform's knowledge. The
   scraper program, its timeout and its account need move into it from the job runner's
   table.
@@ -353,6 +353,73 @@ each slice cutting through ingestion and the pipeline so it is tested end to end
   - status and alerts
 - **C.2:** the `article` resolver and follow-up rounds.
 - **C.3:** the `facebook` resolver: comments and posts by link.
+
+### Built so far (slice C.1)
+
+**Ingestion side:**
+- `raw_items.context_offers`, from `offers(record, source)` in the `rss` and
+  `facebook_page` modules. Offers are refreshed with each fetch and left alone by replay.
+- Link normalization: `observe.ingest.urls` and `pipeline/src/urls.rs`, both on
+  `tests/cases/urls.yaml`. That folder is mounted into the Rust test container.
+- Resolver declarations: `observe.ingest.resolvers.RESOLVERS`, empty until C.2 and C.3. The
+  `context` section of `sources.yaml` is parsed by the registry.
+- Cron sync writes one line per enabled resolver
+  (`observe-job --sources … --context <resolver>`) and publishes the catalog when its
+  block changes. It publishes the catalog first, and leaves the crontab alone if the
+  database refuses.
+- The context job: `observe.ingest.context_job`, a module of its own that reuses the job
+  runner's lock, lease, program run, fetch run, source state and alerts, rather than a
+  formal Job seam.
+- Resolvers write one generic context item shape (`kind`, `id`, `url`, `title`, `text`,
+  `published_at`, `reactions`, no author). One adapter turns it into an envelope under
+  the parent.
+- `observe-status` lists context requests per resolver.
+
+**Pipeline side:**
+- `config/context.yaml` and the `context` tick in the workers, which writes round-0
+  requests and takes in answers (`pipeline/src/context.rs`).
+- Every target's fate is recorded in `pipeline.context_targets`. An item with nothing to
+  ask records one `no_target` row, so it is considered once.
+- Attached contexts are kept in `pipeline.item_contexts`, and settled items in
+  `pipeline.context_outcomes`.
+- Intake skips inbox rows with a parent.
+- Understanding gets a `<context>` block after the item and doesn't reuse an LLM answer
+  given before the latest context. Places named in the contexts count as named.
+  `understand/4` is the prompt that explains the block; the operator switches to it in
+  `llm.yaml`.
+
+Decided while building:
+- **Context ids:** a context's external id is `context:<parent external id>:<its id>`,
+  in its source's id space. An RSS item's own id is its article's URL, so a fetched
+  article could otherwise be taken for a new version of the item.
+- **Contexts outrank rules and older answers:** an item with contexts is decided neither
+  by a rule (rules read the item's text only) nor by a person's answer given before its
+  latest context; it goes to the LLM, or to a person.
+- **Reconsidered fates:** targets that went nowhere for a reason that may change
+  (`no_resolver`, `not_in_policy`, `below_hint`, `cap`) are considered again an hour
+  later, while the item is under `max_age_hours`.
+- **Acknowledgement and answers:** acknowledgement takes only a request still `answered`,
+  and ingestion answers only a request it still holds (`claimed`).
+- **Crashed runs:** a run that crashes counts a failed attempt for its requests.
+- **Unanswered requests:** a resolver that leaves requests without an answer makes its run
+  `partial`.
+- **Settling:** an item settles when its round attached no context.
+- **Catalog publishing:** cron sync publishes the catalog on every run, after the
+  crontab, so a database outage never holds back a schedule change.
+- **Facebook links:** a shared Facebook post link is offered as a `post`.
+- **Replay log:** a reset for context is logged in `pipeline.replays`.
+- **Grants:** ingestion may not insert or delete requests.
+
+**Not yet:**
+- real resolvers (C.2: `article`; C.3: `facebook`) and follow-up rounds (C.2)
+- the scraper program, timeout and account need moving from the job runner's table into
+  the platform modules
+- a reloadable policy: `context.yaml` is read at start
+- status counts by reason, not only by outcome
+- link-normalization parity for non-ASCII paths, international domain names, dot
+  segments and an empty `?`: the URL crate encodes these where Python keeps them, and the
+  shared cases cover neither (outlets' links are ASCII)
+
 
 ## Testing Decisions
 

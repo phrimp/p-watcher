@@ -1,0 +1,28 @@
+# Target URL normalization (docs/specs/context-requests.md, "Targets"): the same cases for
+# ingestion (Python, observe.ingest.urls) and the pipeline (Rust, urls::normalize), so a
+# link offered by a platform and the same link found in a text are one target.
+# Real URLs from the corpus where they exist. `out: null`: not a fetchable target.
+- in: "https://vnexpress.net/12-doanh-nghiep-dang-ky-tuyen-cong-nhan-ecco-viet-nam-5140178.html"
+  out: "https://vnexpress.net/12-doanh-nghiep-dang-ky-tuyen-cong-nhan-ecco-viet-nam-5140178.html"
+- in: "  HTTPS://VnExpress.net/tp-hcm-5140178.html?utm_source=facebook&utm_medium=social#box  "
+  out: "https://vnexpress.net/tp-hcm-5140178.html"
+- in: "https://tuoitre.vn/abc-100261105182331875.htm?fbclid=IwAR0xyz&page=2"
+  out: "https://tuoitre.vn/abc-100261105182331875.htm?page=2"
+- in: "https://l.facebook.com/l.php?u=https%3A%2F%2Fthanhnien.vn%2Ftphcm-185261105162650056.htm%3Ffbclid%3DIwAR1&h=AT0abc"
+  out: "https://thanhnien.vn/tphcm-185261105162650056.htm"
+- in: "https://web.facebook.com/tintucvtv24/posts/pfbid02JH79X6tge7vjeQZeCjgwEhLD6d1FCT7Mazoxfn97uCWQf7QpVxKCKexafU27UExfl"
+  out: "https://www.facebook.com/tintucvtv24/posts/pfbid02JH79X6tge7vjeQZeCjgwEhLD6d1FCT7Mazoxfn97uCWQf7QpVxKCKexafU27UExfl"
+- in: "http://m.facebook.com/story.php?story_fbid=123&id=456"
+  out: "https://www.facebook.com/story.php?story_fbid=123&id=456"
+- in: "https://vovgiaothong.vn:443/tin-tuc"
+  out: "https://vovgiaothong.vn/tin-tuc"
+- in: "http://example.vn:80/a"
+  out: "http://example.vn/a"
+- in: "bit.ly/3abc"
+  out: null
+- in: "mailto:hopthu@benhvien.vn"
+  out: null
+- in: "https://"
+  out: null
+- in: "https://Tuoitre.vn"
+  out: "https://tuoitre.vn/"

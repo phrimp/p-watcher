@@ -209,6 +209,21 @@ def cron_dirs(tmp_path):
     )
 
 
+@pytest.fixture(autouse=True)
+def published(monkeypatch):
+    """The catalogs the command line publishes (no database here: they're recorded)."""
+    from observe.ingest import cron_sync
+
+    catalogs: list[tuple[dict, ...]] = []
+
+    def record(catalog):
+        catalogs.append(catalog)
+        return None
+
+    monkeypatch.setattr(cron_sync, "publish_to_database", record)
+    return catalogs
+
+
 def run_sync(dirs, *extra):
     return cron_sync_main(["--sources", str(dirs.sources), "--crontab", str(dirs.crontab), *extra])
 
@@ -338,3 +353,77 @@ def test_a_dry_run_prints_the_crontab_and_writes_nothing(cron_dirs, capsys):
 
     assert "observe-job" in capsys.readouterr().out
     assert list(cron_dirs.state.iterdir()) == []
+
+
+# --- context jobs and the resolver catalog (docs/specs/context-requests.md) ---------------
+
+from observe.ingest.resolvers import Resolver  # noqa: E402
+
+DECLARED = {
+    "article": Resolver("article", ({"url": {"hosts": ["*"], "except": ["*.facebook.com"]}},),
+                        ("article",), None),
+    "facebook": Resolver("facebook", ({"post": ["facebook_page", "facebook_group"]},
+                                      {"url": {"hosts": ["*.facebook.com"], "except": []}}),
+                         ("comments", "post"), "facebook_page"),
+}
+WITH_CONTEXT = CronSettings(
+    job_command=SETTINGS.job_command,
+    sync_command=SETTINGS.sync_command,
+    context_command="/opt/observe/bin/observe-job --context",
+)
+CONTEXT_SECTION = """
+context:
+  - resolver: article
+    enabled: true
+    interval_minutes: 5
+    batch: 20
+    timeout_seconds: 300
+  - resolver: facebook
+    enabled: false
+    interval_minutes: 15
+    batch: 5
+    timeout_seconds: 300
+"""
+
+
+def test_each_enabled_context_job_gets_a_line_and_every_declared_resolver_is_in_the_catalog():
+    result = sync_crontab(REAL_SOURCES + CONTEXT_SECTION, HAND_WRITTEN, WITH_CONTEXT, DECLARED)
+
+    lines = result.crontab.splitlines()
+    assert "*/5 * * * * /opt/observe/bin/observe-job --context article" in lines
+    assert not any("--context facebook" in line for line in lines), "disabled: no line"
+    assert [(r["id"], r["enabled"]) for r in result.catalog] == [("article", True), ("facebook", False)]
+    assert result.catalog[1]["account_platform"] == "facebook_page"
+    assert result.catalog[1]["accepts"][0] == {"post": ["facebook_page", "facebook_group"]}
+
+
+def test_a_context_entry_for_an_undeclared_resolver_or_with_a_bad_field_keeps_the_old_block():
+    good = sync_crontab(REAL_SOURCES + CONTEXT_SECTION, HAND_WRITTEN, WITH_CONTEXT, DECLARED).crontab
+    for broken, message in [
+        (CONTEXT_SECTION.replace("resolver: article", "resolver: tiktok"), "no such resolver"),
+        (CONTEXT_SECTION.replace("batch: 20", "batch: 0"), "'batch': must be a positive integer"),
+        (CONTEXT_SECTION.replace("    timeout_seconds: 300\n", "", 1), "'timeout_seconds': missing"),
+    ]:
+        with pytest.raises(CronSyncError, match=message):
+            sync_crontab(REAL_SOURCES + broken, good, WITH_CONTEXT, DECLARED)
+
+
+def test_the_catalog_is_written_whole_and_old_resolvers_leave(ingest_conn_for_catalog):
+    from datetime import datetime, timezone
+
+    from observe.ingest.cron_sync import publish_catalog
+
+    conn = ingest_conn_for_catalog
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    publish_catalog(conn, ({"id": "gone", "accepts": [], "produces": [], "account_platform": None,
+                            "enabled": True},), now)
+    catalog = sync_crontab(REAL_SOURCES + CONTEXT_SECTION, "", WITH_CONTEXT, DECLARED).catalog
+    publish_catalog(conn, catalog, now)
+    rows = conn.execute("SELECT id, enabled, produces FROM ingest.context_resolvers ORDER BY id").fetchall()
+    assert rows == [("article", True, ["article"]), ("facebook", False, ["comments", "post"])]
+
+
+@pytest.fixture
+def ingest_conn_for_catalog(role_conn, admin_conn):
+    yield role_conn("ingest_writer")
+    admin_conn.execute("TRUNCATE ingest.context_resolvers")

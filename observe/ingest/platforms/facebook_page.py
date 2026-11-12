@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 from observe.ingest.envelope import SCHEMA_VERSION
+from observe.ingest import urls
 from observe.ingest.normalize import canonical_url, collapse_whitespace, media_url_ok
 from observe.ingest.platforms import ParseError, Skip
 from observe.ingest.registry import Source
@@ -63,6 +64,8 @@ class PagePost:
     text: str | None
     engagement: dict[str, int] = field(default_factory=dict)
     media_urls: tuple[str, ...] = ()
+    # Links the post shares (attachments' web_link), as found.
+    links: tuple[str, ...] = ()
 
 
 def raw_item(post_data: dict) -> dict:
@@ -107,8 +110,36 @@ def parse(raw: object) -> list[PagePost]:
             text=raw.get("text"),
             engagement=engagement,
             media_urls=_media(_media_entries(raw)),
+            links=_links(raw.get("attachments")),
         )
     ]
+
+
+def offers(record: PagePost, source: Source) -> list[dict]:
+    """Context offers (docs/specs/context-requests.md): the post's comments when it has any
+    (with their count as the hint), each article it shares, and each Facebook post it shares."""
+    found: list[dict] = []
+    comments = record.engagement.get("comments", 0)
+    if comments >= 1:
+        post = {"platform": source.platform, "external_id": record.id, "url": post_url(record.url, record.id)}
+        found.append({"target": {"post": post}, "produces": "comments", "hint": {"comments": comments}})
+    for link in record.links:
+        url = urls.normalize(link)
+        if url:
+            # A shared Facebook post is a post to read; any other link an article.
+            produces = "post" if url.startswith("https://www.facebook.com/") else "article"
+            found.append({"target": {"url": url}, "produces": produces})
+    return found
+
+
+def _links(attachments: object) -> tuple[str, ...]:
+    if not isinstance(attachments, list):
+        return ()
+    found = [
+        a["web_link"] for a in attachments
+        if isinstance(a, dict) and isinstance(a.get("web_link"), str) and a["web_link"].strip()
+    ]
+    return tuple(dict.fromkeys(found))
 
 
 def adapt(record: PagePost, source: Source, fetched_at: datetime) -> dict | Skip:

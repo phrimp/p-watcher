@@ -67,7 +67,7 @@ def vne_item(**overrides):
 def clean_ingest(admin_conn):
     yield
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.account_leases, ingest.accounts, ingest.fetch_runs, ingest.source_state"
         " RESTART IDENTITY CASCADE"
     )
@@ -131,14 +131,19 @@ def _vtv24_post() -> dict:
 VTV24_POST = _vtv24_post()
 
 
-def test_a_comment_names_its_parent_post_and_a_post_has_none(ingest):
+def test_a_comment_names_its_parent_and_any_context_may(ingest):
     ingest.execute(INSERT_ITEM, VTV24_POST)
     with pytest.raises(psycopg.errors.CheckViolation):
         ingest.execute(INSERT_ITEM, {**VTV24_POST, "external_id": "c1", "item_kind": "comment"})
     with pytest.raises(psycopg.errors.CheckViolation):
-        ingest.execute(
-            INSERT_ITEM, {**VTV24_POST, "external_id": "p2", "parent": "1473668871635646"}
-        )
+        ingest.execute(INSERT_ITEM, {**VTV24_POST, "external_id": "x1", "item_kind": "video"})
+    # A post or an article a resolver fetched for an item is that item's context.
+    ingest.execute(INSERT_ITEM, {**VTV24_POST, "external_id": "p2", "parent": "1473668871635646"})
+    ingest.execute(
+        INSERT_ITEM,
+        {**VTV24_POST, "external_id": "https://vtv.vn/a.htm", "item_kind": "article",
+         "parent": "1473668871635646"},
+    )
 
     ingest.execute(
         INSERT_ITEM,
@@ -147,7 +152,7 @@ def test_a_comment_names_its_parent_post_and_a_post_has_none(ingest):
     assert ingest.execute(
         "SELECT external_id FROM ingest.raw_items"
         " WHERE source_id = 'fb.tintucvtv24' AND parent_external_id = '1473668871635646'"
-    ).fetchall() == [("c1",)]
+    ).fetchall() == [("p2",), ("https://vtv.vn/a.htm",), ("c1",)]
 
 
 def add_accounts(conn, *labels, platform="facebook"):
@@ -242,7 +247,16 @@ def test_pipeline_reads_the_inbox_and_writes_only_its_two_signals(ingest, role_c
         "UPDATE ingest.source_state SET hot_until = '2026-11-04T12:00:00Z'"
         " WHERE source_id = 'fb.tintucvtv24'"
     )
-    pipeline.execute("INSERT INTO ingest.comment_requests (raw_item_id) VALUES (%s)", (item_id,))
+    pipeline.execute(
+        "INSERT INTO ingest.context_requests (raw_item_id, round, resolver, targets, requested_at)"
+        " VALUES (%s, 0, 'article', '[]', now())",
+        (item_id,),
+    )
+    # Ingestion answers it; the pipeline acknowledges the answer.
+    ingest.execute("UPDATE ingest.context_requests SET state = 'answered', answer = '{}',"
+                   " answered_at = now() WHERE raw_item_id = %s", (item_id,))
+    pipeline.execute("UPDATE ingest.context_requests SET state = 'acknowledged',"
+                     " acknowledged_at = now() WHERE raw_item_id = %s", (item_id,))
 
     state = ingest.execute(
         "SELECT hot_until, cursor FROM ingest.source_state WHERE source_id = 'fb.tintucvtv24'"
@@ -250,8 +264,8 @@ def test_pipeline_reads_the_inbox_and_writes_only_its_two_signals(ingest, role_c
     assert state[0].isoformat() == "2026-11-04T12:00:00+00:00"
     assert state[1] == "cursor-1"
     assert ingest.execute(
-        "SELECT raw_item_id, done_at FROM ingest.comment_requests"
-    ).fetchall() == [(item_id, None)]
+        "SELECT raw_item_id, state FROM ingest.context_requests"
+    ).fetchall() == [(item_id, "acknowledged")]
 
 
 @pytest.mark.parametrize(
@@ -264,8 +278,11 @@ def test_pipeline_reads_the_inbox_and_writes_only_its_two_signals(ingest, role_c
         "UPDATE ingest.source_state SET cursor = 'forged'",
         "SELECT cursor FROM ingest.source_state",
         "INSERT INTO ingest.source_state (source_id) VALUES ('fb.new')",
-        "SELECT * FROM ingest.comment_requests",
-        "UPDATE ingest.comment_requests SET done_at = now()",
+        "UPDATE ingest.context_requests SET answer = '{}'",
+        "UPDATE ingest.context_requests SET attempts = 9",
+        "DELETE FROM ingest.context_requests",
+        "INSERT INTO ingest.context_resolvers (id, accepts, produces, enabled, updated_at)"
+        " VALUES ('x', '[]', '{}', true, now())",
         "SELECT * FROM ingest.accounts",
         "SELECT * FROM ingest.account_leases",
         "SELECT * FROM ingest.fetch_runs",
@@ -283,7 +300,7 @@ def test_pipeline_is_denied_everything_else_in_ingest(ingest, role_conn, stateme
     "table",
     [
         "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-        "fetch_runs", "comment_requests", "alerts",
+        "fetch_runs", "context_requests", "context_resolvers", "alerts",
     ],
 )
 def test_server_role_cannot_read_any_ingest_table(clean_ingest, role_conn, table):
@@ -322,7 +339,7 @@ def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrate
                 }
             assert tables == {
                 "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-                "fetch_runs", "comment_requests", "alerts",
+                "fetch_runs", "context_requests", "context_resolvers", "alerts",
             }
         finally:
             admin.execute(

@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 
 from observe.ingest.envelope import SCHEMA_VERSION
 from observe.ingest.normalize import canonical_url, clean_text, html_fragment, media_url_ok
+from observe.ingest import urls
 from observe.ingest.platforms import ParseError, Skip
 from observe.ingest.registry import Source
 
@@ -84,6 +85,17 @@ def parse(raw: object) -> list[RssItem]:
             ),
         )
     ]
+
+
+def offers(record: RssItem, source: Source) -> list[dict]:
+    """Context offers (docs/specs/context-requests.md): the article behind the item, which
+    the feed only summarizes."""
+    link = (record.link or "").strip() or None
+    guid = (record.guid or "").strip() or None
+    if link is None and guid is not None and guid.startswith(("http://", "https://")):
+        link = guid
+    url = urls.normalize(link)
+    return [{"target": {"url": url}, "produces": "article"}] if url else []
 
 
 def adapt(record: RssItem, source: Source, fetched_at: datetime) -> dict | Skip:

@@ -31,6 +31,9 @@ pub async fn intake(pool: &PgPool, clock: &dyn Clock) -> Result<u64, sqlx::Error
          SELECT r.id, 'new', $1
            FROM ingest.raw_items r
           WHERE ($2::timestamptz IS NULL OR r.first_seen_at >= $2)
+            -- a context of another item (a comment, an article a resolver fetched) is not
+            -- an item of its own: it reaches the pipeline through its request's answer
+            AND r.parent_external_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM pipeline.item_states s WHERE s.raw_item_id = r.id)
          ON CONFLICT (raw_item_id) DO NOTHING",
     )

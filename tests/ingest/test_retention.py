@@ -36,7 +36,7 @@ def stored_at(admin_conn, role_conn, tmp_path):
     assert ingest_output(conn, VNE, path, fetched_at=FETCHED_AT).new == 60
     yield conn.execute("SELECT max(first_seen_at) FROM ingest.raw_items").fetchone()[0]
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs RESTART IDENTITY CASCADE"
     )
 

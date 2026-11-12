@@ -570,8 +570,69 @@ pub fn item_block(item: &ItemForLlm<'_>) -> String {
     )
 }
 
+/// A context of the item (docs/specs/context-requests.md): what it is (`comment`,
+/// `article`, `post`), its text and reactions.
+#[derive(Debug, Clone)]
+pub struct ContextForLlm {
+    pub kind: String,
+    pub text: String,
+    pub reactions: Option<i64>,
+}
+
+/// Limits on the context shown: comments, characters per article or post, characters in all.
+const CONTEXT_COMMENTS: usize = 20;
+const CONTEXT_PIECE_CHARS: usize = 4000;
+const CONTEXT_CHARS: usize = 8000;
+
+/// The `<context>` block after the item: comments (most reacted first) and linked pages,
+/// masked and escaped like the item, labelled by what they are; empty without contexts.
+pub fn context_block(contexts: &[ContextForLlm]) -> String {
+    if contexts.is_empty() {
+        return String::new();
+    }
+    let mut comments: Vec<&ContextForLlm> = contexts.iter().filter(|c| c.kind == "comment").collect();
+    comments.sort_by(|a, b| b.reactions.unwrap_or(0).cmp(&a.reactions.unwrap_or(0)));
+    let pages = contexts.iter().filter(|c| c.kind != "comment");
+    let mut out = String::from("\n<context>\n");
+    let mut used = 0usize;
+    let clean = |text: &str, limit: usize| -> String {
+        escape_tags(&crate::normalize::mask_personal(
+            &text.chars().take(limit).collect::<String>(),
+        ))
+    };
+    for page in pages {
+        if used >= CONTEXT_CHARS {
+            break;
+        }
+        let label = if page.kind == "article" {
+            "linked article"
+        } else {
+            "linked post"
+        };
+        let text = clean(
+            &page.text,
+            CONTEXT_PIECE_CHARS.min(CONTEXT_CHARS.saturating_sub(used)),
+        );
+        used += text.chars().count();
+        out.push_str(&format!("[{label}]\n{text}\n"));
+    }
+    for comment in comments.into_iter().take(CONTEXT_COMMENTS) {
+        if used >= CONTEXT_CHARS {
+            break;
+        }
+        let text = clean(&comment.text, CONTEXT_CHARS - used);
+        used += text.chars().count();
+        out.push_str(&format!(
+            "[comment, unverified, {} reactions] {text}\n",
+            comment.reactions.unwrap_or(0)
+        ));
+    }
+    out.push_str("</context>");
+    out
+}
+
 /// The tags that delimit data in our requests.
-const DATA_TAGS: [&str; 3] = ["item", "mention", "candidates"];
+const DATA_TAGS: [&str; 4] = ["item", "mention", "candidates", "context"];
 
 /// Data can't open or close one of our data tags: `<item…` / `</item…` (and `mention`,
 /// `candidates`; whitespace allowed around the `/`, any case) become `<_item…` / `<_/item…`.
@@ -829,16 +890,21 @@ pub async fn record_call(pool: &sqlx::PgPool, call: &CallRecord<'_>) -> Result<(
     Ok(())
 }
 
+/// The start of the Ho Chi Minh City day (UTC+7, no daylight saving) of `now`: daily caps
+/// count from it.
+pub fn day_start(now: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
+    let offset = chrono::Duration::hours(7);
+    ((now + offset).date_naive().and_time(chrono::NaiveTime::MIN) - offset).and_utc()
+}
+
 /// What every LLM call (the stage's and `llm eval`'s) has cost so far on the Ho Chi Minh
 /// City day of `now` (UTC+7, no daylight saving): what the daily spend cap is checked on.
 pub async fn spent_today(
     pool: &sqlx::PgPool,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<f64, sqlx::Error> {
-    let offset = chrono::Duration::hours(7);
-    let day_start = ((now + offset).date_naive().and_time(chrono::NaiveTime::MIN) - offset).and_utc();
     sqlx::query_scalar("SELECT coalesce(sum(cost_usd), 0) FROM pipeline.llm_calls WHERE called_at >= $1")
-        .bind(day_start)
+        .bind(day_start(now))
         .fetch_one(pool)
         .await
 }

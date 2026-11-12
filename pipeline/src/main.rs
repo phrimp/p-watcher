@@ -238,17 +238,24 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                     tracing::warn!("workers already gone when the stop signal arrived");
                 }
             });
-            // Signals run with the full set of workers, not with one stage alone.
-            let signals = match stage {
-                None => Some(observe_pipeline::signals::SignalSettings::from_file(
-                    &config_dir.join("signals.yaml"),
-                )?),
-                Some(_) => None,
+            // Signals and context requests run with the full set of workers, not with one
+            // stage alone.
+            let (signals, context) = match stage {
+                None => (
+                    Some(observe_pipeline::signals::SignalSettings::from_file(
+                        &config_dir.join("signals.yaml"),
+                    )?),
+                    Some(observe_pipeline::context::ContextSettings::from_file(
+                        &config_dir.join("context.yaml"),
+                    )?),
+                ),
+                Some(_) => (None, None),
             };
             let options = WorkOptions {
                 stage,
                 poll: Duration::from_secs(poll_seconds),
                 signals,
+                context,
             };
             tracing::info!("pipeline workers starting");
             work(

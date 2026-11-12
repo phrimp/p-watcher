@@ -5,8 +5,14 @@ the managed block are never touched. The block's BEGIN marker stores the sha256 
 the sources.yaml text and the commands it was generated from; when that hash
 matches, nothing changes (this is how the every-minute reload stays cheap). Besides
 one line per enabled source, the block runs cron sync every minute and, when
-configured, payload retention once a day (``RETENTION_SCHEDULE``). Invalid YAML raises
-CronSyncError and the caller keeps the old crontab.
+configured, payload retention once a day (``RETENTION_SCHEDULE``), and one line per
+enabled context job (the ``context`` section: docs/specs/context-requests.md). Invalid YAML
+raises CronSyncError and the caller keeps the old crontab.
+
+Every run, the CLI also publishes the resolver catalog (``ingest.context_resolvers``):
+every declared resolver with whether its context job is on, in one transaction. It runs
+after the crontab is written, so a database outage never holds back a schedule change, and
+a catalog lost or emptied is written again within a minute.
 
 The CLI (`observe-cron-sync --crontab PATH`) works on the crontab file supercronic runs,
 on the `cron-state` volume. Only when the block changed does it replace that file by
@@ -30,7 +36,8 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from observe.ingest.registry import RegistryError, Source, parse_sources
+from observe.ingest.registry import ContextJob, RegistryError, Source, parse_context, parse_sources
+from observe.ingest.resolvers import RESOLVERS, Resolver
 
 BEGIN_MARKER = "# BEGIN observe-managed block (written by observe-cron-sync, do not edit)"
 END_MARKER = "# END observe-managed block"
@@ -50,16 +57,23 @@ class CronSettings:
     job_command: str  # cron line runs: <job_command> <source_id>
     sync_command: str  # the every-minute cron sync line
     retention_command: str | None = None  # the daily payload retention line, if any
+    # cron line runs: <context_command> <resolver>; None: no context jobs
+    context_command: str | None = None
 
 
 @dataclass(frozen=True)
 class SyncResult:
     crontab: str
     changed: bool
+    # The resolver catalog to publish (every declared resolver); empty when unchanged.
+    catalog: tuple[dict, ...] = ()
 
 
-def sync_crontab(sources_yaml: str, crontab: str, settings: CronSettings) -> SyncResult:
-    yaml_hash = _block_hash(sources_yaml, settings)
+def sync_crontab(
+    sources_yaml: str, crontab: str, settings: CronSettings, resolvers: dict[str, Resolver] | None = None
+) -> SyncResult:
+    declared = RESOLVERS if resolvers is None else resolvers
+    yaml_hash = _block_hash(sources_yaml, settings, declared)
     lines = crontab.splitlines()
     span = _find_block(lines)
 
@@ -70,23 +84,34 @@ def sync_crontab(sources_yaml: str, crontab: str, settings: CronSettings) -> Syn
 
     try:
         sources = parse_sources(sources_yaml)
+        jobs = parse_context(sources_yaml, set(declared))
     except RegistryError as exc:
         raise CronSyncError(f"sources.yaml rejected, crontab left unchanged: {exc}") from exc
 
-    block = _render_block(sources, yaml_hash, settings)
+    block = _render_block(sources, jobs, yaml_hash, settings)
     if span is None:
         new_lines = lines + block
     else:
         start, end = span
         new_lines = lines[:start] + block + lines[end + 1 :]
     new_crontab = "\n".join(new_lines) + "\n"
-    return SyncResult(crontab=new_crontab, changed=new_crontab != crontab)
+    return SyncResult(crontab=new_crontab, changed=new_crontab != crontab, catalog=catalog_rows(jobs, declared))
 
 
-def _block_hash(sources_yaml: str, settings: CronSettings) -> str:
-    # The commands are part of the hash, so a block written by an older version of this
-    # tool (other commands, no retention line) is rewritten even when the YAML is the same.
-    parts = (sources_yaml, settings.job_command, settings.sync_command, settings.retention_command or "")
+def catalog_rows(jobs: list[ContextJob], resolvers: dict[str, Resolver] | None = None) -> tuple[dict, ...]:
+    """The catalog: every declared resolver, enabled when its context job is."""
+    declared = RESOLVERS if resolvers is None else resolvers
+    enabled = {job.resolver for job in jobs if job.enabled}
+    return tuple(r.catalog_row(r.id in enabled) for r in sorted(declared.values(), key=lambda r: r.id))
+
+
+def _block_hash(sources_yaml: str, settings: CronSettings, resolvers: dict[str, Resolver]) -> str:
+    # The commands and the declared resolvers are part of the hash, so a block written by
+    # an older version of this tool (other commands, no retention line, other resolvers) is
+    # rewritten, and the catalog published again, even when the YAML is the same.
+    declared = repr(sorted((r.id, r.accepts, r.produces, r.account_platform) for r in resolvers.values()))
+    parts = (sources_yaml, settings.job_command, settings.sync_command, settings.retention_command or "",
+             settings.context_command or "", declared)
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -107,7 +132,7 @@ def cron_schedule(tick_minutes: int) -> str:
     return "0 * * * *" if step == 1 else f"0 */{step} * * *"
 
 
-def _render_block(sources: list[Source], yaml_hash: str, settings: CronSettings) -> list[str]:
+def _render_block(sources: list[Source], jobs: list[ContextJob], yaml_hash: str, settings: CronSettings) -> list[str]:
     block = [f"{BEGIN_MARKER} sources-sha256={yaml_hash}", f"* * * * * {settings.sync_command}"]
     if settings.retention_command:
         block.append(f"{RETENTION_SCHEDULE} {settings.retention_command}")
@@ -116,6 +141,12 @@ def _render_block(sources: list[Source], yaml_hash: str, settings: CronSettings)
             block.append(
                 f"{cron_schedule(source.tick_minutes)} {settings.job_command} {shlex.quote(source.id)}"
             )
+    if settings.context_command:
+        for job in jobs:
+            if job.enabled:
+                block.append(
+                    f"{cron_schedule(job.interval_minutes)} {settings.context_command} {shlex.quote(job.resolver)}"
+                )
     block.append(END_MARKER)
     return block
 
@@ -139,7 +170,7 @@ def _find_block(lines: list[str]) -> tuple[int, int] | None:
 def bootstrap_crontab(settings: CronSettings) -> str:
     """The crontab for a first start without a valid sources.yaml: just the sync line, so
     fixing the file brings the schedule up. Its hash matches no real file's."""
-    block = _render_block([], _block_hash("\0no accepted sources.yaml yet", settings),
+    block = _render_block([], [], _block_hash("\0no accepted sources.yaml yet", settings, {}),
                           replace(settings, retention_command=None))
     return "\n".join(block) + "\n"
 
@@ -170,7 +201,44 @@ def default_settings(sources_path: Path, active_path: Path, crontab_path: Path) 
             [str(bin_dir / "observe-cron-sync"), "--sources", str(sources_path), "--crontab", str(crontab_path)]
         ),
         retention_command=shlex.join([str(bin_dir / "observe-retention")]),
+        context_command=shlex.join([str(bin_dir / "observe-job"), "--sources", str(active_path), "--context"]),
     )
+
+
+def publish_catalog(conn, catalog: tuple[dict, ...], now) -> None:
+    """Writes the resolver catalog: every declared resolver, the rest removed. One
+    transaction, so the pipeline never sees half a catalog."""
+    from psycopg.types.json import Jsonb
+
+    with conn.transaction():
+        conn.execute("DELETE FROM ingest.context_resolvers WHERE id <> ALL(%s)", ([r["id"] for r in catalog],))
+        for row in catalog:
+            conn.execute(
+                """
+                INSERT INTO ingest.context_resolvers (id, accepts, produces, account_platform, enabled, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET accepts = EXCLUDED.accepts, produces = EXCLUDED.produces,
+                    account_platform = EXCLUDED.account_platform, enabled = EXCLUDED.enabled,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (row["id"], Jsonb(row["accepts"]), row["produces"], row["account_platform"], row["enabled"], now),
+            )
+
+
+def publish_to_database(catalog: tuple[dict, ...]) -> str | None:
+    """Publishes the catalog as the ingestion role; the problem, or None when written."""
+    from datetime import datetime, timezone
+
+    import psycopg
+
+    from observe.db import MissingDsnError, connect
+
+    try:
+        with connect("ingest", autocommit=True) as conn:
+            publish_catalog(conn, catalog, datetime.now(timezone.utc))
+    except (MissingDsnError, psycopg.Error) as exc:
+        return str(exc)
+    return None
 
 
 def _sync(sources_path: Path, crontab_path: Path, dry_run: bool) -> int:
@@ -204,6 +272,17 @@ def _sync(sources_path: Path, crontab_path: Path, dry_run: bool) -> int:
         _replace_file(active_path, sources_yaml)
     if result.changed:
         _replace_file(crontab_path, result.crontab)
+    # The catalog, every run (the YAML parsed here was accepted just above).
+    try:
+        catalog = catalog_rows(parse_context(sources_yaml))
+    except RegistryError as exc:  # accepted above, so only a race with an edit lands here
+        print(f"observe-cron-sync: resolver catalog not published: {exc}", file=sys.stderr)
+        return 1
+    problem = publish_to_database(catalog)
+    if problem is not None:
+        print(f"observe-cron-sync: cannot publish the resolver catalog (the next run tries again): {problem}",
+              file=sys.stderr)
+        return 1
     return 0
 
 

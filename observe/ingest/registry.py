@@ -82,7 +82,7 @@ def parse_sources(text: str) -> list[Source]:
 
     if not isinstance(doc, dict) or "sources" not in doc:
         raise RegistryError("sources.yaml: top level must be a mapping with a 'sources' list")
-    unknown_top = set(doc) - {"sources"}
+    unknown_top = set(doc) - {"sources", "context"}
     if unknown_top:
         raise RegistryError(f"sources.yaml: unknown top-level field(s): {', '.join(sorted(unknown_top))}")
     entries = doc["sources"]
@@ -98,6 +98,77 @@ def parse_sources(text: str) -> list[Source]:
         seen.add(source.id)
         sources.append(source)
     return sources
+
+
+@dataclass(frozen=True)
+class ContextJob:
+    """A resolver's entry in the ``context`` section: whether its context job runs, how
+    often, how many requests per run, and its time limit (docs/specs/context-requests.md)."""
+
+    resolver: str
+    enabled: bool
+    interval_minutes: int
+    batch: int
+    timeout_seconds: int
+
+    @property
+    def subject(self) -> str:
+        """Its name in fetch runs, source state, locks and alerts."""
+        return f"context.{self.resolver}"
+
+
+_CONTEXT_FIELDS = ("resolver", "enabled", "interval_minutes", "batch", "timeout_seconds")
+
+
+def parse_context(text: str, declared: set[str] | None = None) -> list[ContextJob]:
+    """The ``context`` section of sources.yaml (none: no context jobs). Each resolver must
+    be declared (``observe.ingest.resolvers.RESOLVERS``, or ``declared``). Raises
+    RegistryError."""
+    if declared is None:
+        from observe.ingest.resolvers import RESOLVERS
+
+        declared = set(RESOLVERS)
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise RegistryError(f"sources.yaml is not valid YAML: {exc}") from exc
+    entries = doc.get("context", []) if isinstance(doc, dict) else []
+    if entries is None:
+        entries = []
+    if not isinstance(entries, list):
+        raise RegistryError("sources.yaml: 'context' must be a list")
+    jobs: list[ContextJob] = []
+    for position, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise RegistryError(f"context #{position}: must be a mapping")
+        name = entry.get("resolver")
+        label = f"context {name!r}" if isinstance(name, str) else f"context #{position}"
+        missing = [f for f in _CONTEXT_FIELDS if f not in entry]
+        if missing:
+            raise RegistryError(f"{label}: field '{missing[0]}': missing")
+        unknown = set(entry) - set(_CONTEXT_FIELDS)
+        if unknown:
+            raise RegistryError(f"{label}: field '{sorted(unknown)[0]}': unknown field")
+        if name not in declared:
+            raise RegistryError(f"{label}: field 'resolver': no such resolver (have: {', '.join(sorted(declared)) or 'none'})")
+        if any(job.resolver == name for job in jobs):
+            raise RegistryError(f"{label}: field 'resolver': listed twice")
+        if not isinstance(entry["enabled"], bool):
+            raise RegistryError(f"{label}: field 'enabled': must be true or false")
+        numbers = {f: _minutes(entry[f]) for f in ("interval_minutes", "batch", "timeout_seconds")}
+        for field_name, value in numbers.items():
+            if value is None:
+                raise RegistryError(f"{label}: field '{field_name}': must be a positive integer")
+        jobs.append(ContextJob(name, entry["enabled"], numbers["interval_minutes"], numbers["batch"],
+                               numbers["timeout_seconds"]))
+    return jobs
+
+
+def get_context_job(jobs: list[ContextJob], resolver: str) -> ContextJob:
+    for job in jobs:
+        if job.resolver == resolver:
+            return job
+    raise RegistryError(f"resolver {resolver!r}: not in the context section of sources.yaml")
 
 
 def load_sources(path: Path) -> list[Source]:

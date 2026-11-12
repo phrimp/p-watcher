@@ -34,7 +34,7 @@ ROW_COLUMNS = (
 def ingest(admin_conn, role_conn):
     yield role_conn("ingest_writer")
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs RESTART IDENTITY CASCADE"
     )
 
@@ -312,3 +312,12 @@ def test_the_next_cursor_is_returned_with_the_counts(ingest, tmp_path):
     result = run(ingest, VNE, out)
 
     assert (result.seen, result.new, result.has_cursor, result.cursor) == (2, 2, True, "5141338")
+
+
+def test_each_item_offers_its_article_as_context(ingest, tmp_path):
+    # docs/specs/context-requests.md: the feed only summarizes; the article is the offer.
+    run(ingest, VNE, feed_output(tmp_path, "rss-vnexpress-20261106"))
+    offers = ingest.execute(
+        "SELECT context_offers FROM ingest.raw_items WHERE source_id = %s ORDER BY id LIMIT 1", (VNE,)
+    ).fetchone()[0]
+    assert offers == [{"target": {"url": VNE_FIRST_URL}, "produces": "article"}]

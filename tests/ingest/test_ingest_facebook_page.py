@@ -36,7 +36,7 @@ VTV24 = "fb.tintucvtv24"
 def ingest(admin_conn, role_conn):
     yield role_conn("ingest_writer")
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs RESTART IDENTITY CASCADE"
     )
 
@@ -266,3 +266,39 @@ def test_posts_in_the_library_shape_since_afe9492_ingest_like_the_older_shape(in
     assert row["text"] == " ".join(recorded["text"].split())
     [video] = rows(ingest, VTV24, "external_id = %s", ("1473668861635999",))
     assert (video["text"], video["media_urls"]) == ("Ảnh: hiện trường vụ cháy", [photo])
+
+
+def test_a_post_offers_its_comments_and_shared_articles_and_the_offers_follow_its_count(ingest, tmp_path):
+    # docs/specs/context-requests.md: a post with comments offers them (the count as the
+    # hint), a shared outside link offers its article; a post with neither offers nothing.
+    [recorded, plain, *_] = committed_items("facebook_page-tintucvtv24-20261104")
+    post = {
+        **{k: v for k, v in recorded.items() if k not in ("reactions", "attachments")},
+        "comments_count": 2,
+        "attachments": [
+            {"type": "genericMediaExtLink", "id": "1",
+             "web_link": "https://l.facebook.com/l.php?u=https%3A%2F%2Fvtv.vn%2Fa.htm%3Ffbclid%3Dx"},
+            {"type": "genericMediaExtLink", "id": "2", "web_link": "https://www.facebook.com/tintucvtv24/videos/1"},
+        ],
+    }
+    run(ingest, VTV24, write_output(tmp_path / "a.jsonl", [post, plain]))
+
+    def offers(external_id):
+        return ingest.execute(
+            "SELECT context_offers FROM ingest.raw_items WHERE source_id = %s AND external_id = %s",
+            (VTV24, external_id),
+        ).fetchone()[0]
+
+    url = rows(ingest, VTV24, "external_id = %s", (recorded["id"],))[0]["url"]
+    assert offers(recorded["id"]) == [
+        {"target": {"post": {"platform": "facebook_page", "external_id": recorded["id"], "url": url}},
+         "produces": "comments", "hint": {"comments": 2}},
+        {"target": {"url": "https://vtv.vn/a.htm"}, "produces": "article"},
+        {"target": {"url": "https://www.facebook.com/tintucvtv24/videos/1"}, "produces": "post"},
+    ]
+    assert offers(plain["id"]) == []
+
+    # The next fetch: 40 comments now.
+    later = datetime(2026, 11, 4, 8, 27, 20, tzinfo=timezone.utc)
+    run(ingest, VTV24, write_output(tmp_path / "b.jsonl", [{**post, "comments_count": 40}]), later)
+    assert offers(recorded["id"])[0]["hint"] == {"comments": 40}

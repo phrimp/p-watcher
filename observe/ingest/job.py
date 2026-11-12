@@ -430,6 +430,20 @@ def _run_scraper(
     argv = [*spec.command, "--ref", source.ref, "--output", str(out_path)]
     if cursor is not None:
         argv += ["--cursor", cursor]
+    return run_program(argv, held, spec.timeout_seconds, out_path, requests_path)
+
+
+def run_program(
+    argv: list[str],
+    held: accounts.Lease | None,
+    timeout_seconds: float,
+    out_path: Path,
+    requests_path: Path,
+) -> _ScraperRun:
+    """Runs a scraper (or a resolver in resolve mode) under the scraper contract: no
+    database variables, the leased account's credentials and budget, its own process
+    group, killed past its time limit; stdout and stderr kept next to ``out_path``."""
+    argv = list(argv)
     env = {k: v for k, v in os.environ.items() if not k.startswith("DATABASE_")}
     if held is not None:
         argv += ["--credentials", str(held.credential_path)]
@@ -443,7 +457,7 @@ def _run_scraper(
         )
         timed_out = False
         try:
-            proc.wait(timeout=spec.timeout_seconds)
+            proc.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_group(proc)
@@ -491,16 +505,26 @@ def _aware(moment: datetime) -> datetime:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="observe-job", description="Run one source's ingestion job.")
-    parser.add_argument("source_id")
+    parser = argparse.ArgumentParser(
+        prog="observe-job",
+        description="Run one source's ingestion job, or (--context RESOLVER) one resolver's context job.",
+    )
+    parser.add_argument("source_id", nargs="?")
+    parser.add_argument("--context", metavar="RESOLVER",
+                        help="run this resolver's context job (docs/specs/context-requests.md)")
     parser.add_argument("--sources", type=Path, default=registry.default_sources_path(),
                         help=f"path to sources.yaml (default: ${registry.SOURCES_FILE_ENV} when that file exists,"
                              f" else {registry.LIVE_SOURCES})")
     parser.add_argument("--force", action="store_true", help="run even when the source is not due")
     parser.add_argument("-v", "--verbose", action="store_true", help="print the run's details")
     args = parser.parse_args(argv)
+    if (args.source_id is None) == (args.context is None):
+        parser.error("give a source id or --context RESOLVER")
 
     from observe.db import MissingDsnError, connect
+
+    if args.context is not None:
+        return _context_main(args, connect, MissingDsnError)
 
     try:
         source = registry.get_source(registry.load_sources(args.sources), args.source_id)
@@ -532,6 +556,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if result.outcome in ("failed", "partial"):
         print(f"observe-job: {source.id}: {result.outcome}: {result.error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _context_main(args: argparse.Namespace, connect, missing_dsn) -> int:
+    from observe.ingest.context_job import run_context_job
+    from observe.ingest.resolvers import RESOLVERS
+
+    subject = f"context.{args.context}"
+    try:
+        text = args.sources.read_text(encoding="utf-8")
+        job = registry.get_context_job(registry.parse_context(text), args.context)
+        if not job.enabled and not args.force:
+            print(f"observe-job: {subject} is disabled (use --force to run it anyway)", file=sys.stderr)
+            return 2
+        with connect("ingest", autocommit=True) as conn:
+            result = run_context_job(conn, job, RESOLVERS[args.context], clock=lambda: datetime.now(timezone.utc),
+                                     lock_dir=default_lock_dir(), lease_wait=LEASE_WAIT)
+    except (registry.RegistryError, missing_dsn, psycopg.Error, OSError) as exc:
+        print(f"observe-job: {subject}: {exc}", file=sys.stderr)
+        return 1
+    for alert in result.alerts:
+        print(alerts.log_line(alert), file=sys.stderr)
+    if args.verbose:
+        for line in result.log:
+            print(f"observe-job: {line}", file=sys.stderr)
+        print(f"observe-job: {subject}: outcome={result.outcome} run_id={result.run_id} exit={result.exit_code}"
+              + (f" error={result.error}" if result.error else ""), file=sys.stderr)
+    if result.outcome in ("failed", "partial"):
+        print(f"observe-job: {subject}: {result.outcome}: {result.error}", file=sys.stderr)
         return 1
     return 0
 

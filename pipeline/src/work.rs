@@ -26,6 +26,8 @@ pub struct WorkOptions {
     pub poll: Duration,
     /// Signals (heat, hot areas, `hot_until`) every `interval_seconds`; `None`: not here.
     pub signals: Option<crate::signals::SignalSettings>,
+    /// Context requests and answers every `interval_seconds`; `None`: not here.
+    pub context: Option<crate::context::ContextSettings>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -80,36 +82,57 @@ pub async fn work(
         names.insert(handle.id(), "intake".to_string());
     }
     if let Some(settings) = options.signals.clone() {
-        let (pool, clock, mut shutdown) = (pool.clone(), clock.clone(), shutdown.clone());
-        let (interval, poll) = (Duration::from_secs(settings.interval_seconds), options.poll);
-        let handle = tasks.spawn(async move {
-            let mut errors = 0u32;
-            while !*shutdown.borrow() {
-                let pause_for = match crate::signals::tick(&pool, &settings, clock.now()).await {
-                    Ok(tick) => {
-                        errors = 0;
-                        if !tick.hot.is_empty() {
-                            tracing::info!(
-                                hot = tick.hot.len(),
-                                sources = tick.sources.len(),
-                                "signals: hot areas"
-                            );
-                        }
-                        interval
+        let interval = Duration::from_secs(settings.interval_seconds);
+        let (pool, clock) = (pool.clone(), clock.clone());
+        let handle = spawn_periodic(
+            &mut tasks,
+            "signals",
+            interval,
+            options.poll,
+            shutdown.clone(),
+            move || {
+                let (pool, clock, settings) = (pool.clone(), clock.clone(), settings.clone());
+                async move {
+                    let tick = crate::signals::tick(&pool, &settings, clock.now()).await?;
+                    if !tick.hot.is_empty() {
+                        tracing::info!(
+                            hot = tick.hot.len(),
+                            sources = tick.sources.len(),
+                            "signals: hot areas"
+                        );
                     }
-                    Err(err) => {
-                        errors += 1;
-                        tracing::error!(%err, errors, "signals failed");
-                        error_pause(poll, errors)
-                    }
-                };
-                if pause(pause_for, &mut shutdown).await {
-                    break;
+                    Ok(())
                 }
-            }
-            "signals".to_string()
-        });
-        names.insert(handle.id(), "signals".to_string());
+            },
+        );
+        names.insert(handle, "signals".to_string());
+    }
+    if let Some(settings) = options.context.clone() {
+        let interval = Duration::from_secs(settings.interval_seconds);
+        let (pool, clock) = (pool.clone(), clock.clone());
+        let handle = spawn_periodic(
+            &mut tasks,
+            "context",
+            interval,
+            options.poll,
+            shutdown.clone(),
+            move || {
+                let (pool, clock, settings) = (pool.clone(), clock.clone(), settings.clone());
+                async move {
+                    let tick = crate::context::tick(&pool, &settings, clock.now()).await?;
+                    if tick.requests + tick.answers + tick.settled > 0 {
+                        tracing::info!(
+                            requests = tick.requests,
+                            answers = tick.answers,
+                            settled = tick.settled,
+                            "context requests"
+                        );
+                    }
+                    Ok(())
+                }
+            },
+        );
+        names.insert(handle, "context".to_string());
     }
     for stage in stages {
         let (pipeline, pool, clock, mut shutdown) =
@@ -195,4 +218,42 @@ async fn pause(duration: Duration, shutdown: &mut watch::Receiver<bool>) -> bool
             }
         },
     }
+}
+
+/// Runs `run` every `interval` until the shutdown signal; a failure is logged and retried
+/// after a growing pause. The task's id, for naming it if it dies.
+fn spawn_periodic<F, Fut>(
+    tasks: &mut JoinSet<String>,
+    name: &'static str,
+    interval: Duration,
+    poll: Duration,
+    mut shutdown: watch::Receiver<bool>,
+    run: F,
+) -> tokio::task::Id
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<(), sqlx::Error>> + Send,
+{
+    tasks
+        .spawn(async move {
+            let mut errors = 0u32;
+            while !*shutdown.borrow() {
+                let pause_for = match run().await {
+                    Ok(()) => {
+                        errors = 0;
+                        interval
+                    }
+                    Err(err) => {
+                        errors += 1;
+                        tracing::error!(%err, errors, task = name, "periodic task failed");
+                        error_pause(poll, errors)
+                    }
+                };
+                if pause(pause_for, &mut shutdown).await {
+                    break;
+                }
+            }
+            name.to_string()
+        })
+        .id()
 }

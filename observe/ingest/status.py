@@ -8,7 +8,9 @@
 - per account: state (and cooling end), requests in its current hour window out of
   the budget in force now (the fallback budget while it is on it, with its end), last
   ok, last error;
-- queue sizes: open comment requests;
+- context requests per resolver (docs/specs/context-requests.md): open, claimed, answered
+  but not yet acknowledged by the pipeline, the oldest open one's time, and the answers of
+  the last 24 hours by outcome;
 - open alerts;
 - first of all, a ``CONFIG`` line when the live sources.yaml differs from the file read
   (in ops, cron sync's accepted copy) or doesn't load.
@@ -70,7 +72,8 @@ class StatusReport:
     now: datetime
     sources: list[SourceStatus] = field(default_factory=list)
     accounts: list[AccountStatus] = field(default_factory=list)
-    queues: dict[str, int] = field(default_factory=dict)
+    # resolver → {open, claimed, unacknowledged, oldest_open, resolved_24h, unresolvable_24h}
+    queues: dict[str, dict[str, object]] = field(default_factory=dict)
     alerts: list[alerts.Alert] = field(default_factory=list)  # open alerts
     raised: list[alerts.Alert] = field(default_factory=list)  # newly raised by this check
     notes: list[str] = field(default_factory=list)  # printed first: the sources file in use
@@ -134,11 +137,23 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
     ).fetchall():
         report.accounts.append(AccountStatus(*row))
 
-    open_requests = conn.execute(
-        "SELECT count(*) FROM ingest.comment_requests WHERE done_at IS NULL"
-    ).fetchone()
-    assert open_requests is not None  # count(*) always returns a row
-    report.queues = {"comment_requests_open": open_requests[0]}
+    for row in conn.execute(
+        """
+        SELECT resolver,
+               count(*) FILTER (WHERE state = 'open' OR (state = 'claimed' AND claimed_until <= %(now)s)),
+               count(*) FILTER (WHERE state = 'claimed' AND claimed_until > %(now)s),
+               count(*) FILTER (WHERE state = 'answered'),
+               min(requested_at) FILTER (WHERE state IN ('open', 'claimed')),
+               count(*) FILTER (WHERE answered_at > %(since)s AND answer->>'outcome' = 'resolved'),
+               count(*) FILTER (WHERE answered_at > %(since)s AND answer->>'outcome' = 'unresolvable')
+          FROM ingest.context_requests GROUP BY resolver ORDER BY resolver
+        """,
+        {"now": now, "since": now - timedelta(hours=24)},
+    ):
+        report.queues[row[0]] = {
+            "open": row[1], "claimed": row[2], "unacknowledged": row[3], "oldest_open": row[4],
+            "resolved_24h": row[5], "unresolvable_24h": row[6],
+        }
     report.alerts = alerts.open_alerts(conn)
     return report
 
@@ -174,9 +189,14 @@ def render(report: StatusReport) -> str:
         if a.last_error and (a.state != "active" or a.fallback_until):
             lines.append(f"    last error: {a.last_error}")
     lines.append("")
-    lines.append("QUEUES")
-    for name, size in report.queues.items():
-        lines.append(f"  {name}={size}")
+    lines.append("CONTEXT REQUESTS")
+    for resolver, q in report.queues.items():
+        oldest = q["oldest_open"]
+        lines.append(
+            f"  {resolver}: open={q['open']} claimed={q['claimed']} unacknowledged={q['unacknowledged']}"
+            f" oldest_open={_t(oldest) if isinstance(oldest, datetime) else '-'}"
+            f" 24h resolved={q['resolved_24h']} unresolvable={q['unresolvable_24h']}"
+        )
     return "\n".join(lines) + "\n"
 
 

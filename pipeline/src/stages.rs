@@ -506,6 +506,7 @@ impl Understand {
         conn: &mut PgConnection,
         item: &Item,
         llm_item: &crate::llm::ItemForLlm<'_>,
+        contexts: &[crate::llm::ContextForLlm],
         item_texts: &[&str],
     ) -> Result<Fallback, StageError> {
         let Some(state) = self.llm.get(item.now) else {
@@ -520,9 +521,12 @@ impl Understand {
             settings.understand.model,
             settings.understand_version()
         );
+        // An answer given before the item's latest context came isn't this question's.
         let earlier: Option<(serde_json::Value, Option<f64>)> = sqlx::query_as(
             "SELECT output, confidence FROM pipeline.examples
               WHERE task = 'understand' AND raw_item_id = $1 AND decided_by = $2
+                AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
+                                             WHERE raw_item_id = $1), '-infinity')
               ORDER BY created_at DESC, id DESC LIMIT 1",
         )
         .bind(item.raw_item_id)
@@ -562,7 +566,7 @@ impl Understand {
             return Ok(Fallback::Ask("budget", None));
         }
 
-        let block = crate::llm::item_block(llm_item);
+        let block = crate::llm::item_block(llm_item) + &crate::llm::context_block(contexts);
         let mut retry: Option<(String, String)> = None;
         loop {
             let body = crate::llm::understand_request(
@@ -752,10 +756,20 @@ impl Stage for Understand {
         let sources = self.sources.get(item.now);
 
         let mut asked: Option<(&'static str, Option<serde_json::Value>)> = None;
-        // 1. A person's answer, from before a replay or just given.
+        // Context fetched for the item (docs/specs/context-requests.md): it was asked for
+        // because the item had no place, so neither a rule (which reads the item's text
+        // only) nor an answer given before it decides the item now.
+        let has_context: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pipeline.item_contexts WHERE raw_item_id = $1)")
+                .bind(item.raw_item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+        // 1. A person's answer, from before a replay or just given (after the latest context).
         let answered: Option<(serde_json::Value, String)> = sqlx::query_as(
             "SELECT output, decided_by FROM pipeline.examples
               WHERE task = 'understand' AND raw_item_id = $1 AND decided_by LIKE 'human:%'
+                AND created_at >= coalesce((SELECT max(attached_at) FROM pipeline.item_contexts
+                                             WHERE raw_item_id = $1), '-infinity')
               ORDER BY created_at DESC, id DESC LIMIT 1",
         )
         .bind(item.raw_item_id)
@@ -777,7 +791,8 @@ impl Stage for Understand {
                     expanded_text: &expanded_text,
                     has_admin_names: !admin_names.is_empty(),
                 };
-                match rules.decide(&input) {
+                let ruled = if has_context { None } else { rules.decide(&input) };
+                match ruled {
                     Some(decision) => {
                         sqlx::query("UPDATE pipeline.rules SET applied = applied + 1 WHERE id = $1")
                             .bind(&decision.rule_id)
@@ -793,11 +808,33 @@ impl Stage for Understand {
                             published_at,
                             text: &display_text,
                         };
-                        // A place may be written as in the item, or as the normalizer
-                        // expanded an abbreviation ("TP.HCM").
+                        // The item's contexts (docs/specs/context-requests.md).
+                        let contexts: Vec<(String, Option<String>, Option<String>, Option<i64>)> =
+                            sqlx::query_as(
+                                "SELECT c.kind, r.title, r.text, (r.engagement->>'reactions')::bigint
+                                   FROM pipeline.item_contexts c
+                                   JOIN ingest.raw_items r ON r.id = c.context_raw_item_id
+                                  WHERE c.raw_item_id = $1 ORDER BY c.context_raw_item_id",
+                            )
+                            .bind(item.raw_item_id)
+                            .fetch_all(&mut *conn)
+                            .await?;
+                        let contexts: Vec<crate::llm::ContextForLlm> = contexts
+                            .into_iter()
+                            .map(|(kind, title, text, reactions)| crate::llm::ContextForLlm {
+                                kind,
+                                text: [title, text].into_iter().flatten().collect::<Vec<_>>().join("\n"),
+                                reactions,
+                            })
+                            .collect();
+                        // A place may be written as in the item, as the normalizer expanded
+                        // an abbreviation ("TP.HCM"), or in the item's context.
                         let display_folded = crate::normalize::fold(&display_text);
-                        let texts = [display_folded.as_str(), folded_text.as_str()];
-                        match self.fallback(conn, item, &llm_item, &texts).await? {
+                        let context_folded: Vec<String> =
+                            contexts.iter().map(|c| crate::normalize::fold(&c.text)).collect();
+                        let mut texts = vec![display_folded.as_str(), folded_text.as_str()];
+                        texts.extend(context_folded.iter().map(String::as_str));
+                        match self.fallback(conn, item, &llm_item, &contexts, &texts).await? {
                             Fallback::Decided(output, by, confidence, new) => {
                                 if new {
                                     // A fallback result: kept as an example for learning rules.

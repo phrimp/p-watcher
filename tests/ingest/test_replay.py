@@ -56,7 +56,7 @@ def ingest(admin_conn, role_conn, tmp_path):
     assert ingest_output(conn, THANHNIEN, path, fetched_at=FETCHED_AT).new == 50
     yield conn
     admin_conn.execute(
-        "TRUNCATE ingest.comment_requests, ingest.raw_items, ingest.ingest_errors,"
+        "TRUNCATE ingest.context_requests, ingest.raw_items, ingest.ingest_errors,"
         " ingest.fetch_runs, ingest.source_state RESTART IDENTITY CASCADE"
     )
 

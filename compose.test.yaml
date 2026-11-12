@@ -53,6 +53,8 @@ services:
       OBSERVE_MIGRATIONS_DIR: /src/db/migrations
       OBSERVE_CORPUS_DIR: /src/corpus
       OBSERVE_CONFIG_DIR: /src/config
+      # Test cases shared with the Python tests (tests/cases/).
+      OBSERVE_SHARED_CASES_DIR: /src/tests/cases
       # A fake key for the LLM adapter tests (they call a local stand-in, never the API).
       OBSERVE_TEST_LLM_KEY: test-key-not-real
       # The Places stand-in's key (tests write a places.yaml naming this variable).
@@ -62,6 +64,7 @@ services:
       - ./db:/src/db:ro
       - ./corpus:/src/corpus:ro
       - ./config:/src/config:ro
+      - ./tests/cases:/src/tests/cases:ro
       - rust-cargo-home:/cache/cargo-home
       - rust-target:/cache/target
     tmpfs: [/tmp]
