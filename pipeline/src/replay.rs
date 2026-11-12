@@ -86,32 +86,35 @@ pub async fn items(
 ) -> Result<Vec<i64>, ReplayError> {
     check(range)?;
     let mut conn = pool.acquire().await?;
-    selected(pipeline, &mut conn, range).await
+    selected(pipeline, &mut conn, range, false).await
 }
 
-/// The one selection both [`items`] and [`replay`] use.
+/// The one selection both [`items`] and [`replay`] use; `lock`: the rows locked for the
+/// transaction it runs in (the reset).
 async fn selected(
     pipeline: &Pipeline,
     conn: &mut sqlx::PgConnection,
     range: &ReplayRange<'_>,
+    lock: bool,
 ) -> Result<Vec<i64>, ReplayError> {
     let (past_states, past_stages) = past(pipeline, range.stage)?;
-    Ok(sqlx::query_scalar(
+    let sql = format!(
         "SELECT s.raw_item_id FROM pipeline.item_states s JOIN ingest.raw_items r ON r.id = s.raw_item_id
           WHERE ($1::text IS NULL OR r.source_id = $1)
             AND r.first_seen_at >= $2
             AND ($3::timestamptz IS NULL OR r.first_seen_at < $3)
             AND (s.state = ANY($4) OR (s.state = 'dead' AND s.dead_stage = ANY($5)))
-          ORDER BY s.raw_item_id
-          FOR UPDATE OF s",
-    )
-    .bind(range.source_id)
-    .bind(range.since)
-    .bind(range.until)
-    .bind(&past_states)
-    .bind(&past_stages)
-    .fetch_all(&mut *conn)
-    .await?)
+          ORDER BY s.raw_item_id {}",
+        if lock { "FOR UPDATE OF s" } else { "" }
+    );
+    Ok(sqlx::query_scalar(&sql)
+        .bind(range.source_id)
+        .bind(range.since)
+        .bind(range.until)
+        .bind(&past_states)
+        .bind(&past_stages)
+        .fetch_all(&mut *conn)
+        .await?)
 }
 
 /// Resets the range and logs the replay, in one transaction. Returns how many items were reset.
@@ -127,7 +130,7 @@ pub async fn replay(
     let now = clock.now();
 
     let mut tx = pool.begin().await?;
-    let ids = selected(pipeline, &mut tx, range).await?;
+    let ids = selected(pipeline, &mut tx, range, true).await?;
     let reset = sqlx::query(
         "UPDATE pipeline.item_states s
             SET state = $1, attempts = 0, transient_failures = 0, retry_at = NULL, last_error = NULL, dead_stage = NULL,

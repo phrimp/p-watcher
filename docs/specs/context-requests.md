@@ -398,7 +398,8 @@ Decided while building:
 - **Reconsidered fates:** an item with no target yet (`no_target`: its offers come with
   a later fetch, a post's comments grow), and targets that went nowhere for a reason that
   may change (`no_resolver`, `not_in_policy`, `below_hint`, `cap`), are considered again
-  an hour later, while the item is under `max_age_hours`.
+  an hour later, while the item is under `max_age_hours`; past it, the item gets
+  `too_old` (also with no target at all) and isn't considered again.
 - **Acknowledgement and answers:** acknowledgement takes only a request still `answered`,
   and ingestion answers only a request it still holds (`claimed`).
 - **Crashed runs:** a run that crashes counts a failed attempt for its requests.

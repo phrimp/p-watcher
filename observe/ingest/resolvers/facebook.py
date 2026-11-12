@@ -147,8 +147,27 @@ def _post(fgs: Any, ctx: Any, url: str) -> tuple[str, str, list[dict]]:
     }]
 
 
+def _raise_stop(stop: Exception | None, cause: Exception | None = None) -> None:
+    """Ends the run for a stop the request counter recorded (the budget, a limit, discovery
+    running out); nothing when there is none."""
+    if isinstance(stop, RateLimited):
+        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {stop}") from cause or stop
+    if isinstance(stop, BudgetSpent):
+        raise _Stop(EXIT_OK, f"request budget spent: {stop}") from cause or stop
+    if isinstance(stop, StaticDownloadLimit):
+        raise _Stop(EXIT_ERROR, f"operation discovery stopped: {stop}") from cause or stop
+
+
 def _target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tuple[str, str, list[dict]]:
     """One target's (result, reason, items); raises _Stop to end the run."""
+    outcome = _read_target(fgs, ctx, counter, offer)
+    # The library can swallow a stop and just end (comments paging stops short): what it
+    # gave is then partial, and the request waits for a later run instead.
+    _raise_stop(counter.stopped)
+    return outcome
+
+
+def _read_target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tuple[str, str, list[dict]]:
     target = offer.get("target") or {}
     try:
         if offer.get("produces") == "comments" and "post" in target:
@@ -158,12 +177,9 @@ def _target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tuple[s
         return "unsupported", "the facebook resolver reads posts' comments and post links", []
     except fgs.SessionExpiredError as exc:
         raise _Stop(EXIT_SESSION_EXPIRED, f"session expired: {exc}") from exc
-    except RateLimited as exc:
-        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {exc}") from exc
-    except BudgetSpent as exc:
-        raise _Stop(EXIT_OK, f"request budget spent: {exc}") from exc
-    except StaticDownloadLimit as exc:
-        raise _Stop(EXIT_ERROR, f"operation discovery stopped: {exc}") from exc
+    except (RateLimited, BudgetSpent, StaticDownloadLimit) as exc:
+        _raise_stop(exc)
+        raise  # not reached: _raise_stop raises for each of these
     except fgs.FacebookNotFoundError as exc:
         return "gone", f"{type(exc).__name__}: {exc}", []
     except fgs.FacebookAccessException as exc:
@@ -173,13 +189,7 @@ def _target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tuple[s
     except (fgs.FacebookGqlScraperException, requests.exceptions.RequestException, LookupError, TypeError) as exc:
         # Operation discovery swallows our stops and raises LookupError: the stop is the
         # real reason.
-        stop = counter.stopped
-        if isinstance(stop, RateLimited):
-            raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {stop}") from exc
-        if isinstance(stop, BudgetSpent):
-            raise _Stop(EXIT_OK, f"request budget spent: {stop}") from exc
-        if isinstance(stop, StaticDownloadLimit):
-            raise _Stop(EXIT_ERROR, f"operation discovery stopped: {stop}") from exc
+        _raise_stop(counter.stopped, exc)
         return "failed", f"{type(exc).__name__}: {exc}", []
 
 

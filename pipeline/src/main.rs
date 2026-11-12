@@ -346,6 +346,15 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             };
             let pipeline = Pipeline::with_config(config_dir)?;
             if !batch {
+                // Allowed (a rule fix can't wait for a batch): said, so it's a choice.
+                let items = observe_pipeline::replay::items(&pipeline, &pool, &range).await?;
+                for (id, n) in batch::waiting(&pool, &items).await? {
+                    eprintln!(
+                        "observe-pipeline: warning: {n} of these items are in batch {id}, not collected yet: \
+                         they will be asked live now; collecting it resets them again, and its answers are \
+                         used only where no sure live answer was given"
+                    );
+                }
                 let reset = replay(&pipeline, &pool, &range, &SystemClock).await?;
                 println!("observe-pipeline: replay from {stage}: {reset} items reset");
                 return Ok(());
@@ -369,10 +378,10 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             match action {
                 BatchAction::Collect => {
                     let pipeline = Pipeline::with_config(config_dir)?;
-                    let understand = understand_stage(config_dir)?;
                     let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+                    let llm_yaml = config_dir.join("llm.yaml");
                     let collected =
-                        batch::collect(&pipeline, &understand, &pool, &client, &SystemClock).await?;
+                        batch::collect(&pipeline, &llm_yaml, &pool, &client, &SystemClock).await?;
                     if collected.is_empty() {
                         println!("observe-pipeline: no batch waiting");
                     }

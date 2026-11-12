@@ -1063,10 +1063,16 @@ pub async fn spent_today(
     pool: &sqlx::PgPool,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<f64, sqlx::Error> {
-    sqlx::query_scalar("SELECT coalesce(sum(cost_usd), 0) FROM pipeline.llm_calls WHERE called_at >= $1")
-        .bind(day_start(now))
-        .fetch_one(pool)
-        .await
+    // With the estimates of the day's batches not collected yet: their calls are recorded
+    // on the day they were sent.
+    sqlx::query_scalar(
+        "SELECT coalesce((SELECT sum(cost_usd) FROM pipeline.llm_calls WHERE called_at >= $1), 0)
+              + coalesce((SELECT sum(estimate_usd) FROM pipeline.llm_batches
+                           WHERE state = 'submitted' AND submitted_at >= $1), 0)",
+    )
+    .bind(day_start(now))
+    .fetch_one(pool)
+    .await
 }
 
 /// One question to the LLM for a task (the call, its records and one retry of an invalid

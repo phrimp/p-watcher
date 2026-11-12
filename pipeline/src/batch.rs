@@ -45,6 +45,14 @@ pub enum BatchError {
         "today's LLM spending ({spent:.4} US$) and the batch's estimated cost ({estimate:.4} US$) pass the daily cap ({cap} US$)"
     )]
     Budget { spent: f64, estimate: f64, cap: f64 },
+    #[error(
+        "{items} items of the range are in batches not collected yet ({batches}): collect them first, or replay another range"
+    )]
+    Pending { items: usize, batches: String },
+    #[error("another batch replay is being sent now: try again when it is done")]
+    Busy,
+    #[error("cannot read config/llm.yaml: {0}")]
+    Settings(String),
     #[error("{0} questions: more than one batch takes ({MAX_REQUESTS}); replay a shorter range")]
     TooMany(usize),
     #[error("item {raw_item_id}: {error}")]
@@ -81,7 +89,9 @@ fn settings(understand: &Understand, now: DateTime<Utc>) -> Result<(Box<LlmSetti
     Ok((settings, share))
 }
 
-/// Sends the range's LLM questions as one batch (see the module documentation).
+/// Sends the range's LLM questions as one batch (see the module documentation). One
+/// submit at a time (a database advisory lock), so two can't both find the items free and
+/// send them twice.
 pub async fn submit(
     pipeline: &Pipeline,
     understand: &Understand,
@@ -93,6 +103,42 @@ pub async fn submit(
     if range.stage != "understand" {
         return Err(BatchError::Stage(range.stage.to_string()));
     }
+    let mut lock = pool.acquire().await?;
+    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtext($1))")
+        .bind(SUBMIT_LOCK)
+        .fetch_one(&mut *lock)
+        .await?;
+    if !locked {
+        return Err(BatchError::Busy);
+    }
+    let submitted = submit_locked(pipeline, understand, pool, client, range, clock).await;
+    let unlocked: Result<bool, sqlx::Error> = sqlx::query_scalar("SELECT pg_advisory_unlock(hashtext($1))")
+        .bind(SUBMIT_LOCK)
+        .fetch_one(&mut *lock)
+        .await;
+    match unlocked {
+        Ok(true) => {}
+        // The lock is the session's: closing the connection releases it anyway.
+        Ok(false) => tracing::error!("the batch submit lock was not held when released"),
+        Err(err) => {
+            tracing::error!(%err, "cannot release the batch submit lock; closing its connection releases it");
+            lock.detach();
+        }
+    }
+    submitted
+}
+
+/// The advisory lock's name (hashed to its key).
+const SUBMIT_LOCK: &str = "observe-pipeline batch submit";
+
+async fn submit_locked(
+    pipeline: &Pipeline,
+    understand: &Understand,
+    pool: &PgPool,
+    client: &ClaudeClient,
+    range: &ReplayRange<'_>,
+    clock: &dyn Clock,
+) -> Result<Submitted, BatchError> {
     let now = clock.now();
     let (settings, share) = settings(understand, now)?;
     // A range open at its end is closed now: items that come after the batch is sent are
@@ -101,10 +147,23 @@ pub async fn submit(
         until: Some(range.until.unwrap_or(now)),
         ..range.clone()
     };
+    let items = crate::replay::items(pipeline, pool, range).await?;
+    // An item already in a batch not collected yet: its question is paid for (or will be).
+    let pending = waiting(pool, &items).await?;
+    if !pending.is_empty() {
+        return Err(BatchError::Pending {
+            items: pending.iter().map(|(_, n)| n).sum(),
+            batches: pending
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+                .join(", "),
+        });
+    }
     let mut questions = Vec::new();
     {
         let mut conn = pool.acquire().await?;
-        for raw_item_id in crate::replay::items(pipeline, pool, range).await? {
+        for raw_item_id in items {
             let question = understand
                 .question(&mut conn, &settings, raw_item_id, now)
                 .await
@@ -124,8 +183,9 @@ pub async fn submit(
     if questions.len() > MAX_REQUESTS {
         return Err(BatchError::TooMany(questions.len()));
     }
-    // The day's cap: what is spent, plus what this batch will cost at the average of the
-    // model's latest live calls (with none to go by, only what is spent counts).
+    // The day's cap: what is spent (with the estimates of the day's batches not collected
+    // yet), plus what this batch will cost at the average of the model's latest live calls
+    // (with none to go by, only what is spent counts). Its calls are recorded on this day.
     let spent = crate::llm::spent_today(pool, now).await?;
     let average: Option<f64> = sqlx::query_scalar(
         "SELECT avg(cost_usd) FROM (SELECT cost_usd FROM pipeline.llm_calls
@@ -163,8 +223,8 @@ pub async fn submit(
     let mut tx = pool.begin().await.map_err(unrecorded)?;
     sqlx::query(
         "INSERT INTO pipeline.llm_batches (id, task, model, prompt_version, stage, source_id, since, until, reason,
-             requests, state, submitted_at)
-         VALUES ($1, 'understand', $2, $3, $4, $5, $6, $7, $8, $9, 'submitted', $10)",
+             requests, state, submitted_at, price_share, estimate_usd)
+         VALUES ($1, 'understand', $2, $3, $4, $5, $6, $7, $8, $9, 'submitted', $10, $11, $12)",
     )
     .bind(&batch.id)
     .bind(&settings.understand.model)
@@ -177,6 +237,8 @@ pub async fn submit(
     // At most MAX_REQUESTS, checked above: it fits.
     .bind(i32::try_from(questions.len()).unwrap_or(i32::MAX))
     .bind(now)
+    .bind(share)
+    .bind(estimate)
     .execute(&mut *tx)
     .await
     .map_err(unrecorded)?;
@@ -243,19 +305,43 @@ struct OpenBatch {
     reason: String,
     /// submitted | answered
     state: String,
+    /// The price share when it was sent.
+    price_share: f64,
+    /// Its calls are recorded on the day it was sent, which its cost was capped against.
+    submitted_at: DateTime<Utc>,
+}
+
+/// The batches not collected yet that ask about any of `items`: each one's id and how
+/// many of the items it has.
+pub async fn waiting(pool: &PgPool, items: &[i64]) -> Result<Vec<(String, usize)>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT b.id, count(*) FROM pipeline.llm_batches b JOIN pipeline.batch_requests q ON q.batch_id = b.id
+          WHERE b.state IN ('submitted', 'answered') AND q.raw_item_id = ANY($1)
+          GROUP BY b.id ORDER BY b.id",
+    )
+    .bind(items)
+    .fetch_all(pool)
+    .await?;
+    // Counts of rows: never negative.
+    Ok(rows
+        .into_iter()
+        .map(|(id, n)| (id, usize::try_from(n).unwrap_or(0)))
+        .collect())
 }
 
 /// Reads the answers of every batch sent that has ended, and runs its replay. One batch's
-/// trouble doesn't hold up the others: it is reported and tried again next time.
+/// trouble doesn't hold up the others: it is reported and tried again next time. It needs
+/// a valid `llm_yaml` (the API, the key, the prices), but neither the LLM on nor a batch
+/// section: a batch sent is paid for, and is always read.
 pub async fn collect(
     pipeline: &Pipeline,
-    understand: &Understand,
+    llm_yaml: &std::path::Path,
     pool: &PgPool,
     client: &ClaudeClient,
     clock: &dyn Clock,
 ) -> Result<Vec<Collected>, BatchError> {
     let open: Vec<OpenBatch> = sqlx::query_as(
-        "SELECT id, stage, source_id, since, until, reason, state FROM pipeline.llm_batches
+        "SELECT id, stage, source_id, since, until, reason, state, price_share, submitted_at FROM pipeline.llm_batches
           WHERE state IN ('submitted', 'answered') ORDER BY submitted_at, id",
     )
     .fetch_all(pool)
@@ -263,10 +349,13 @@ pub async fn collect(
     if open.is_empty() {
         return Ok(Vec::new());
     }
-    let (settings, share) = settings(understand, clock.now())?;
+    let bytes = std::fs::read(llm_yaml)
+        .map_err(|err| BatchError::Settings(format!("{}: {err}", llm_yaml.display())))?;
+    let settings =
+        LlmSettings::from_bytes(llm_yaml, bytes).map_err(|err| BatchError::Settings(err.to_string()))?;
     let mut done = Vec::new();
     for batch in open {
-        match collect_one(pipeline, pool, client, (&settings, share), &batch, clock).await {
+        match collect_one(pipeline, pool, client, &settings, &batch, clock).await {
             Ok(collected) => done.push(collected),
             Err(err) => {
                 tracing::error!(batch = batch.id, %err, "batch not collected; tried again on the next collect");
@@ -284,7 +373,7 @@ async fn collect_one(
     pipeline: &Pipeline,
     pool: &PgPool,
     client: &ClaudeClient,
-    (settings, share): (&LlmSettings, f64),
+    settings: &LlmSettings,
     batch: &OpenBatch,
     clock: &dyn Clock,
 ) -> Result<Collected, BatchError> {
@@ -299,7 +388,7 @@ async fn collect_one(
             });
         }
         let results = client.batch_results(settings, &batch.id).await?;
-        answers = record_results(pool, settings, share, &batch.id, &results, now).await?;
+        answers = record_results(pool, settings, batch, &results, now).await?;
     }
     // The range is reset after the answers are stored, so the stage finds them. Were the
     // state not written after the reset, the next collect would reset it again: harmless,
@@ -341,12 +430,19 @@ async fn collect_one(
 async fn record_results(
     pool: &PgPool,
     settings: &LlmSettings,
-    share: f64,
-    batch_id: &str,
+    batch: &OpenBatch,
     results: &[crate::llm::BatchResult],
     now: DateTime<Utc>,
 ) -> Result<usize, BatchError> {
+    let batch_id = batch.id.as_str();
     let mut tx = pool.begin().await?;
+    // Every item's texts at once, not a query per result line.
+    let asked: Vec<(i64, serde_json::Value)> =
+        sqlx::query_as("SELECT raw_item_id, item_texts FROM pipeline.batch_requests WHERE batch_id = $1")
+            .bind(batch_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let asked: std::collections::HashMap<i64, serde_json::Value> = asked.into_iter().collect();
     let (model, version): (String, String) =
         sqlx::query_as("SELECT model, prompt_version FROM pipeline.llm_batches WHERE id = $1")
             .bind(batch_id)
@@ -370,13 +466,7 @@ async fn record_results(
             );
             continue;
         };
-        let texts: Option<serde_json::Value> = sqlx::query_scalar(
-            "SELECT item_texts FROM pipeline.batch_requests WHERE batch_id = $1 AND raw_item_id = $2",
-        )
-        .bind(batch_id)
-        .bind(raw_item_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let texts = asked.get(&raw_item_id).cloned();
         let Some(texts) = texts else {
             tracing::error!(
                 batch = batch_id,
@@ -437,8 +527,9 @@ async fn record_results(
             latency_ms: 0,
             outcome,
             error: problem.as_deref(),
-            called_at: now,
-            batch: Some((batch_id, share)),
+            // On the day it was sent: what its cost was capped against.
+            called_at: batch.submitted_at,
+            batch: Some((batch_id, batch.price_share)),
         };
         crate::llm::record_call(&mut *tx, &call).await?;
         sqlx::query(

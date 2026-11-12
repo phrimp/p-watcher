@@ -427,3 +427,28 @@ async fn reset(db: &TestDb, ids: &[i64]) {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn an_answer_given_with_context_is_not_an_example_for_a_rule() {
+    let db = TestDb::new().await;
+    let clock = FakeClock::at(soak_now());
+    let ids = alerts(&db, &clock).await;
+    // The first alert was understood with a comment attached: its place may come from the
+    // comment, which a rule (reading the item's text) can't see.
+    sqlx::query(
+        "INSERT INTO pipeline.item_contexts (raw_item_id, context_raw_item_id, kind, request_id, round, attached_at)
+         VALUES ($1, $1, 'comment', 0, 0, now() - interval '1 hour')",
+    )
+    .bind(ids[0])
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    examples(&db, &ids, &ALERTS.map(|(_, place)| answer(place))).await;
+
+    let groups = observe_pipeline::learner::candidates(&db.pipeline, &learning(1))
+        .await
+        .unwrap();
+    let items: Vec<i64> = groups.values().flatten().map(|e| e.raw_item_id).collect();
+    assert_eq!(items.len(), ids.len() - 1);
+    assert!(!items.contains(&ids[0]));
+}

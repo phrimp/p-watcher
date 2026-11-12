@@ -393,18 +393,25 @@ impl Planner {
             .bind(resolver.map(str::to_string))
             .bind(now)
         };
-        if found.is_empty() {
-            record(&serde_json::json!({}), "", "no_target", None)
-                .execute(&mut *conn)
-                .await?;
-            return Ok(());
-        }
+        // Too old first: an item with no target is considered again hourly, and only this
+        // ends that.
         if item_time < now - settings.max_age() {
+            if found.is_empty() {
+                record(&serde_json::json!({}), "", "too_old", None)
+                    .execute(&mut *conn)
+                    .await?;
+            }
             for t in found {
                 record(&t.target, &t.produces, "too_old", None)
                     .execute(&mut *conn)
                     .await?;
             }
+            return Ok(());
+        }
+        if found.is_empty() {
+            record(&serde_json::json!({}), "", "no_target", None)
+                .execute(&mut *conn)
+                .await?;
             return Ok(());
         }
         let fates = assign(found, &self.catalog, &settings.policy, &mut self.used);

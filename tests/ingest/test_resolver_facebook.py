@@ -12,7 +12,7 @@ import types
 import pytest
 
 from observe.ingest.resolvers import facebook
-from observe.ingest.scrapers.facebook_page import BudgetSpent
+from observe.ingest.scrapers.facebook_page import EXIT_RATE_LIMITED, BudgetSpent, RateLimited
 
 
 class FakeLibrary:
@@ -133,6 +133,22 @@ def test_an_expired_session_or_a_spent_budget_stops_the_run_without_an_answer():
     second = {"post": {"platform": "facebook_page", "external_id": "999", "url": "u"}}
     code, lines = run(lib, [{"target": POST, "produces": "comments"}, {"target": second, "produces": "comments"}])
     assert code == 0 and lines == [{"defer": 1, "reason": "request budget spent: 20 requests used"}]
+
+
+def test_a_stop_the_library_swallows_while_paging_comments_defers_the_request():
+    # Facebook limits the account after the first page of comments; the library catches
+    # the stop and just ends the comments. The partial answer must not settle the request.
+    counter = types.SimpleNamespace(stopped=None)
+    lib = FakeLibrary({"1482540164081850": {"comments": [comment(1, "ở cầu Sài Gòn"), comment(2, "kẹt xe")]}})
+
+    def get_comments(post):
+        yield types.SimpleNamespace(_data=post.comments[0])
+        counter.stopped = RateLimited("HTTP 429")
+
+    lib.Post.get_comments = get_comments
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}], counter)
+    assert code == EXIT_RATE_LIMITED
+    assert lines == [{"defer": 1, "reason": "rate limited or blocked: HTTP 429"}]
 
 
 @pytest.mark.parametrize("url, key", [

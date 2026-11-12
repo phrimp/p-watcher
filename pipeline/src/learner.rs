@@ -271,14 +271,20 @@ pub async fn candidates(
         String,
         serde_json::Value,
     );
+    // Each item's latest answer, unless it was given with context attached: its place may
+    // come from a comment or an article, which a rule (reading the item's text) can't see.
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT DISTINCT ON (e.raw_item_id) e.id, e.raw_item_id, e.signature, e.output, r.source_id,
-                n.folded_text, n.expanded_text, n.admin_names
-           FROM pipeline.examples e
-           JOIN pipeline.normalized_items n ON n.raw_item_id = e.raw_item_id
-           JOIN ingest.raw_items r ON r.id = e.raw_item_id
-          WHERE e.task = 'understand' AND (e.decided_by LIKE 'llm:%' OR e.decided_by LIKE 'human:%')
-          ORDER BY e.raw_item_id, e.created_at DESC, e.id DESC",
+        "SELECT id, raw_item_id, signature, output, source_id, folded_text, expanded_text, admin_names
+           FROM (SELECT DISTINCT ON (e.raw_item_id) e.id, e.raw_item_id, e.signature, e.output, e.created_at,
+                        r.source_id, n.folded_text, n.expanded_text, n.admin_names
+                   FROM pipeline.examples e
+                   JOIN pipeline.normalized_items n ON n.raw_item_id = e.raw_item_id
+                   JOIN ingest.raw_items r ON r.id = e.raw_item_id
+                  WHERE e.task = 'understand' AND (e.decided_by LIKE 'llm:%' OR e.decided_by LIKE 'human:%')
+                  ORDER BY e.raw_item_id, e.created_at DESC, e.id DESC) latest
+          WHERE NOT EXISTS (SELECT 1 FROM pipeline.item_contexts c
+                             WHERE c.raw_item_id = latest.raw_item_id AND c.attached_at <= latest.created_at)
+          ORDER BY raw_item_id",
     )
     .fetch_all(pool)
     .await?;

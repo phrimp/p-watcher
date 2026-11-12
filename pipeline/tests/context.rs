@@ -191,6 +191,12 @@ async fn unplaced_items_ask_the_resolvers_their_targets_match_under_the_policy()
         fates(&db, old).await,
         [("article".into(), "too_old".into(), None)]
     );
+    // The item with no target, by then too old as well: written off, never asked again.
+    assert_eq!(fates(&db, hospital).await, [("".into(), "too_old".into(), None)]);
+    let t = tick(&db.pipeline, &settings(), now() + Duration::days(3))
+        .await
+        .unwrap();
+    assert_eq!(t.items_asked, 0);
 }
 
 /// Ingestion's side, played: a context row under the item, and the answer.

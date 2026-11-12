@@ -136,3 +136,21 @@ def test_resolve_mode_answers_each_target(site, tmp_path, monkeypatch):
     assert item_line["item"]["text"].startswith("Ngày 6.11, theo thông tin từ Cục CSGT")
     assert item_line["item"]["published_at"] == "2026-11-06T08:21:00+07:00"
     assert [t["result"] for t in answer["targets"]] == ["found", "gone", "none", "unsupported", "failed"]
+
+
+def test_an_address_that_doesnt_read_is_not_public_and_fails_only_its_target(monkeypatch):
+    # Whatever getaddrinfo gives back, a target's trouble stays that target's result.
+    monkeypatch.setattr(article, "ALLOW_PRIVATE_ADDRESSES", False)
+    monkeypatch.setattr(article.socket, "getaddrinfo", lambda host, port: [(None, None, None, "", ("bogus%", 0))])
+    import httpx
+
+    with httpx.Client(event_hooks={"request": [article._check_host]}) as client:
+        result, reason, item = article.resolve_target(client, "https://example.vn/a.htm")
+    assert (result, item) == ("unsupported", None)
+    assert "not a public address" in reason
+
+
+def test_a_content_length_that_doesnt_read_is_not_trusted():
+    assert article._declared_length("123, 123") is None
+    assert article._declared_length("") is None
+    assert article._declared_length("456") == 456

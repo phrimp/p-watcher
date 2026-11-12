@@ -356,7 +356,8 @@ adapter to propose a rule:
 **Built so far (slice 2.12, `understand` rules; settings under `learning:` in
 `config/engine.yaml`):**
 - **Learner** (`observe-pipeline rules learn`, in the ops container with the corpus):
-  each item's latest LLM or person answer, grouped by signature. A group whose largest
+  each item's latest LLM or person answer, grouped by signature (not an answer given
+  with context attached: its place may come from the context, which a rule can't read). A group whose largest
   set of same-shape answers (category, status, needs_location, mention roles) reaches
   `min_examples` (5), and that has no rule yet in any state, is offered to the LLM's
   optional `write_rule` task (`config/prompts/write_rule/1.md`). It shows up to 8
@@ -538,12 +539,19 @@ without which batch replays are refused):**
   ask, the replay runs at once. A range open at its end is closed at sending, so items
   that come later stay the live workers'. The batch is refused when the day's spending
   plus its estimate (the model's latest live calls' average cost, at the batch price)
-  passes the daily cap; its cost lands on the day it is collected.
+  passes the daily cap. Until collected, its estimate counts toward that day's spending
+  (for live calls too), and its calls are recorded on that day. A range with items in a
+  batch not collected yet is refused (they are paid for already); a plain replay of them
+  is allowed, with a warning: they are asked live, collecting resets them again, and the
+  batch's answers are used only where no sure live answer was given. One submit runs at
+  a time (an advisory lock), so two can't send the same items.
 - **Collecting** (`observe-pipeline batch collect`, by an operator; `batch list` shows the
-  batches and their cost): a batch still in progress is left. An ended one has its
+  batches and their cost): it needs a readable llm.yaml, but not the LLM on nor a batch
+  section (the price share is kept from sending), so a paid batch is always read. A
+  batch still in progress is left. An ended one has its
   results read (from the configured API URL, in any order), each recorded in
-  `llm_calls` as task `understand-batch` with its `batch_id`, its cost at
-  `price_share` of the configured price, and the outcome the stage's checks give
+  `llm_calls` as task `understand-batch` with its `batch_id`, on the day it was sent,
+  its cost at `price_share` of the configured price, and the outcome the stage's checks give
   (errored, canceled and expired requests as `error`, at no cost). Results and records
   go in one transaction (state `answered`); then the range is reset (`replayed`, with
   the batch id in the replay log's reason). Calls are recorded with the model and prompt

@@ -161,10 +161,22 @@ def _public(host: str | None) -> bool:
     except (socket.gaierror, UnicodeError):
         return False
     for info in infos:
-        address = ipaddress.ip_address(info[4][0])
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except ValueError:  # an address that doesn't read: not one we can call public
+            return False
         if not address.is_global:
             return False
     return True
+
+
+def _declared_length(value: str | None) -> int | None:
+    """A Content-Length header as a number, or None when absent or unreadable (the body is
+    then measured as it comes)."""
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
 
 
 class _NotPublic(Exception):
@@ -191,7 +203,7 @@ def resolve_target(client: httpx.Client, url: str) -> tuple[str, str, dict | Non
                 return "none", f"HTTP {response.status_code}", None
             if "html" not in response.headers.get("content-type", "text/html").lower():
                 return "unsupported", f"not a web page: {response.headers.get('content-type')}", None
-            if int(response.headers.get("content-length") or 0) > MAX_BYTES:
+            if (_declared_length(response.headers.get("content-length")) or 0) > MAX_BYTES:
                 return "unsupported", f"page larger than {MAX_BYTES} bytes", None
             body = bytearray()
             for chunk in response.iter_bytes():

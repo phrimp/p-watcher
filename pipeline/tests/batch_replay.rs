@@ -15,6 +15,7 @@ use common::{
 };
 use observe_pipeline::Pipeline;
 use observe_pipeline::batch::{self, BatchError, Collected, Submitted};
+use observe_pipeline::clock::Clock;
 use observe_pipeline::intake::intake;
 use observe_pipeline::llm::ClaudeClient;
 use observe_pipeline::replay::ReplayRange;
@@ -215,9 +216,19 @@ async fn a_batch_replay_lands_its_answers_as_decisions_at_half_the_cost() {
     assert!(params.get("fallbacks").is_none());
     assert_eq!(params["system"][0]["cache_control"]["type"], "ephemeral");
     assert_eq!(states(&db).await, vec!["in_review", "in_review"]);
+    let sent_at = clock.now();
+
+    // Sent again (a retry after a timeout that looked like a failure): refused, the
+    // questions are paid for already.
+    let again = batch::submit(&pipeline, &stage, &db.pipeline, &client, &range(), &clock).await;
+    assert!(
+        matches!(again, Err(BatchError::Pending { items: 2, .. })),
+        "{again:?}"
+    );
+    assert_eq!(fake.claude.sent().len(), 1);
 
     // Not ended yet: nothing read, nothing reset.
-    let waiting = batch::collect(&pipeline, &stage, &db.pipeline, &client, &clock)
+    let waiting = batch::collect(&pipeline, &config.join("llm.yaml"), &db.pipeline, &client, &clock)
         .await
         .unwrap();
     assert_eq!(
@@ -229,9 +240,18 @@ async fn a_batch_replay_lands_its_answers_as_decisions_at_half_the_cost() {
     );
     assert_eq!(db.count("SELECT count(*) FROM pipeline.llm_calls").await, 0);
 
-    // Ended: the answers are read, recorded, and the range reset.
+    // Ended, a day later, with the LLM switched off and the batch section gone meanwhile:
+    // a batch sent is paid for, so it is still read, recorded, and the range reset.
     fake.ended.store(true, Ordering::SeqCst);
-    let collected = batch::collect(&pipeline, &stage, &db.pipeline, &client, &clock)
+    let llm_yaml = config.join("llm.yaml");
+    let on = std::fs::read_to_string(&llm_yaml).unwrap();
+    let off = on
+        .replace("enabled: true", "enabled: false")
+        .replace("batch: {price_share: 0.5}\n", "");
+    assert_ne!(on, off);
+    std::fs::write(&llm_yaml, off).unwrap();
+    clock.advance(Duration::days(1));
+    let collected = batch::collect(&pipeline, &config.join("llm.yaml"), &db.pipeline, &client, &clock)
         .await
         .unwrap();
     assert_eq!(
@@ -260,6 +280,16 @@ async fn a_batch_replay_lands_its_answers_as_decisions_at_half_the_cost() {
     );
     assert!((calls[1].2 - 0.00124).abs() < 1e-9, "{}", calls[1].2);
     assert_eq!(calls[1].3.as_deref(), Some("msgbatch_test"));
+    // Recorded on the day it was sent, the day its cost was capped against.
+    assert_eq!(
+        db.count(&format!(
+            "SELECT count(*) FROM pipeline.llm_calls WHERE batch_id IS NOT NULL AND called_at = '{}'",
+            sent_at.to_rfc3339()
+        ))
+        .await,
+        2
+    );
+    std::fs::write(&llm_yaml, on).unwrap();
 
     // The stage uses the batch's answer without a live call; the errored one is asked live.
     intake(&db.pipeline, &clock).await.unwrap();
@@ -305,7 +335,7 @@ async fn a_batch_replay_lands_its_answers_as_decisions_at_half_the_cost() {
     );
     // Done: a later collect has nothing to do.
     assert!(
-        batch::collect(&pipeline, &stage, &db.pipeline, &client, &clock)
+        batch::collect(&pipeline, &config.join("llm.yaml"), &db.pipeline, &client, &clock)
             .await
             .unwrap()
             .is_empty()
@@ -353,7 +383,7 @@ async fn a_batch_answer_below_the_threshold_goes_to_a_person_as_a_suggestion() {
         .await
         .unwrap();
     assert!(ended.load(Ordering::SeqCst));
-    batch::collect(&pipeline, &stage, &db.pipeline, &client, &clock)
+    batch::collect(&pipeline, &config.join("llm.yaml"), &db.pipeline, &client, &clock)
         .await
         .unwrap();
     assert_eq!(
@@ -411,6 +441,23 @@ async fn without_a_batch_section_or_for_another_stage_a_batch_replay_is_refused(
     )
     .await;
     assert!(matches!(refused, Err(BatchError::Stage(_))), "{refused:?}");
+
+    // Another submit in progress (its lock held): refused until it is done.
+    let mut other_submit = db.admin.acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(hashtext('observe-pipeline batch submit'))")
+        .execute(&mut *other_submit)
+        .await
+        .unwrap();
+    let busy = batch::submit(
+        &pipeline,
+        &understand(&config),
+        &db.pipeline,
+        &client,
+        &range(),
+        &clock,
+    )
+    .await;
+    assert!(matches!(busy, Err(BatchError::Busy)), "{busy:?}");
     assert!(claude.sent().is_empty());
 }
 
@@ -446,4 +493,66 @@ async fn with_no_question_for_the_llm_the_replay_runs_at_once() {
     assert!(matches!(done, Submitted::Replayed { .. }), "{done:?}");
     assert_eq!(claude.sent().len(), 1);
     assert_eq!(db.count("SELECT count(*) FROM pipeline.llm_batches").await, 0);
+}
+
+#[tokio::test]
+async fn a_batch_is_capped_with_its_estimate_and_counts_toward_its_day_until_collected() {
+    let db = TestDb::new().await;
+    let clock = FakeClock::at(soak_now() + Duration::days(2));
+    items_in_review(&db, &clock).await;
+    // One earlier live answer of the model (yesterday): what the estimate goes by.
+    sqlx::query(
+        "INSERT INTO pipeline.llm_calls (task, model, prompt_version, settings_hash, cost_usd, latency_ms, outcome,
+             called_at)
+         VALUES ('understand', 'claude-opus-5-5', 'understand/1', 'x', 0.004, 1, 'ok', $1)",
+    )
+    .bind(clock.now() - Duration::days(1))
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    let fake = fake_batches().await;
+    let client = ClaudeClient::new().unwrap();
+
+    // 2 questions × 0.004 US$ × 0.5 = 0.004 US$: past a cap of 0.003.
+    let tight = config_with_batch("batch-cap", &fake.claude.url);
+    let llm_yaml = tight.join("llm.yaml");
+    let text = std::fs::read_to_string(&llm_yaml).unwrap();
+    std::fs::write(
+        &llm_yaml,
+        text.replace("daily_spend_cap_usd: 5", "daily_spend_cap_usd: 0.003"),
+    )
+    .unwrap();
+    let pipeline = Pipeline::with_config(&tight).unwrap();
+    let refused = batch::submit(
+        &pipeline,
+        &understand(&tight),
+        &db.pipeline,
+        &client,
+        &range(),
+        &clock,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(BatchError::Budget { estimate, .. }) if (estimate - 0.004).abs() < 1e-12),
+        "{refused:?}"
+    );
+    assert!(fake.claude.sent().is_empty());
+
+    // Within the cap: sent, and its estimate counts toward today until it is collected.
+    let config = config_with_batch("batch-cap-ok", &fake.claude.url);
+    let pipeline = Pipeline::with_config(&config).unwrap();
+    batch::submit(
+        &pipeline,
+        &understand(&config),
+        &db.pipeline,
+        &client,
+        &range(),
+        &clock,
+    )
+    .await
+    .unwrap();
+    let spent = observe_pipeline::llm::spent_today(&db.pipeline, clock.now())
+        .await
+        .unwrap();
+    assert!((spent - 0.004).abs() < 1e-12, "{spent}");
 }
