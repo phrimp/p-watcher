@@ -100,15 +100,21 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Signals**: the pipeline module that computes heat and hot areas. It's the only module that writes back to ingestion (`hot_until`, context requests).
 
-**Context offer**: what more could be fetched about an item, declared by its platform module when the item is stored: a kind (`comments`, `article`), a target, a hint (the comment count). A web page read in full offers nothing.
+**Target**: something more could be fetched from about an item: a platform's post (its comments) or a URL. Targets come from the item's context offers and from links in its text or its contexts.
 
-**Context request**: the pipeline asking, through the context request ledger, for more about an item that has no location, carrying the offers its policy chose. It gets one **answer**: resolved (the contexts found) or unresolvable (each offer's reason). The pipeline **acknowledges** the answer, which closes the request for good.
+**Context offer**: a target an item's platform module declares when the item is stored, with what it would produce and a hint (the comment count). A web page read in full offers nothing.
 
-**Context**: the comments or article fetched for an item, stored in the inbox under it; used to understand the item, never an item of its own.
+**Resolver**: an ingestion fetcher that turns targets into contexts (`article`: any web page's main text; `facebook`: a post's comments, or a post by URL). Each new way to get context is a new resolver.
+
+**Resolver catalog**: the resolvers ingestion can run, with the targets each accepts, what it produces and whether it needs an account; published by ingestion, read by the pipeline to match targets.
+
+**Context request**: the pipeline asking one resolver, through the context request ledger, for more about an item that has no location, with the targets its policy assigned to that resolver. It gets one **answer**: resolved (the contexts found) or unresolvable (each target's reason). The pipeline **acknowledges** the answer, which closes the request for good. An item's requests made together are a **round**; links in its contexts can start one more, up to a set depth.
+
+**Context**: what a resolver fetched for an item (comments, an article, a linked post), stored in the inbox under it; used to understand the item, never an item of its own.
 
 **Context request ledger**: the queue in `ingest` both sides share: the pipeline requests and acknowledges, context jobs claim, retry and answer.
 
-**Context job**: the ingestion cron job, one per platform, that claims its platform's open requests and resolves them with the platform's scraper in resolve mode.
+**Context job**: the ingestion cron job, one per resolver, that claims its resolver's open requests and runs the resolver in resolve mode.
 
 **Read model publisher**: removes personal data and writes the versioned views the Go server reads.
 

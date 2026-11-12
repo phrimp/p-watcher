@@ -180,7 +180,7 @@ in `sources.yaml`. Nothing downstream changes.
   - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
 - **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, and `raw_content` on ingest errors whose `created_at` is, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
 - **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error, outcome counts and account requests over 24 hours. Per account: state, requests in the current hour window out of the budget in force (marked while on the fallback budget), last ok. Queue sizes (open context requests, per kind) and open alerts.
-- **Context jobs** (`docs/specs/context-requests.md`): one cron line per platform from a `context` section of `sources.yaml`. The job runner keeps its shared steps; a Job seam has two adapters, source jobs and context jobs. A context job claims a batch of its platform's open requests from the ledger, leases an account only when the batch needs one, runs the platform's scraper in resolve mode (`--resolve INPUT`: an answer line per request), ingests the contexts under their parent, and answers or retries each request. Fetch runs and alerts as for sources (subject `context.<platform>`). Platform modules hold their scraper spec and declare each item's context offers (`offers(record)`).
+- **Resolvers and context jobs** (`docs/specs/context-requests.md`): a resolver turns targets (a platform's post, or a URL) into contexts; each declares what it accepts and produces, and cron sync publishes them as the resolver catalog with one cron line per enabled resolver (`context` section of `sources.yaml`). The job runner keeps its shared steps; a Job seam has two adapters, source jobs and context jobs. A context job claims a batch of its resolver's open requests from the ledger, leases an account only when the resolver needs one and has work, runs it in resolve mode (`--resolve INPUT`: an answer line per request), ingests the contexts under their item, and answers or retries each request. Fetch runs and alerts as for sources (subject `context.<resolver>`). Platform modules hold their scraper spec and declare each item's context offers (`offers(record)`).
 - **Alerts** (`observe/ingest/alerts.py`, table `ingest.alerts`): 3 failed runs in a row for a source, or an account turning `dead`. The job runner checks after every run, and so does status. A new condition opens one alert row and logs one JSON line to stderr (`{"alert", "subject", "raised_at", "detail"}`). It's not repeated while open, and it's cleared when the condition ends (a successful run, a re-registered account). Push notifications come later.
 
 ### Envelope (version 1)
@@ -192,7 +192,7 @@ Times are UTC strings ending in `Z`. `content_hash` is SHA-256 over the JSON arr
 Fields:
 - `schema_version`
 - `source_id`
-- `item_kind`: `post`, `comment` or `article` (a context a context job fetched)
+- `item_kind`: `post`, `comment` or `article`; a context a resolver fetched has `parent_external_id` set
 - `external_id`, which is stable within the source
 - `parent_external_id`, for comments and fetched articles
 - `url`, canonical
@@ -224,8 +224,9 @@ Fields:
   - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error, account requests used (null for runs without an account).
   - Outcome is one of `ok`, `partial`, `failed`, `skipped_locked`, `skipped_no_account`.
 - **`alerts`**: kind (`source_failing` / `account_dead`), subject (source id or `platform/label`), raised at, cleared at, detail. At most one open alert per kind and subject.
-- **`context_requests`**, the context request ledger: one request per item version (platform, chosen offers, state `open` / `claimed` / `answered` / `acknowledged`, claimed until, attempts, answer, timestamps). The pipeline requests and acknowledges; the context jobs claim, retry and answer (`resolved` with its contexts, or `unresolvable` with each offer's reason). Replaces `comment_requests` (empty). `docs/specs/context-requests.md`.
-- **`raw_items.context_offers`**: the item's context offers from its platform module (`[{kind, target, hint}]`, default empty), refreshed with engagement and on replay.
+- **`context_requests`**, the context request ledger: one request per item version, round and resolver (targets, state `open` / `claimed` / `answered` / `acknowledged`, claimed until, attempts, answer, timestamps). The pipeline requests and acknowledges; the context jobs claim, retry and answer (`resolved` with its contexts, or `unresolvable` with each target's reason). Replaces `comment_requests` (empty). `docs/specs/context-requests.md`.
+- **`context_resolvers`**, the resolver catalog: one row per resolver (accepted targets, what it produces, account need, enabled), written by cron sync from the `context` section; the pipeline reads it.
+- **`raw_items.context_offers`**: the item's context offers from its platform module (`[{target, produces, hint}]`, default empty), refreshed with engagement and on replay.
 
 ### Behaviour
 
