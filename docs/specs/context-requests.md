@@ -1,60 +1,76 @@
 # Spec: Context requests (more about an item that has no place)
 
-Status: ready for implementation · 2026-11-12
+Status: ready for implementation · 2026-11-12 (revised the same day after the architecture
+review: context offers at ingest, the context request ledger with answers and
+acknowledgement)
 Terms: see `GLOSSARY.md`. Builds on `docs/specs/ingestion.md` (job runner, scraper
-contract, inbox) and `docs/specs/pipeline.md` (understand, signals). Replaces the
-"comment requests" of `docs/design-v0.3.md`.
+contract, platform modules, inbox) and `docs/specs/pipeline.md` (understand, signals).
+Replaces the "comment requests" of `docs/design-v0.3.md`.
 
 ## Problem Statement
 
-Many items say something is happening but not where: "Kẹt xe kinh khủng, ai biết chuyện
-gì không?" on a community page, or an RSS item whose feed carries a two-line summary
-while the article names the street. The understanding marks them `needs_location`, and
-they never reach the map.
+Many items say something is happening but not where. A community page writes "Kẹt xe
+kinh khủng, ai biết chuyện gì không?"; an RSS item's feed carries two lines while the
+article names the street. The understanding marks them `needs_location`, and they never
+reach the map.
 
 The place is often one step away:
 - in the comments under the post ("ngay cầu Sài Gòn đó")
-- in the full article behind the feed's summary, or behind the link a page shared
+- in the full article behind the feed's summary, or behind a link a page shared
 
-The scrapers can't fetch that up front. A scraper reads a timeline or a feed, and only
-the pipeline knows, after understanding an item, that it lacks a place. Fetching every
-post's comments or every article "just in case" would spend Facebook account budget and
-outlets' bandwidth on items that don't need it.
+The scrapers can't fetch that up front: a scraper reads a timeline or a feed, and only the
+pipeline knows, after understanding an item, that it lacks a place. Fetching every post's
+comments or every article just in case would spend Facebook account budget and outlets'
+bandwidth on items that don't need it.
 
-Sources differ in what more they can give:
-- Facebook posts have comments.
-- RSS items and posts that share a link have an article.
-- A web page we already read in full has nothing more.
+Two things make the exchange hard to get right:
+- **What can be fetched is platform knowledge.** A Facebook post has comments (when its
+  comment count says so) and maybe a shared link. An RSS item has its article. A web page
+  read in full has nothing more. If the pipeline holds that table, it has to parse Facebook
+  engagement and attachments, two steps away from where they are read.
+- **A request can fail for good.** The post was deleted, the comments are closed, or the
+  article page has no text. If the pipeline only notices context when it arrives, it never
+  learns that none is coming. The item waits forever, and nobody can tell "still fetching"
+  from "never".
 
 ## Solution
 
-When the pipeline understands an item as `needs_location`, it writes a **context request**
-into a queue in the `ingest` schema: "fetch more about item X, of kind K". It writes one
-request for each kind the item's source can give, and none when the source can give
-nothing.
+1. **Context offers, at ingest.** When ingestion stores an item, its platform module
+   records what more could be fetched about it: its **context offers**, each a kind and a
+   target ("comments of this post, 14 of them", "the article at this link"). The pipeline
+   never needs platform knowledge: it reads the offers stored with the item.
+2. **A request through the ledger.** When the understanding marks an item
+   `needs_location`, the pipeline chooses among the item's offers by its own policy (age,
+   how many comments, daily caps) and writes one **context request** for the item into the
+   **context request ledger**.
+3. **The platform resolves it.** A context job per platform claims open requests for its
+   platform. Its scraper, in resolve mode, works through each request's offers in the
+   order the platform prefers (a free article before an account's comment requests). It
+   stores what it finds in the inbox as items under the parent, and gives one **answer**
+   per request:
+   - **resolved**: one or more contexts found (several kinds at once is fine)
+   - **unresolvable**: nothing found, with the reason for each offer (`none`, `gone`,
+     `private`, `failed`)
 
-A **context job** in ingestion takes the open requests of its kind on a cron schedule,
-like a source. It fetches each one (the comments of that post, the article at that URL)
-and stores what it finds in the inbox as items under the parent item, then marks the
-request done.
+   A run cut short leaves the request open for the next run. After 3 failed attempts the
+   ledger answers unresolvable on the job's behalf.
+4. **The pipeline acknowledges.** The pipeline reads the answers it hasn't acknowledged:
+   - **resolved:** it attaches the contexts to the item and understands the item again.
+   - **unresolvable:** it settles the item as unplaced, with the reason.
 
-The pipeline's intake sees the new inbox rows. It recognises them as **context** of their
-parent, not as items of their own, and sends the parent back through understanding with
-its context. The understanding may now name the place, and the item reaches the map.
-
-The loop is asynchronous through the database:
+   Either way it acknowledges the answer in the same transaction. The request is closed for
+   good and the item is never asked about again.
 
 ```
-scraper ──► inbox ──► pipeline: understand → needs_location
-                              signals ──► ingest.context_requests (item, kind)
-context job (cron) ◄── open requests of its kind
-        fetch the post's comments / the article
-        ──► inbox (comment / article items, parent = the item); request done
-pipeline intake ──► context attached to the item ──► understand again (with context)
+scraper ──► inbox (item + context offers)
+pipeline: understand → needs_location ──► ledger: request(item, chosen offers)
+context job (cron, per platform): claim ◄── ledger
+   scraper --resolve: article, then comments… ──► inbox (context rows under the item)
+   ──► ledger: answer(resolved: contexts | unresolvable: reasons)
+pipeline: answers ◄── ledger
+   resolved → attach contexts, understand again      unresolvable → item settles unplaced
+   ──► ledger: acknowledge (closed for good)
 ```
-
-Its cost is one context job run, minutes. Nothing is fetched for items that already have a
-place.
 
 ## User Stories
 
@@ -62,197 +78,273 @@ place.
 
 1. As a city information consumer, I want posts that only say "traffic jam, what's going on?" to appear on the map once their comments say where, so that community reports aren't lost for lack of a street name.
 2. As a city information consumer, I want news items whose feed summary has no place to be placed from the full article, so that outlet reports reach the map like posts do.
-3. As a city information consumer, I want nothing a commenter wrote to be shown to me, so that private people's words stay private.
+3. As a city information consumer, I want items that can't be placed to still appear in the city-wide feed, so that unplaced news isn't hidden.
+4. As a city information consumer, I want nothing a commenter wrote to be shown to me, so that private people's words stay private.
 
-### Operator: what gets requested
+### Operator: context offers (ingestion)
 
-4. As an operator, I want a context request written only for items the understanding marks `needs_location`, so that items with a place cost nothing more.
-5. As an operator, I want the kinds each platform can give to be a reviewed table in configuration, so that the pipeline never guesses what a source offers.
-6. As an operator, I want a source whose platform offers no kind to get no request, so that the queue holds only work that can be done.
-7. As an operator, I want comments requested only for posts with at least 3 comments, so that account requests go where an answer is likely.
-8. As an operator, I want articles requested only for items with a link to an article page (an RSS item's link, or a post's shared link outside Facebook), so that a post with no link isn't fetched twice.
-9. As an operator, I want no request for items older than a configured age (24 h by default), so that the live map doesn't spend budget on yesterday's jam.
-10. As an operator, I want at most one request per item and kind, ever, so that an item still without a place after its context doesn't loop.
-11. As an operator, I want a daily cap per kind, so that a burst of placeless posts can't use up the Facebook accounts.
-12. As an operator, I want each request to record what to fetch (the post's URL or the article's URL), so that the context job needs nothing from the pipeline's tables.
+5. As an operator, I want each platform module to declare an item's context offers when the item is stored, so that what can be fetched is decided where the platform is understood.
+6. As an operator, I want an offer to carry its kind, its target (the post or article URL) and a hint (the comment count), so that the pipeline can choose without reading platform payloads.
+7. As an operator, I want an RSS item to offer its article, a Facebook post to offer its comments when it has any, and a post that shares a link outside Facebook to offer that article, so that each source gives what it really has.
+8. As an operator, I want a web page read in full to offer nothing, so that no request is written that can't be answered.
+9. As an operator, I want offers refreshed when an item's engagement is refreshed, so that a post that gained comments since it was first read offers them.
+10. As an operator, I want a replay of a source to recompute its items' offers with the current platform module, so that a fixed or extended module applies to history.
 
-### Operator: fetching
+### Operator: requesting (pipeline)
 
-13. As an operator, I want each kind fetched by its own context job on its own cron line, so that a broken comment fetcher doesn't stop articles.
-14. As an operator, I want context jobs to run through the same job runner as sources (lock, timeout, exit codes, fetch runs, alerts), so that I watch and debug them the same way.
-15. As an operator, I want the comments job to lease a Facebook account from the pool and report its requests against the budget, so that context fetching shares the accounts' limits with the timelines.
-16. As an operator, I want the article job to need no account and to identify itself as the RSS scraper does, so that it's a plain polite HTTP fetch.
-17. As an operator, I want a context job to take a batch of the oldest open requests per run, so that one run's cost is bounded.
-18. As an operator, I want each request to end with an outcome (`found`, `nothing`, `gone`, `failed`), so that I can see how often context helps.
-19. As an operator, I want a failed fetch tried again on the next runs, up to 3 attempts, then closed as `failed`, so that a flaky page isn't asked forever.
-20. As an operator, I want `observe-status` to show open requests and the oldest open age per kind, and the outcomes over 24 h, so that a stalled context job is visible.
-21. As an operator, I want an alert when a context job fails 3 runs in a row, like a source, so that a broken fetcher is noticed.
-22. As an operator, I want a kind with no context job yet to just queue, so that the pipeline can write requests before the fetcher exists.
+11. As an operator, I want a context request written only for items the understanding marks `needs_location`, so that items with a place cost nothing more.
+12. As an operator, I want the pipeline to choose among an item's offers by its own policy (comments only from 3, nothing for items older than 24 h, a daily cap per kind), so that the budget goes where an answer is likely and fresh.
+13. As an operator, I want one request per item version, carrying every chosen offer, so that one question ("where is this item?") gets one answer.
+14. As an operator, I want an item with no offer (or none the policy chooses) to get no request, with the reason recorded, so that the queue holds only answerable work and I can see why.
+15. As an operator, I want an item never asked about twice (one request per item version, closed by its acknowledgement), so that an item without a place after its context doesn't loop.
+16. As an operator, I want context items themselves never to be asked about, so that comments don't ask for comments.
 
-### Operator: using the context
+### Operator: resolving (ingestion)
 
-23. As an operator, I want fetched comments and articles stored in the inbox under their parent item, with the parent's source, so that ingestion's storage, versioning and replay work for them unchanged.
-24. As an operator, I want the pipeline to treat an inbox row with a parent as context of that parent, never as an item of its own, so that comments never become stories, signals or published text.
-25. As an operator, I want an item whose context arrives to be understood again with it, so that the place can come from the context.
-26. As an operator, I want the understand task to see the context as clearly marked material (commenters' words, or the article), masked like the item, so that the LLM places the item without treating comments as facts about the event.
-27. As an operator, I want an item's own text to decide its category, status and summary, with the context used for the place, so that a joking comment can't change what the item reports.
-28. As an operator, I want context never to count as a source for corroboration, so that a post's own commenters can't confirm it.
-29. As an operator, I want the context to be part of the item's lineage, so that a pin placed from a comment can be traced to it.
-30. As an operator, I want a replay of an item from `understand` to use its stored context, so that replays give the same answer without fetching again.
+17. As an operator, I want one context job per platform, on its own cron line, so that a broken Facebook resolver doesn't stop RSS articles.
+18. As an operator, I want a context job to claim a batch of the oldest open requests of its platform, so that one run's cost is bounded and two runs never fetch the same request.
+19. As an operator, I want a claim to expire if its run dies, so that a crashed run's requests are claimed again.
+20. As an operator, I want the platform's scraper to resolve every kind it offers, in the order it prefers, so that cheap kinds are tried before ones that cost account requests.
+21. As an operator, I want a job to lease an account only when its batch includes an offer that needs one, so that article-only batches don't take an account.
+22. As an operator, I want each found context stored in the inbox under its parent item, with the parent's source, so that storage, versioning and replay work for it unchanged.
+23. As an operator, I want every request to end in one answer, resolved (with its contexts) or unresolvable (with each offer's reason: `none`, `gone`, `private`, `failed`), so that nothing waits in silence.
+24. As an operator, I want a request whose offers failed for transient reasons tried again on later runs, and answered unresolvable (`failed`) after 3 attempts, so that a flaky page isn't asked forever.
+25. As an operator, I want context jobs to run through the same job runner as sources (lock, lease, timeout, exit codes, fetch runs, alerts), so that I watch and debug them the same way.
+26. As an operator, I want `observe-status` to show per platform the open, claimed and unacknowledged requests, the oldest open age, and answers over 24 h by outcome and reason, so that a stalled resolver or a stalled pipeline is visible.
+27. As an operator, I want an alert when a context job fails 3 runs in a row, so that a broken resolver is noticed.
+28. As an operator, I want a platform with no context job yet to just queue its requests, so that the pipeline can ask before the resolver exists.
+
+### Operator: answers (pipeline)
+
+29. As an operator, I want the pipeline to read the answers it hasn't acknowledged, oldest first, so that every answer is handled once.
+30. As an operator, I want a resolved answer's contexts attached to the item and the item understood again with them, so that the place can come from the context.
+31. As an operator, I want an unresolvable answer to settle the item as unplaced with the answer's reasons, so that the item moves on to the city-wide feed and I can see why it has no pin.
+32. As an operator, I want the pipeline to acknowledge an answer in the same transaction as acting on it, so that an answer is never lost or handled twice.
+33. As an operator, I want an acknowledged request closed for good, so that ingestion never resolves it again.
+34. As an operator, I want the understand task to see the context as clearly marked material (commenters' unverified words, or the linked article), masked like the item, so that the LLM places the item without treating comments as facts about the event.
+35. As an operator, I want an item's own text to decide its category, status and summary, with the context used only for places, so that a joking comment can't change what the item reports.
+36. As an operator, I want context never to count as a source for corroboration, nor to enter a story, heat or a view, so that a post's own commenters can't confirm or amplify it.
+37. As an operator, I want a replay from `understand` to use the item's stored context without a new request, so that replays give the same answer without fetching again.
+38. As an operator, I want the item's lineage to show its request, the answer and the contexts used, so that a pin placed from a comment can be traced to it.
 
 ### Developer
 
-31. As a developer, I want the context scraper contract to be the source scraper contract plus an input file of requests, so that writing a context scraper is like writing a scraper.
-32. As a developer, I want recorded real article pages and (local-only) real comment pages in the corpus, so that the fetchers are tested on what the sites really serve.
+39. As a developer, I want the resolve mode to be the scraper contract with an input file of requests and an answer line per request, so that writing a resolver is like writing a scraper.
+40. As a developer, I want offers declared by the same platform module that parses the item, so that adding a platform is one module.
+41. As a developer, I want recorded real article pages and (local-only) real comment output in the corpus, so that resolvers are tested on what sites really serve.
 
 ## Implementation Decisions
 
-### Kinds
+### Context offers (ingestion's platform modules)
 
-| Kind | Offered by platform | Asked when (besides `needs_location`, the age and the cap) | Target | Needs an account |
-|---|---|---|---|---|
-| `comments` | `facebook_page`, `facebook_group` | `comments_count ≥ 3` | the post's URL | yes (the platform's pool) |
-| `article` | `rss`; `facebook_page` and `facebook_group` posts with a shared link | the item has an article link: an RSS item's link, or a post attachment's URL on a host that isn't Facebook | the article's URL | no |
+- A platform module gains `offers(record)`, next to `parse` and `adapt`. It returns the
+  item's context offers, each `{kind, target, hint}`:
 
-- The platform → kinds table, the age limit, the comment threshold and the daily caps live
-  in a pipeline configuration file for signals, reloadable like the other settings files.
-- `web` sources offer nothing: their pages are already read in full.
+  | Platform | Offers |
+  |---|---|
+  | `rss` | `article` → the item's link |
+  | `facebook_page`, `facebook_group` | `comments` → the post URL, hint `{comments: n}` when n ≥ 1; `article` → an attachment's URL on a host that isn't Facebook |
+  | `web` | none (the page is read in full) |
 
-### Queue (`ingest.context_requests`, replacing the empty `comment_requests`)
+- Offers are stored with the inbox row, as a JSON list defaulting to empty. They are
+  recomputed when ingest refreshes the row's engagement and on replay. They are part of the
+  envelope (v1 gains an optional `context_offers` field, defaulting to none).
+- Kinds are a closed list that grows with platforms: `comments`, `article`.
+- The platform module set becomes the one place that holds each platform's knowledge.
+  Today the scraper program, its timeout and its account need sit in the job runner's
+  table. They move into the platform module, next to its parser, adapter and offers, so
+  the job runner asks the platform module.
 
-- Columns: id, `raw_item_id` (the item version asked about), `kind`, `target_url`,
-  requested at, attempts, last error, done at, `outcome` (`found` | `nothing` | `gone` |
-  `failed`).
-- Unique on (`raw_item_id`, `kind`): one request per item version and kind, ever. A later
-  version of the same post that still needs a place may ask again.
-- Grants: the pipeline role may insert only. The ingestion role may read and update.
-  Nobody deletes rows; retention may null old `last_error` text.
+### The context request ledger (`ingest.context_requests`, replacing the empty `comment_requests`)
 
-### Pipeline: writing requests (signals)
+The ledger is one module with two sides. Both are implemented against the same table, and
+the table's grants enforce who may do what.
 
-- After understanding, signals checks each understood item with `needs_location`: the
-  kinds its source's platform offers, the per-kind condition, the item's age (published
-  time, else fetched) and the day's cap (Ho Chi Minh City day, as for the LLM's spend).
-- It writes one request per qualifying kind and records the decision either way: written,
-  or why not (`no_kind`, `too_old`, `few_comments`, `no_link`, `cap`).
-- It never writes for items that are themselves context.
+- **Request** (one row per item version): id, item (`raw_item_id`), platform, the chosen
+  offers, requested at, state, claimed until, attempts, answered at, answer, acknowledged at.
+- **States:** `open` → `claimed` → `open` again (a failed attempt) | `answered` →
+  `acknowledged`. A claim past its `claimed until` time counts as open.
+- **Answer** (JSON, written once):
+  - `{"outcome": "resolved", "contexts": [{"kind", "raw_item_id"}…], "offers": [{"kind", "result", "reason"}]}`
+  - `{"outcome": "unresolvable", "offers": [{"kind", "result": "none" | "gone" | "private" | "failed", "reason"}]}`
+- **Interface:**
+  - pipeline: `request(item, offers)` (unique per item version: asking twice is a no-op),
+    `answers(limit)` (answered, not yet acknowledged, oldest first), `acknowledge(id)`.
+  - ingestion: `claim(platform, batch, until)` (oldest open first, skip locked),
+    `answer(id, answer)`, `retry(id, error)` (attempts + 1; at the third, answers
+    unresolvable with `failed` itself).
+- **Grants:**
+  - The pipeline role may insert requests, read them, and update only `acknowledged_at`
+    (and the state that goes with it).
+  - The ingestion role may read requests and update claims, attempts and answers.
+  - Neither side deletes. Retention may null old error text.
+
+### Pipeline: requesting (signals)
+
+- For each understood item with `needs_location` that isn't itself context, signals reads
+  the item's offers and applies its policy, all in a reloadable signals settings file:
+  - `comments` only with a hint of at least 3
+  - nothing for items older than 24 h (published time, else fetched)
+  - a daily cap per kind (Ho Chi Minh City day)
+- With at least one offer chosen it calls `request`. Either way it records the decision:
+  `requested`, `no_offer`, `too_old`, `few_comments` or `cap`.
 
 ### Ingestion: context jobs
 
-- **Configuration:** a `context` section in `sources.yaml` declares one job per kind: the
-  command, interval, batch size, timeout, and the account platform for kinds that need
-  one. Cron sync generates one line per enabled context job in the managed block. The
-  registry validates the section like sources.
-- **Job runner, context mode** (`--context KIND`), in order:
-  1. take a per-kind lock (`skipped_locked` if held)
-  2. take up to the batch size of open requests of the kind, oldest first, skipping ones
-     with attempts exhausted
-  3. lease an account when the kind needs one (as for sources, with the same waiting and
-     `skipped_no_account`)
-  4. write an input file of the requests (request id, target URL, parent source id, parent
-     external id) and run the context scraper with it and an output path
-  5. ingest its items
-  6. close or retry each request
-  7. report the account outcome
-  8. write the fetch run (subject `context.<kind>`), and check alerts
-- **Context scraper contract:** the scraper contract (exit codes, budget file,
-  `observe-warning:` lines, timeout, no database access) with `--input PATH` in place of
-  `--ref` and `--cursor`. Output lines:
-  - `{"item": <raw item>, "request": <id>}`: one comment or article
-  - `{"done": <id>, "outcome": "nothing" | "gone"}`: fetched, but no comments or text, or
-    the post or page no longer exists
+- **Configuration:** a `context` section in `sources.yaml` turns on a context job per
+  platform: interval, batch size, timeout. Cron sync generates one line per enabled
+  platform. The registry validates the section like sources.
+- **Job runner:** the shared steps (lock, account lease, scraper run with timeout and exit
+  codes, ingest, fetch run, alerts) stay in the job runner. What differs between source
+  jobs and context jobs sits behind a Job seam with two adapters:
+  - **source job:** due check, cursor, next due time, backoff
+  - **context job:** claim a batch, write the input file, answer or retry each request from
+    the output
 
-  A request with items is `found`. A request the output doesn't mention counts one failed
-  attempt (the run was cut short, or that fetch failed).
-- **Ingest:** a context item gets the parent's source id, `item_kind` `comment` or
+  The context job leases the platform's account only when the batch includes an offer
+  that needs one. It records its fetch runs and alerts under the subject
+  `context.<platform>`.
+- **Resolve mode of a scraper:** `--resolve INPUT --output PATH [--credentials PATH]`,
+  otherwise the scraper contract (exit codes, budget file, `observe-warning:` lines,
+  timeout, no database access). The input has one line per request: id, the parent's
+  source id, external id and URL, and the offers. The output lines are:
+  - `{"item": <raw item>, "request": <id>, "kind": <kind>}`: one found context (a comment,
+    an article)
+  - `{"answer": <id>, "offers": [{"kind", "result", "reason"}]}`: the request is done.
+    `result` is `found`, `none`, `gone`, `private` or `failed`.
+
+  A request with an answer line and at least one `found` offer is answered `resolved`, with
+  the contexts ingested for it. All offers not found and none `failed` makes it
+  `unresolvable`. A `failed` offer, or no answer line (the run was cut short), counts as
+  a retry.
+- **Shared article resolver:** fetching an article is the same whichever platform offers
+  it. It's one ingestion module used by the `rss` and Facebook resolvers:
+  - HTTP GET with the RSS scraper's user agent and limits
+  - the page's main text extracted, by a library chosen in its slice and tried on recorded
+    pages from each outlet
+  - capped at 20,000 characters
+  - context raw items of kind `article`
+- **Comments:** a post's top-level comments, up to 50, most relevant first, with reaction
+  counts, through the leased account. That the Facebook library can do this is **not yet
+  verified**; a live probe on one public post comes before its slice.
+- **Ingest of contexts:** a context gets the parent's source id, `item_kind` `comment` or
   `article`, and `parent_external_id` = the parent's external id. Its external id is the
-  comment's id, or the article URL. Dedupe, versioning and replay work as for any item.
-- **Article scraper:** HTTP GET with the RSS scraper's user agent and limits, the page's
-  main text extracted (the extraction library is chosen in its slice, tried on recorded
-  pages from each outlet), and the text capped at 20,000 characters.
-- **Comments scraper:** a post's top-level comments, up to 50, most relevant first, with
-  their reaction counts, through the account. That the Facebook library can do this is
-  **not yet verified**: a live probe on one public post comes before its slice.
-- **Status and alerts:** per kind, open requests, the oldest open age, and outcomes over
-  24 h. Alerts on 3 failed context runs in a row, as for sources.
+  comment id or the article URL. Contexts have no offers of their own.
+- **Status and alerts:** per platform, requests by state, the oldest open age,
+  unacknowledged answers, and answers over 24 h by outcome and reason. Alerts on 3 failed
+  context runs in a row.
 
-### Pipeline: using context
+### Pipeline: answers
 
-- **Intake:** an inbox row with a `parent_external_id` is context. It's attached to the
-  parent's latest version in a `pipeline` table (item, context raw item, kind, attached at)
-  and gets no item state. A context row whose parent isn't in the pipeline yet waits and is
-  attached when the parent arrives.
-- **Re-understanding:** an item that gets new context while it is past `understand`, still
-  `needs_location`, and not `dead`, is reset to `canonical` (a replay from understand, logged
-  with the reason `context`). Items that arrive together are reset once.
+- **Answer intake:** it runs with intake, on the same schedule. It reads `answers` and, per
+  answer, in one transaction:
+  - **resolved:** attach the listed contexts to the item (a `pipeline` table of item,
+    context raw item, kind, request). If the item is past `understand`, not `dead`, and
+    still `needs_location`, reset it to `canonical` (a replay from understand, logged with
+    the reason `context`).
+  - **unresolvable:** record the item's context outcome (`unresolvable` with the offers'
+    reasons). The item keeps its state and stays unplaced, so it is published city-wide as
+    any unplaced item.
+  - `acknowledge`.
+- **Contexts aren't items:** inbox rows with a parent get no item state at intake. They
+  are reached only through answers.
 - **Understand input:** the item block as now, plus a context block after it:
   - the article text, or the comments by reactions then time
   - capped (by default 20 comments or 4,000 characters)
   - masked and escaped like the item
-  - labelled as commenters' unverified words, or as the linked article
+  - labelled as commenters' unverified words or as the linked article
 
-  A new prompt version (`understand/3`) says that the item's own text decides category,
-  status and summary, and the context may only add or confirm places. Templates (rules)
-  still match the item's text only. A rule that decides the item ignores the context, and
-  that is fine because a rule that matches already knows the format.
-- **Never published, never counted:** context rows enter no story, no heat and no view.
-  Corroboration counts items, not context. Scrubbing doesn't apply because nothing of
-  theirs is published. The LLM masking does apply.
-- **Lineage:** a mention resolved after re-understanding records that the understanding had
-  context (its decided_by stays the LLM's or the person's). The item's context rows are
-  listed with it in `review show` and lineage queries.
+  A new prompt version (`understand/3`) says the item's own text decides category, status
+  and summary, and the context may only add or confirm places. Templates (rules) match the
+  item's text only.
+- **Never published, never counted:** contexts enter no story, heat or view, and
+  corroboration counts items only. Nothing of theirs is published, so scrubbing doesn't
+  apply. LLM masking does.
+- **Lineage:** an item's request, answer and attached contexts are shown with it
+  (`review show`, lineage queries).
 
 ### Plan
 
-- **Pipeline 2.10:** signals writes requests (needs the queue migration and its grants).
-- **Ingestion 1.8:** context mode in the job runner, cron lines, status, alerts, and the
-  `article` kind's scraper.
-- **Ingestion 1.9:** the `comments` kind's scraper, after the live probe.
-- **Pipeline 2.14:** context intake, re-understanding, `understand/3`. It can follow 1.8
-  without waiting for comments.
+- **Ingestion 1.8:**
+  - platform modules own their scraper spec and gain offers
+  - the envelope's `context_offers`
+  - the ledger's ingestion side
+  - the Job seam with source and context adapters
+  - context cron lines, status and alerts
+  - the shared article resolver
+  - the `rss` resolver
+- **Ingestion 1.9:** the Facebook resolver (comments after the live probe; shared-link
+  articles through the shared article resolver).
+- **Pipeline 2.10:** signals' request policy (needs the ledger migration and grants).
+- **Pipeline 2.14:** answer intake (resolved and unresolvable), context attachment,
+  re-understanding, `understand/3`.
 
 ## Testing Decisions
 
-- **A good test** drives a module through its public interface and checks what a caller
-  sees: inbox rows, request rows and their outcomes, item states, the request sent to the
-  stand-in Claude, fetch runs. Expected values come from real recorded pages and posts and
-  from hand-checked literals, never recomputed the way the code does.
-- **Seams (existing ones, nothing new):**
-  1. **Pipeline stage seam** (the runner on a real Postgres, as in the understand, resolve
-     and assemble stage tests): real soak items with a given understanding → requests
-     written or not, with their reasons. Context rows inserted into the inbox → the parent
-     reset and understood again, with the context in the request the stand-in Claude
-     receives. Context never in a story.
-  2. **Ingestion job runner seam** (fake scraper scripts and a fake clock, as for sources):
-     context mode with a fake context scraper replaying recorded output → request outcomes,
-     retries and `failed` after 3, account leasing and budget, fetch runs, `skipped_locked`.
-  3. **Ingestion ingest seam** (saved scraper output → inbox rows): context items with
-     their parent's source and `parent_external_id`; recorded article pages from each
-     outlet → extracted text (public corpus); recorded comment output (local corpus only).
-  4. **Cron sync seam:** the `context` section → its cron lines; an invalid section keeps
-     the old block.
-- **Prior art:** `pipeline/tests/understand_stage.rs`, `llm_stage.rs`, `assemble_stage.rs`
-  (the stage seam with FakeClaude); `tests/ingest/` job runner and ingest tests with fake
-  scrapers and corpus recordings; the corpus manifest for new recordings.
+- **A good test** drives a module through its interface and checks what a caller sees:
+  - inbox rows and their offers
+  - ledger rows, answers and acknowledgements
+  - item states, and the request sent to the stand-in Claude
+  - fetch runs
+
+  Expected values come from real recorded pages and posts and from hand-checked literals,
+  never recomputed the way the code does.
+- **Seams (all existing):**
+  1. **Ingestion ingest seam** (saved scraper output → inbox rows):
+     - offers per platform on the recorded RSS feeds and Facebook timelines (an RSS item
+       offers its article; a post with comments offers them with the count; a post
+       sharing an outlet link offers it; a photo-only post offers what it has)
+     - offers refreshed with engagement
+     - context rows under their parent
+     - recorded article pages from each outlet give their main text
+  2. **Ingestion job runner seam** (fake scraper scripts and a fake clock), the context
+     adapter:
+     - claims, answers, retries, and `failed` after 3
+     - an expired claim claimed again
+     - a lease only for batches that need it
+     - fetch runs, and `skipped_locked`
+
+     The source adapter's existing tests stay as they are.
+  3. **Cron sync seam:** the `context` section → its lines; an invalid section keeps the
+     old block.
+  4. **Pipeline stage seam** (the runner on a real Postgres, as in the understand, resolve
+     and assemble stage tests):
+     - real soak items with a given understanding and stored offers → a request or the
+       recorded reason
+     - a resolved answer written into the ledger → contexts attached, the item understood
+       again with them (seen in the stand-in Claude's request), acknowledged
+     - an unresolvable answer → the item settled and acknowledged, never asked again
+     - contexts never in a story
+- **The ledger** is tested through both sides' seams above: requests in via the pipeline
+  seam, answers in via the job runner seam. It has no tests of its own.
+- **Prior art:**
+  - `pipeline/tests/understand_stage.rs`, `llm_stage.rs` and `assemble_stage.rs`: the stage
+    seam with FakeClaude
+  - the ingestion job runner and ingest tests with fake scrapers and corpus recordings
+  - the corpus manifest, for new recordings
 
 ## Out of Scope
 
 - replies to comments, comment images, and text in photos or videos
-- following links inside an article, or fetching more than one article per item
+- following links inside an article, or more than one article per item
 - context for items that already have a place (for example to refine a pin)
 - groups the accounts can't read, and joining groups
 - publishing or showing comments or article text anywhere
-- other kinds (Telegram replies, TikTok comments) until those platforms exist; the table
-  and the context mode take them without changes
+- other kinds (Telegram replies, TikTok comments) until those platforms exist; the offers
+  and the ledger take them without changes
 
 ## Further Notes
 
-- **To verify before the comments slice:** whether facebook-gql-scraper fetches a post's
-  comments, at what request cost per post, and with which ordering. If it can't, the
-  `comments` kind waits for another fetcher and the queue still fills. Its size then shows
-  what the kind would be worth.
-- **To measure once live:** the share of `needs_location` items with an article link or 3+
-  comments, and how many get placed after context. These numbers decide whether the comment
-  kind is worth its account budget.
+- **To verify before the Facebook resolver:** whether facebook-gql-scraper fetches a post's
+  comments, at what request cost per post, and in which order. Until it can, the Facebook
+  resolver answers `comments` offers `failed` with "no comment fetcher", which after 3
+  attempts closes the request as unresolvable. An alternative is to drop `comments` from
+  its offers. The 1.9 slice decides which.
+- **To measure once live:**
+  - the share of `needs_location` items with an offer the policy chooses
+  - answers by outcome and reason
+  - how many resolved items get placed
+
+  These decide whether comments are worth their account budget.
 - **Privacy:** comment rows contain private people's words. They stay in the inbox, are
   never published, and their fixtures live only in the local corpus.

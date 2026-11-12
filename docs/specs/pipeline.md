@@ -664,12 +664,14 @@ story.
   - `context_requests` for items with `needs_location` (below).
 
 **Context requests** (`docs/specs/context-requests.md`): for an item the understanding
-marks `needs_location`, signals writes one request per kind its source's platform offers
-(`comments` for Facebook posts with 3+ comments, `article` for RSS items and posts that
-share a link; none for `web`), within an age limit and a daily cap per kind. Ingestion's
-context jobs fetch them into the inbox as items under the parent; the pipeline attaches
-those as the parent's **context** (never items of their own: no story, heat or view) and
-understands the parent again with it (`understand/3`).
+marks `needs_location`, signals chooses among the item's **context offers** (recorded by
+ingestion's platform module: `comments` with their count, `article` with its link) by its
+policy (comments from 3, items under 24 h, a daily cap per kind) and writes one request into
+the **context request ledger**. The platform's context job resolves it and answers:
+resolved (contexts in the inbox under the item) or unresolvable (each offer's reason).
+Answer intake attaches the contexts and understands the item again (`understand/3`), or
+settles the item as unplaced; either way it acknowledges the answer, closing the request
+for good. Contexts are never items: no story, heat or view.
 
 ### Read model publisher
 
