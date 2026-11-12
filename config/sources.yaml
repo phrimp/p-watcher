@@ -121,3 +121,19 @@ sources:
     hot_interval_minutes: 5
     enabled: false
     trust: outlet
+
+# Context jobs (docs/specs/context-requests.md): one per resolver, which fetches more about
+# items the pipeline couldn't place. Resolvers are declared in observe/ingest/resolvers;
+# the pipeline uses one only when config/context.yaml's policy lists it.
+#   resolver          a declared resolver's id
+#   enabled           true | false
+#   interval_minutes  how often its job runs
+#   batch             requests per run
+#   timeout_seconds   the run's time limit
+context:
+  - resolver: article
+    enabled: true
+    interval_minutes: 5
+    # each fetch is cut at 45 s: 10 of them fit the run's limit
+    batch: 10
+    timeout_seconds: 600

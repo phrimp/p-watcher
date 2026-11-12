@@ -20,6 +20,10 @@
 //!    attached anything, the item settles as unplaced (`context_outcomes`), with each
 //!    target's reason.
 //!
+//! 3. **Follow-up rounds** (up to `max_depth`): an item understood again with all its
+//!    contexts and still without a place asks for the links in its last round's contexts;
+//!    with none due, it settles as `unplaced` (its contexts came but placed nothing).
+//!
 //! Targets that went nowhere for reasons that may change (`no_resolver`, `not_in_policy`,
 //! `cap`, `below_hint`) are considered again an hour later, while the item is young enough.
 
@@ -310,14 +314,137 @@ pub async fn tick(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('pipeline.context'))")
         .execute(&mut *tx)
         .await?;
-    request_round0(&mut tx, settings, now, &mut tick).await?;
+    let mut planner = Planner::load(&mut tx, settings, now).await?;
+    request_round0(&mut tx, &mut planner, settings, now, &mut tick).await?;
+    request_follow_ups(&mut tx, &mut planner, settings, now, &mut tick).await?;
     tx.commit().await?;
     take_answers(pool, now, &mut tick).await?;
     Ok(tick)
 }
 
+/// The catalog and how much of each policy entry's daily cap is used, for one tick.
+struct Planner {
+    catalog: Vec<CatalogEntry>,
+    used: Vec<i64>,
+}
+
+impl Planner {
+    async fn load(
+        conn: &mut PgConnection,
+        settings: &ContextSettings,
+        now: DateTime<Utc>,
+    ) -> Result<Planner, sqlx::Error> {
+        let catalog: Vec<(String, Value, Vec<String>)> = sqlx::query_as(
+            "SELECT id, accepts, produces FROM ingest.context_resolvers WHERE enabled ORDER BY id",
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        let catalog = catalog
+            .into_iter()
+            .map(|(id, accepts, produces)| CatalogEntry {
+                id,
+                accepts: accepts.as_array().cloned().unwrap_or_default(),
+                produces,
+            })
+            .collect();
+        let mut used = Vec::with_capacity(settings.policy.len());
+        for entry in &settings.policy {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pipeline.context_targets
+                  WHERE fate = 'requested' AND resolver = $1 AND produces = ANY($2) AND decided_at >= $3",
+            )
+            .bind(&entry.resolver)
+            .bind(&entry.produces)
+            .bind(crate::llm::day_start(now))
+            .fetch_one(&mut *conn)
+            .await?;
+            used.push(count);
+        }
+        Ok(Planner { catalog, used })
+    }
+
+    /// Decides an item's round: each target's fate recorded, one request per resolver.
+    #[allow(clippy::too_many_arguments)] // one item's round: its key, targets, time and the tick's
+    async fn ask(
+        &mut self,
+        conn: &mut PgConnection,
+        settings: &ContextSettings,
+        raw_item_id: i64,
+        round: i32,
+        found: &[Target],
+        item_time: DateTime<Utc>,
+        now: DateTime<Utc>,
+        tick: &mut Tick,
+    ) -> Result<(), sqlx::Error> {
+        tick.items_asked += 1;
+        let record = |target: &Value, produces: &str, fate: &str, resolver: Option<&str>| {
+            sqlx::query(
+                "INSERT INTO pipeline.context_targets (raw_item_id, round, target, produces, fate, resolver, decided_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (raw_item_id, round, target, produces) DO UPDATE
+                     SET fate = EXCLUDED.fate, resolver = EXCLUDED.resolver, decided_at = EXCLUDED.decided_at",
+            )
+            .bind(raw_item_id)
+            .bind(round)
+            .bind(target.clone())
+            .bind(produces.to_string())
+            .bind(fate.to_string())
+            .bind(resolver.map(str::to_string))
+            .bind(now)
+        };
+        if found.is_empty() {
+            record(&serde_json::json!({}), "", "no_target", None)
+                .execute(&mut *conn)
+                .await?;
+            return Ok(());
+        }
+        if item_time < now - settings.max_age() {
+            for t in found {
+                record(&t.target, &t.produces, "too_old", None)
+                    .execute(&mut *conn)
+                    .await?;
+            }
+            return Ok(());
+        }
+        let fates = assign(found, &self.catalog, &settings.policy, &mut self.used);
+        let mut by_resolver: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for (t, fate) in found.iter().zip(&fates) {
+            let resolver = match fate {
+                Fate::Requested(r) => Some(r.as_str()),
+                _ => None,
+            };
+            record(&t.target, &t.produces, fate.name(), resolver)
+                .execute(&mut *conn)
+                .await?;
+            if let Some(resolver) = resolver {
+                let mut offer = serde_json::json!({"target": t.target, "produces": t.produces});
+                if !t.hint.is_null() {
+                    offer["hint"] = t.hint.clone();
+                }
+                by_resolver.entry(resolver.to_string()).or_default().push(offer);
+            }
+        }
+        for (resolver, offers) in by_resolver {
+            sqlx::query(
+                "INSERT INTO ingest.context_requests (raw_item_id, round, resolver, targets, requested_at)
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (raw_item_id, round, resolver) DO NOTHING",
+            )
+            .bind(raw_item_id)
+            .bind(round)
+            .bind(&resolver)
+            .bind(Value::Array(offers))
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+            tick.requests += 1;
+        }
+        Ok(())
+    }
+}
+
 async fn request_round0(
     conn: &mut PgConnection,
+    planner: &mut Planner,
     settings: &ContextSettings,
     now: DateTime<Utc>,
     tick: &mut Tick,
@@ -342,99 +469,126 @@ async fn request_round0(
     .bind(now - RECONSIDER)
     .fetch_all(&mut *conn)
     .await?;
-    if items.is_empty() {
-        return Ok(());
-    }
-    let catalog: Vec<(String, Value, Vec<String>)> = sqlx::query_as(
-        "SELECT id, accepts, produces FROM ingest.context_resolvers WHERE enabled ORDER BY id",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let catalog: Vec<CatalogEntry> = catalog
-        .into_iter()
-        .map(|(id, accepts, produces)| CatalogEntry {
-            id,
-            accepts: accepts.as_array().cloned().unwrap_or_default(),
-            produces,
-        })
-        .collect();
-    let mut used = Vec::with_capacity(settings.policy.len());
-    for entry in &settings.policy {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pipeline.context_targets
-              WHERE fate = 'requested' AND resolver = $1 AND produces = ANY($2) AND decided_at >= $3",
-        )
-        .bind(&entry.resolver)
-        .bind(&entry.produces)
-        .bind(crate::llm::day_start(now))
-        .fetch_one(&mut *conn)
-        .await?;
-        used.push(count);
-    }
     for (raw_item_id, url, title, text, offers, item_time) in items {
-        tick.items_asked += 1;
         let body = format!("{} {}", title.unwrap_or_default(), text.unwrap_or_default());
         let found = targets(&offers, &body, &url);
-        let record = |target: &Value, produces: &str, fate: &str, resolver: Option<&str>| {
-            sqlx::query(
-                "INSERT INTO pipeline.context_targets (raw_item_id, round, target, produces, fate, resolver, decided_at)
-                 VALUES ($1, 0, $2, $3, $4, $5, $6)
-                 ON CONFLICT (raw_item_id, round, target, produces) DO UPDATE
-                     SET fate = EXCLUDED.fate, resolver = EXCLUDED.resolver, decided_at = EXCLUDED.decided_at",
-            )
-            .bind(raw_item_id)
-            .bind(target.clone())
-            .bind(produces.to_string())
-            .bind(fate.to_string())
-            .bind(resolver.map(str::to_string))
-            .bind(now)
+        planner
+            .ask(conn, settings, raw_item_id, 0, &found, item_time, now, tick)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Follow-up rounds: an item still without a place after being understood again with its
+/// round's contexts asks for the links in those contexts (not asked before for it), one
+/// round more, up to `max_depth`. When none is due (the last round allowed, or no new link
+/// to follow), it settles as `unplaced`: its contexts came but didn't place it.
+async fn request_follow_ups(
+    conn: &mut PgConnection,
+    planner: &mut Planner,
+    settings: &ContextSettings,
+    now: DateTime<Utc>,
+    tick: &mut Tick,
+) -> Result<(), sqlx::Error> {
+    let max_round = i32::try_from(settings.max_depth).unwrap_or(i32::MAX);
+    type Row = (i64, i32, String, DateTime<Utc>);
+    let items: Vec<Row> = sqlx::query_as(
+        "SELECT s.raw_item_id, c.round, r.url, coalesce(r.published_at, r.fetched_at)
+           FROM pipeline.item_states s
+           JOIN pipeline.understandings u ON u.raw_item_id = s.raw_item_id
+           JOIN ingest.raw_items r ON r.id = s.raw_item_id
+           JOIN LATERAL (SELECT max(round) AS round, max(attached_at) AS attached_at FROM pipeline.item_contexts
+                          WHERE raw_item_id = s.raw_item_id) c ON c.round IS NOT NULL
+          WHERE s.state IN ('resolved', 'assembled', 'published') AND u.needs_location
+            -- understood with every context it has (not by a run that started before one came)
+            AND u.contexts_through >= c.attached_at
+            -- the next round not yet asked; or asked nothing for reasons that may change,
+            -- an hour ago or more
+            AND NOT EXISTS (SELECT 1 FROM pipeline.context_targets t
+                             WHERE t.raw_item_id = s.raw_item_id AND t.round = c.round + 1
+                               AND (t.fate IN ('requested', 'too_old', 'no_target') OR t.decided_at > $1))
+            AND NOT EXISTS (SELECT 1 FROM pipeline.context_outcomes o WHERE o.raw_item_id = s.raw_item_id)
+          ORDER BY s.raw_item_id
+          LIMIT 200",
+    )
+    .bind(now - RECONSIDER)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (raw_item_id, round, url, item_time) in items {
+        let found = if round < max_round {
+            follow_up_targets(conn, raw_item_id, round, &url).await?
+        } else {
+            Vec::new()
         };
         if found.is_empty() {
-            record(&serde_json::json!({}), "", "no_target", None)
-                .execute(&mut *conn)
-                .await?;
+            settle_unplaced(conn, raw_item_id, round, now, tick).await?;
             continue;
         }
-        if item_time < now - settings.max_age() {
-            for t in &found {
-                record(&t.target, &t.produces, "too_old", None)
-                    .execute(&mut *conn)
-                    .await?;
-            }
-            continue;
-        }
-        let fates = assign(&found, &catalog, &settings.policy, &mut used);
-        let mut by_resolver: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-        for (t, fate) in found.iter().zip(&fates) {
-            let resolver = match fate {
-                Fate::Requested(r) => Some(r.as_str()),
-                _ => None,
-            };
-            record(&t.target, &t.produces, fate.name(), resolver)
-                .execute(&mut *conn)
-                .await?;
-            if let Some(resolver) = resolver {
-                let mut offer = serde_json::json!({"target": t.target, "produces": t.produces});
-                if !t.hint.is_null() {
-                    offer["hint"] = t.hint.clone();
-                }
-                by_resolver.entry(resolver.to_string()).or_default().push(offer);
-            }
-        }
-        for (resolver, offers) in by_resolver {
-            sqlx::query(
-                "INSERT INTO ingest.context_requests (raw_item_id, round, resolver, targets, requested_at)
-                 VALUES ($1, 0, $2, $3, $4) ON CONFLICT (raw_item_id, round, resolver) DO NOTHING",
+        planner
+            .ask(
+                conn,
+                settings,
+                raw_item_id,
+                round + 1,
+                &found,
+                item_time,
+                now,
+                tick,
             )
-            .bind(raw_item_id)
-            .bind(&resolver)
-            .bind(Value::Array(offers))
-            .bind(now)
-            .execute(&mut *conn)
             .await?;
-            tick.requests += 1;
-        }
     }
+    Ok(())
+}
+
+/// The links in a round's contexts that weren't asked for the item before.
+async fn follow_up_targets(
+    conn: &mut PgConnection,
+    raw_item_id: i64,
+    round: i32,
+    url: &str,
+) -> Result<Vec<Target>, sqlx::Error> {
+    let texts: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT r.title, r.text FROM pipeline.item_contexts c JOIN ingest.raw_items r ON r.id = c.context_raw_item_id
+          WHERE c.raw_item_id = $1 AND c.round = $2 ORDER BY c.context_raw_item_id",
+    )
+    .bind(raw_item_id)
+    .bind(round)
+    .fetch_all(&mut *conn)
+    .await?;
+    let asked: Vec<Value> =
+        sqlx::query_scalar("SELECT target FROM pipeline.context_targets WHERE raw_item_id = $1")
+            .bind(raw_item_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let body: String = texts
+        .into_iter()
+        .map(|(title, text)| format!("{} {}", title.unwrap_or_default(), text.unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(targets(&Value::Null, &body, url)
+        .into_iter()
+        .filter(|t| !asked.contains(&t.target))
+        .collect())
+}
+
+async fn settle_unplaced(
+    conn: &mut PgConnection,
+    raw_item_id: i64,
+    round: i32,
+    now: DateTime<Utc>,
+    tick: &mut Tick,
+) -> Result<(), sqlx::Error> {
+    let settled = sqlx::query(
+        "INSERT INTO pipeline.context_outcomes (raw_item_id, outcome, reasons, settled_at)
+         VALUES ($1, 'unplaced', $2, $3) ON CONFLICT DO NOTHING",
+    )
+    .bind(raw_item_id)
+    .bind(serde_json::json!([{"reason": format!("contexts of round {round} came but placed nothing; nothing more to follow")}]))
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    // 0 or 1 rows: it fits.
+    tick.settled += usize::try_from(settled.rows_affected()).unwrap_or(0);
     Ok(())
 }
 

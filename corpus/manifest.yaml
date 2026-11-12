@@ -288,3 +288,40 @@ fixtures:
       - one JSON object per line, the raw_items columns (as the other inbox fixtures) plus golden_fixture and golden_item, the golden reference of the item
       - fetched_at is the recording's captured_at
     notes: Written by `python -m observe.corpus.golden_inbox` from the recordings with ingestion's adapters; the labels stay in golden/ (read at evaluation time).
+  # --- Article pages: what the article resolver fetches (docs/specs/context-requests.md),
+  # fetched once with curl and the RSS scraper's user agent ("Mozilla/5.0 project-observe")
+  - &article
+    id: article-vnexpress-5141210
+    kind: recording
+    path: articles/vnexpress-5141210.html
+    platform: article
+    source: {name: vnexpress, url: "https://vnexpress.net/moi-ngay-tp-hcm-can-thu-hon-3-900-ty-dong-5141210.html"}
+    captured_at: "2026-11-12T07:09:00Z"
+    privacy: public
+    quirks:
+      - body in article.fck_detail, paragraphs p.Normal; the lead is the first paragraph
+      - the last paragraph is the journalist's byline alone ("Lê Tuyết")
+      - no article:published_time meta
+    notes: Raw page as served, untrimmed.
+  - <<: *article
+    id: article-tuoitre-100261105213801344
+    path: articles/tuoitre-100261105213801344.html
+    source: {name: tuoitre, url: "https://tuoitre.vn/go-tung-nut-that-mat-bang-du-an-quoc-lo-22-tphcm-dan-lien-mach-100261105213801344.htm"}
+    quirks: [body in div.detail-content (itemprop articleBody), photo captions in figures between paragraphs]
+  - <<: *article
+    id: article-thanhnien-185261106072116257
+    path: articles/thanhnien-185261106072116257.html
+    source: {name: thanhnien, url: "https://thanhnien.vn/xe-tai-chay-tren-via-he-o-tphcm-cuc-truong-cuc-csgt-chi-dao-xu-ly-185261106072116257.htm"}
+    quirks: [body in div.detail-content (itemprop articleBody)]
+  - <<: *article
+    id: article-nld-196260626010207289
+    path: articles/nld-196260626010207289.html
+    source: {name: nld, url: "https://tuoitre.vn/nld/xe-buyt-2-tang-mau-hong-sap-lan-banh-o-tp-hcm-196260626010207289.htm"}
+    quirks:
+      - Người Lao Động's feed links to pages under tuoitre.vn/nld/ (a June 2026 item still in the feed)
+      - og:title ends with " - Báo Người Lao Động"
+  - <<: *article
+    id: article-sggp-post880242
+    path: articles/sggp-post880242.html
+    source: {name: sggp, url: "https://www.sggp.org.vn/bat-2-doi-tuong-trong-vu-dam-chet-nguoi-sau-mau-thuan-an-nhau-post880242.html"}
+    quirks: [body in div.article__body (itemprop articleBody), time zone written +0700 without a colon]

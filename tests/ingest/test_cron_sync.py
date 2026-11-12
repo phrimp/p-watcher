@@ -244,7 +244,7 @@ def test_a_valid_file_installs_the_crontab_and_the_jobs_read_the_accepted_copy(c
     assert lines[1].startswith("17 3 * * * ") and lines[1].endswith("observe-retention")
     assert lines[2].startswith("*/10 * * * * ")
     assert lines[2].endswith(f"observe-job --sources {cron_dirs.active} rss.vnexpress.thoi-su")
-    assert len(lines) == 2 + 9  # the real file has nine enabled sources
+    assert len(lines) == 2 + 9 + 1  # the real file has nine enabled sources and one context job
 
 
 def test_a_sync_with_nothing_new_leaves_the_file_alone(cron_dirs):
@@ -321,7 +321,7 @@ def test_with_a_bad_file_and_no_crontab_only_the_sync_line_is_installed_and_fixi
     cron_dirs.sources.write_text(REAL_SOURCES, "utf-8")
     assert run_sync(cron_dirs) == 0
 
-    assert len(active_lines(cron_dirs.crontab)) == 2 + 9
+    assert len(active_lines(cron_dirs.crontab)) == 2 + 9 + 1
     assert cron_dirs.crontab.read_text("utf-8").count("# BEGIN observe-managed") == 1
 
 

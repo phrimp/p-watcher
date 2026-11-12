@@ -392,3 +392,130 @@ async fn a_target_with_no_resolver_yet_is_asked_once_one_is_there_an_hour_on() {
         [("article".into(), "requested".into(), Some("article".into()))]
     );
 }
+
+#[tokio::test]
+async fn a_link_in_a_context_is_asked_in_one_more_round_and_no_further() {
+    let db = TestDb::new().await;
+    soak(&db).await;
+    let karaoke = given(&db, KARAOKE, true, json!([article("https://thanhnien.vn/k.htm")])).await;
+    tick(&db.pipeline, &settings(), now()).await.unwrap();
+    answer(
+        &db,
+        karaoke,
+        "resolved",
+        Some("Vụ cháy được cập nhật tại https://thanhnien.vn/chay-karaoke-cap-nhat-185261108999999999.htm."),
+    )
+    .await;
+    tick(&db.pipeline, &settings(), now() + Duration::minutes(6))
+        .await
+        .unwrap();
+
+    // Understood again with the article, and still no place.
+    let understood_again = now() + Duration::minutes(8);
+    sqlx::query("UPDATE pipeline.item_states SET state = 'published' WHERE raw_item_id = $1")
+        .bind(karaoke)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE pipeline.understandings SET understood_at = $2,
+             contexts_through = (SELECT max(attached_at) FROM pipeline.item_contexts WHERE raw_item_id = $1)
+          WHERE raw_item_id = $1",
+    )
+    .bind(karaoke)
+    .bind(understood_again)
+    .execute(&db.admin)
+    .await
+    .unwrap();
+
+    let t = tick(&db.pipeline, &settings(), understood_again + Duration::minutes(1))
+        .await
+        .unwrap();
+    assert_eq!(t.requests, 1);
+    let round1: Vec<(i32, Value)> = sqlx::query_as(
+        "SELECT round, targets FROM ingest.context_requests WHERE raw_item_id = $1 ORDER BY round",
+    )
+    .bind(karaoke)
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    assert_eq!(round1.len(), 2);
+    assert_eq!(
+        round1[1],
+        (
+            1,
+            json!([article(
+                "https://thanhnien.vn/chay-karaoke-cap-nhat-185261108999999999.htm"
+            )])
+        )
+    );
+
+    // Its answer brings another context with a link: max_depth is 1, so no round 2.
+    sqlx::query(
+        "UPDATE ingest.context_requests SET state = 'answered', answered_at = $2,
+             answer = '{\"outcome\": \"unresolvable\", \"targets\": [{\"result\": \"none\", \"reason\": \"test\"}]}'
+          WHERE raw_item_id = $1 AND round = 1",
+    )
+    .bind(karaoke)
+    .bind(understood_again + Duration::minutes(2))
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    let t = tick(&db.pipeline, &settings(), understood_again + Duration::minutes(3))
+        .await
+        .unwrap();
+    assert_eq!(
+        (t.requests, t.settled),
+        (0, 1),
+        "round 1 brought nothing: settled"
+    );
+    let rounds: i64 = db
+        .count(&format!(
+            "SELECT count(DISTINCT round) FROM pipeline.context_targets WHERE raw_item_id = {karaoke}"
+        ))
+        .await;
+    assert_eq!(rounds, 2);
+}
+
+#[tokio::test]
+async fn contexts_that_place_nothing_and_have_no_link_settle_the_item_unplaced() {
+    let db = TestDb::new().await;
+    soak(&db).await;
+    let karaoke = given(&db, KARAOKE, true, json!([article("https://thanhnien.vn/k.htm")])).await;
+    tick(&db.pipeline, &settings(), now()).await.unwrap();
+    answer(&db, karaoke, "resolved", Some(ARTICLE_TEXT)).await;
+    tick(&db.pipeline, &settings(), now() + Duration::minutes(6))
+        .await
+        .unwrap();
+    // Understood again, by a run that had already started before the context came: no
+    // follow-up yet.
+    sqlx::query("UPDATE pipeline.item_states SET state = 'published' WHERE raw_item_id = $1")
+        .bind(karaoke)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    let t = tick(&db.pipeline, &settings(), now() + Duration::minutes(9))
+        .await
+        .unwrap();
+    assert_eq!(t.settled, 0);
+    // Understood with it, still no place, and the article has no link: settled unplaced.
+    sqlx::query(
+        "UPDATE pipeline.understandings SET contexts_through =
+             (SELECT max(attached_at) FROM pipeline.item_contexts WHERE raw_item_id = $1) WHERE raw_item_id = $1",
+    )
+    .bind(karaoke)
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    let t = tick(&db.pipeline, &settings(), now() + Duration::minutes(10))
+        .await
+        .unwrap();
+    assert_eq!(t.settled, 1);
+    let outcome: String =
+        sqlx::query_scalar("SELECT outcome FROM pipeline.context_outcomes WHERE raw_item_id = $1")
+            .bind(karaoke)
+            .fetch_one(&db.admin)
+            .await
+            .unwrap();
+    assert_eq!(outcome, "unplaced");
+}

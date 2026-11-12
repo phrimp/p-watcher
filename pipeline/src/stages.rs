@@ -893,14 +893,15 @@ impl Stage for Understand {
         crate::review::withdraw(conn, "understand", item.raw_item_id, item.now).await?;
         sqlx::query(
             "INSERT INTO pipeline.understandings (raw_item_id, category, summary, mentions, status, needs_location,
-                 decided_by, confidence, signature, stage_version, understood_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 decided_by, confidence, signature, stage_version, understood_at, contexts_through)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                     (SELECT max(attached_at) FROM pipeline.item_contexts WHERE raw_item_id = $1))
              ON CONFLICT (raw_item_id) DO UPDATE SET
                  category = EXCLUDED.category, summary = EXCLUDED.summary, mentions = EXCLUDED.mentions,
                  status = EXCLUDED.status, needs_location = EXCLUDED.needs_location,
                  decided_by = EXCLUDED.decided_by, confidence = EXCLUDED.confidence,
                  signature = EXCLUDED.signature, stage_version = EXCLUDED.stage_version,
-                 understood_at = EXCLUDED.understood_at",
+                 understood_at = EXCLUDED.understood_at, contexts_through = EXCLUDED.contexts_through",
         )
         .bind(item.raw_item_id)
         .bind(&output.category)

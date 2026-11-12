@@ -421,6 +421,40 @@ Decided while building:
   shared cases cover neither (outlets' links are ASCII)
 
 
+### Built so far (slice C.2)
+
+**The `article` resolver** (`observe/ingest/resolvers/article.py`; enabled in
+`sources.yaml`: every 5 minutes, 10 requests, 600 s):
+- **Extraction without a library:** the element whose direct `<p>` children hold the most
+  text is the body. Scripts, styles, figures and captions, navigation, headers, footers
+  and forms are skipped, an unclosed `<p>` ends at the next one, and a final paragraph
+  under 40 characters (a byline or source credit) is dropped. The title is og:title, else
+  the first visible h1; the time is article:published_time. This gave each outlet's
+  article on the recordings (`corpus/articles/`: VnExpress, Tuổi Trẻ, Thanh Niên, Người
+  Lao Động, SGGP) with no new dependency.
+- **Fetching:** each fetch is cut at 45 s and 5 MB. The charset comes from the header,
+  else `<meta charset>`. Hosts that resolve to private, loopback or link-local addresses
+  are refused (`unsupported`), redirects included.
+- **Errors:** any trouble with one target is that target's result; it never ends the run.
+- **Output:** item lines carry their `kind` in the item, not a `produces` field on the
+  line.
+
+**Follow-up rounds:**
+- Links typed in a round's contexts start the next round, up to `max_depth`. Links only
+  in an article's markup (`href`) aren't followed.
+- A follow-up waits until the item has been understood with all its contexts
+  (`understandings.contexts_through`).
+- Its targets that went nowhere for a reason that may change are considered again an
+  hour later, as in round 0.
+- When no follow-up is due (the last round allowed, or no new link), an item whose
+  contexts came but placed nothing settles as `unplaced`.
+
+**Accepted for now:**
+- Journalists' names in article text reach the LLM, masked like an item's text but not
+  removed.
+- A page that renders its comments in HTML could have them taken as the body of a short
+  article.
+
 ## Testing Decisions
 
 - **A good test** drives a module through its interface and checks what a caller sees:

@@ -57,13 +57,25 @@ class Resolver:
         }
 
 
-# The declared resolvers. The article and Facebook resolvers come with slices C.2 and C.3.
-RESOLVERS: dict[str, Resolver] = {}
-
-
 def python_module(name: str) -> tuple[str, ...]:
     """The command running a resolver module of this package with this interpreter."""
     return (sys.executable, "-m", f"observe.ingest.resolvers.{name}")
+
+
+# Hosts whose pages aren't articles: social platforms, video and chat (their own resolvers).
+_SOCIAL = ["*.facebook.com", "fb.watch", "*.tiktok.com", "*.youtube.com", "youtu.be", "*.instagram.com",
+           "t.me", "*.zalo.me", "zalo.me", "*.x.com", "x.com", "*.twitter.com"]
+
+# The declared resolvers. The Facebook resolver comes with slice C.3.
+RESOLVERS: dict[str, Resolver] = {
+    "article": Resolver(
+        id="article",
+        accepts=({"url": {"hosts": ["*"], "except": _SOCIAL}},),
+        produces=("article",),
+        account_platform=None,
+        command=python_module("article"),
+    ),
+}
 
 
 @dataclass(frozen=True)
