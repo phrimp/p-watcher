@@ -27,6 +27,12 @@ fn through_resolve(config: &std::path::Path) -> Pipeline {
             observe_pipeline::State::Assembled,
         )))
         .unwrap()
+        .replace(std::sync::Arc::new(observe_pipeline::stages::PassThrough::new(
+            "publish",
+            observe_pipeline::State::Assembled,
+            observe_pipeline::State::Published,
+        )))
+        .unwrap()
 }
 
 /// A mention under test: place, role, district.

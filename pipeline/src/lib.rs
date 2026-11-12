@@ -22,6 +22,7 @@ pub mod llm;
 pub mod metrics;
 pub mod normalize;
 pub mod places;
+pub mod publish;
 pub mod quality;
 pub mod reload;
 pub mod replay;

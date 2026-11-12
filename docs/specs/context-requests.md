@@ -319,7 +319,7 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
   - capped (by default 20 comments, 4,000 characters per article or post, 8,000 in all)
   - masked and escaped like the item
 
-  A new prompt version (`understand/3`) says the item's own text decides category, status
+  A new prompt version (`understand/4`) says the item's own text decides category, status
   and summary, and contexts may only add or confirm places. Templates (rules) match the
   item's text only.
 - **Never published, never counted:** contexts enter no story, heat or view, and
@@ -349,7 +349,7 @@ each slice cutting through ingestion and the pipeline so it is tested end to end
   - the Job seam
   - targets, matching, policy and round 0
   - answer intake, settling and acknowledgement
-  - `understand/3`
+  - `understand/4`
   - status and alerts
 - **C.2:** the `article` resolver and follow-up rounds.
 - **C.3:** the `facebook` resolver: comments and posts by link.

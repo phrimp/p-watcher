@@ -45,7 +45,7 @@ async fn every_soak_item_is_normalized_once_with_the_stage_version_recorded() {
     );
     // Every item is normalized; the gate then lets only some through to the view.
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         db.count("SELECT count(*) FROM pipeline.quality_verdicts WHERE accepted")
             .await
     );

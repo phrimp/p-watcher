@@ -491,10 +491,20 @@ impl Assemble {
         .fetch_all(&mut *conn)
         .await?;
         let Some((_, _, _, _, _, category, summary)) = rows.first().cloned() else {
-            sqlx::query("DELETE FROM pipeline.stories WHERE id = $1")
+            let removed = sqlx::query("DELETE FROM pipeline.stories WHERE id = $1")
                 .bind(story_id)
                 .execute(&mut *conn)
                 .await?;
+            // A story the read model may have shown: clients drop it.
+            if removed.rows_affected() > 0 {
+                sqlx::query(
+                    "INSERT INTO pipeline.story_changes (story_id, kind, changed_at) VALUES ($1, 'removed', $2)",
+                )
+                .bind(story_id)
+                .bind(now)
+                .execute(&mut *conn)
+                .await?;
+            }
             return Ok(());
         };
         let members: Vec<Member> = rows

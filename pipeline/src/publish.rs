@@ -1,0 +1,177 @@
+//! The read model publisher's stage (pipeline spec, "Read model publisher"; slice 2.11):
+//! every assembled item's published text, scrubbed, in `pipeline.published_items`
+//! (assembled → published). The read views (`read.*_v1`) are built on it, so nothing
+//! leaves the pipeline unscrubbed.
+//!
+//! What an item lets out (decided 2026-11-12: publish only safe text):
+//! - its summary (written by the LLM or a reviewer, who are told never to name a private
+//!   person), with phone numbers, licence plates and emails masked;
+//! - its link title and author label (the page or outlet name) only when its source's
+//!   trust is `official` or `outlet` (a community post's own words aren't published, nor
+//!   those of a source missing from the registry), masked the same way;
+//! - its URL and time.
+//!
+//! It also records the story changes the read model's incremental sync reads: `new` for a
+//! story's first published item, `updated` after (also for a replayed item); and for the
+//! story an item left (a replay that regrouped it), `updated`, or `removed` when nothing
+//! published is left in it.
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use sqlx::PgConnection;
+
+use crate::normalize::mask_personal;
+use crate::reload::Reloading;
+use crate::stage::{Done, Item, Stage, StageError};
+use crate::state::State;
+
+pub const PUBLISH_VERSION: &str = "publish-1";
+
+pub struct Publish {
+    sources: Reloading<crate::sources::Registry, crate::sources::SourcesError>,
+}
+
+/// What an item lets out, scrubbed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    pub summary: String,
+    pub title: Option<String>,
+    pub author_label: Option<String>,
+}
+
+/// The scrubbing rules on one item's text (see the module docs). Only `official` and
+/// `outlet` sources show their titles and names: a `community` source's, or an `unknown`
+/// one's (a source missing from the registry), are left out.
+pub fn scrub(summary: &str, title: Option<&str>, author_label: Option<&str>, trust: &str) -> Published {
+    let known = matches!(trust, "official" | "outlet");
+    let shown = |text: Option<&str>| {
+        text.filter(|_| known)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(mask_personal)
+    };
+    Published {
+        summary: mask_personal(summary),
+        title: shown(title),
+        author_label: shown(author_label),
+    }
+}
+
+impl Publish {
+    pub fn load(
+        sources_yaml: &std::path::Path,
+    ) -> Result<Publish, crate::reload::LoadError<crate::sources::SourcesError>> {
+        Ok(Publish {
+            sources: Reloading::load(sources_yaml, crate::sources::Registry::from_bytes)?,
+        })
+    }
+}
+
+#[async_trait]
+impl Stage for Publish {
+    fn name(&self) -> &str {
+        "publish"
+    }
+
+    fn version(&self) -> String {
+        PUBLISH_VERSION.to_string()
+    }
+
+    fn input(&self) -> State {
+        State::Assembled
+    }
+
+    fn outputs(&self) -> &[State] {
+        &[State::Published]
+    }
+
+    async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
+        type Row = (
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            String,
+            DateTime<Utc>,
+            Option<i64>,
+        );
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT u.summary, r.title, r.url, r.author_label, r.source_id, coalesce(r.published_at, r.fetched_at),
+                    si.story_id
+               FROM pipeline.understandings u
+               JOIN ingest.raw_items r ON r.id = u.raw_item_id
+               LEFT JOIN pipeline.story_items si ON si.raw_item_id = u.raw_item_id
+              WHERE u.raw_item_id = $1",
+        )
+        .bind(item.raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((summary, title, url, author_label, source_id, item_time, story_id)) = row else {
+            return Err(StageError::new("no understanding: replay from understand"));
+        };
+        let trust = self.sources.get(item.now).trust(&source_id);
+        let out = scrub(&summary, title.as_deref(), author_label.as_deref(), trust);
+        // A replay: the item's earlier publication is replaced. Was the story it is in now
+        // shown before (this item included)? And did it leave another story?
+        let shown_before: bool = match story_id {
+            Some(story_id) => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pipeline.published_items WHERE story_id = $1)",
+                )
+                .bind(story_id)
+                .fetch_one(&mut *conn)
+                .await?
+            }
+            None => false,
+        };
+        let left: Option<Option<i64>> = sqlx::query_scalar(
+            "DELETE FROM pipeline.published_items WHERE raw_item_id = $1 RETURNING story_id",
+        )
+        .bind(item.raw_item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let change = |story: i64, kind: &'static str| {
+            sqlx::query("INSERT INTO pipeline.story_changes (story_id, kind, changed_at) VALUES ($1, $2, $3)")
+                .bind(story)
+                .bind(kind)
+                .bind(item.now)
+        };
+        if let Some(Some(old)) = left
+            && Some(old) != story_id
+        {
+            let still_shown: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pipeline.published_items WHERE story_id = $1)",
+            )
+            .bind(old)
+            .fetch_one(&mut *conn)
+            .await?;
+            change(old, if still_shown { "updated" } else { "removed" })
+                .execute(&mut *conn)
+                .await?;
+        }
+        if let Some(story_id) = story_id {
+            change(story_id, if shown_before { "updated" } else { "new" })
+                .execute(&mut *conn)
+                .await?;
+        }
+        sqlx::query(
+            "INSERT INTO pipeline.published_items (raw_item_id, story_id, source_id, trust, summary, title, url,
+                 author_label, item_time, stage_version, published_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(item.raw_item_id)
+        .bind(story_id)
+        .bind(&source_id)
+        .bind(trust)
+        .bind(&out.summary)
+        .bind(&out.title)
+        .bind(&url)
+        .bind(&out.author_label)
+        .bind(item_time)
+        .bind(PUBLISH_VERSION)
+        .bind(item.now)
+        .execute(&mut *conn)
+        .await?;
+        Ok(Done::new(State::Published, PUBLISH_VERSION))
+    }
+}

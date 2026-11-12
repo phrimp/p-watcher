@@ -68,7 +68,7 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Canonical item / duplicate**: the first of a set of near-identical items, and the copies linked to it. Copies count as spread, not as independent sources.
 
-**Understanding**: the decision task that turns a canonical item into a category, summary, mentions, status, an expiry hint, and person-name spans.
+**Understanding**: the decision task that turns a canonical item into a category, summary (written without private names: it is published), mentions, status and an expiry hint.
 
 **Decision engine**: shared by understanding, place resolution and story assembly. It applies an active rule if one fits, otherwise the fallback chain, and learns new rules from fallback results.
 

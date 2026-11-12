@@ -36,10 +36,10 @@ async fn soak_items_flow_from_the_inbox_to_the_published_view() {
     assert_eq!(intake(&db.pipeline, &clock).await.unwrap(), SOAK_ROWS as u64);
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
 
-    // What a client can read: every inbox version, published once.
+    // Every inbox version, published once (the operators' view of what went through).
     let published: Vec<(i64, serde_json::Value)> =
-        sqlx::query_as("SELECT raw_item_id, stage_versions FROM read.pipeline_items_v0")
-            .fetch_all(&db.reader)
+        sqlx::query_as("SELECT raw_item_id, stage_versions FROM pipeline.items_published_v0")
+            .fetch_all(&db.pipeline)
             .await
             .unwrap();
     assert_eq!(published.len() as i64, SOAK_ROWS);
@@ -82,7 +82,7 @@ async fn each_inbox_version_is_picked_up_exactly_once() {
 
     // Only the new version went through the stages again.
     assert_eq!(summary.advanced, STAGES.len() as u64);
-    let published = db.count("SELECT count(*) FROM read.pipeline_items_v0").await;
+    let published = db.count("SELECT count(*) FROM pipeline.items_published_v0").await;
     assert_eq!(published, SOAK_ROWS + 1);
     let state: String = sqlx::query_scalar("SELECT state FROM pipeline.item_states WHERE raw_item_id = $1")
         .bind(new_version)
@@ -213,7 +213,7 @@ async fn a_failing_item_fails_alone_and_is_dead_after_three_attempts() {
 
     // Everyone else went through; the bad item waits for its retry, its half-done write undone.
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         SOAK_ROWS - 1
     );
     let (state, attempts, error, dead_stage, versions) = item_state(&db, bad).await;
@@ -263,7 +263,7 @@ async fn a_stage_that_panics_fails_only_that_item() {
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
 
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         SOAK_ROWS - 1
     );
     let (state, attempts, error, _, _) = item_state(&db, bad).await;
@@ -414,7 +414,7 @@ async fn replay_resets_a_source_and_time_range_to_a_stages_input_state() {
     let rerun = pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
     assert_eq!(rerun.advanced, 12 * 4);
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         SOAK_ROWS
     );
 }
@@ -527,7 +527,7 @@ async fn a_stage_that_breaks_its_connection_still_has_the_attempt_counted() {
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
 
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         SOAK_ROWS - 1
     );
     let (state, attempts, error, _, _) = item_state(&db, bad).await;

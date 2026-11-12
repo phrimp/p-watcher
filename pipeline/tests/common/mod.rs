@@ -12,6 +12,8 @@
 //! only to play the inbox (ingestion's part) and to inspect.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod given;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
@@ -311,7 +313,7 @@ impl Clock for FakeClock {
     }
 }
 
-/// The configured pipeline with `understand`, `resolve` and `assemble` (which read the
+/// The configured pipeline with `understand`, `resolve`, `assemble` and `publish` (which read the
 /// understanding) let through (stubs): for tests of earlier stages, which then see
 /// canonical items reach the published view without waiting for a person.
 pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_pipeline::Pipeline {
@@ -335,6 +337,12 @@ pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_p
             "assemble",
             State::Resolved,
             State::Assembled,
+        )))
+        .unwrap()
+        .replace(std::sync::Arc::new(PassThrough::new(
+            "publish",
+            State::Assembled,
+            State::Published,
         )))
         .unwrap()
 }

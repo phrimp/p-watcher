@@ -161,7 +161,10 @@ async fn each_republished_article_is_linked_to_its_first_copy_and_goes_no_furthe
             .await,
         4
     );
-    assert_eq!(db.count("SELECT count(*) FROM read.pipeline_items_v0").await, 10);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
+        10
+    );
 
     // A replay from dedupe gives the same links, without adding any.
     clock.advance(Duration::hours(1));

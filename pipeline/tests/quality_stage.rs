@@ -73,7 +73,7 @@ async fn every_soak_item_gets_a_verdict_and_only_accepted_ones_go_on() {
     assert!(quarantined > 0 && accepted > 0);
     assert_eq!(quarantined + accepted, SOAK_ROWS);
     assert_eq!(
-        db.count("SELECT count(*) FROM read.pipeline_items_v0").await,
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
         accepted
     );
 

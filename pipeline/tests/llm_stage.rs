@@ -91,7 +91,10 @@ async fn a_confident_answer_understands_the_item_and_is_kept_as_an_example() {
         .await,
         1
     );
-    assert_eq!(db.count("SELECT count(*) FROM read.pipeline_items_v0").await, 1);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
+        1
+    );
 
     // The call is recorded with its tokens and its cost from llm.yaml's prices:
     // (120 × 4 + 80 × 20 + 2000 × 0.2 + 0 × 5) / 1e6 = 0.00248 US$.

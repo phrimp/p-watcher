@@ -39,7 +39,10 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
     // Every canonical item is waiting for a person: nothing is published yet.
     let waiting = states(&db).await["in_review"];
     assert!(waiting > 0);
-    assert_eq!(db.count("SELECT count(*) FROM read.pipeline_items_v0").await, 0);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
+        0
+    );
     let open = review::open(&db.pipeline, "understand", 100).await.unwrap();
     assert_eq!(open.len() as i64, waiting);
     let question = open
@@ -72,7 +75,10 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
         .unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
 
-    assert_eq!(db.count("SELECT count(*) FROM read.pipeline_items_v0").await, 1);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
+        1
+    );
     let (category, decided_by): (String, String) =
         sqlx::query_as("SELECT category, decided_by FROM pipeline.understandings")
             .fetch_one(&db.admin)
@@ -103,7 +109,10 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
     };
     replay(&pipeline, &db.pipeline, &range, &clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
-    assert_eq!(db.count("SELECT count(*) FROM read.pipeline_items_v0").await, 1);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.items_published_v0").await,
+        1
+    );
     assert_eq!(
         review::open(&db.pipeline, "understand", 100).await.unwrap().len() as i64,
         waiting - 1

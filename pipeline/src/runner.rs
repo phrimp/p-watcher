@@ -54,6 +54,9 @@ pub enum PipelineError {
     ResolveConfig(#[from] crate::resolve::ResolveSetupError),
     #[error(transparent)]
     AssembleConfig(#[from] crate::assemble::AssembleSetupError),
+    #[error(transparent)]
+    /// sources.yaml for the publish stage.
+    PublishSources(#[from] crate::reload::LoadError<crate::sources::SourcesError>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -150,7 +153,7 @@ impl Pipeline {
         Pipeline { stages }
     }
 
-    /// The pipeline as built so far: the real stages (normalize, gate, dedupe, understand, resolve, assemble), configured from
+    /// The pipeline as built so far: every real stage, configured from
     /// `config_dir`, and stubs for the rest.
     pub fn with_config(config_dir: &std::path::Path) -> Result<Pipeline, PipelineError> {
         let normalizer = crate::normalize::Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
@@ -173,6 +176,9 @@ impl Pipeline {
                 &config_dir.join("stories.yaml"),
                 &config_dir.join("sources.yaml"),
                 &config_dir.join("llm.yaml"),
+            )?))?
+            .replace(Arc::new(crate::publish::Publish::load(
+                &config_dir.join("sources.yaml"),
             )?))
     }
 

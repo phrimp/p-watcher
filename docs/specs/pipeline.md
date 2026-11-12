@@ -261,7 +261,7 @@ metrics --days N`): items, accepted share and each reason's share. Later-stage r
 **Interface:** `decide(task, input) → result with confidence, decided_by (rule id | fallback adapter), audit flag`.
 
 Tasks:
-- `understand`: canonical item → category, summary, mentions[role], status, `expires_hint`, `needs_location`, person-name spans for scrubbing
+- `understand`: canonical item → category, summary (never naming a private person: it is published), mentions[role], status, `expires_hint`, `needs_location`
 - `pick_candidate`: mention + Places candidates → index | none | not_in_city
 - `same_story`: item + candidate story → same | different
 
@@ -695,7 +695,7 @@ ingestion's platform module, and the links in its text), matches them against th
 by its policy (an ordered list of resolvers with caps and conditions) writes one request
 per resolver into the **context request ledger**. Each resolver's context job answers:
 resolved (contexts in the inbox under the item) or unresolvable (each target's reason).
-Answer intake attaches contexts and understands the item again (`understand/3`); links in
+Answer intake attaches contexts and understands the item again (`understand/4`); links in
 contexts start a follow-up round up to `max_depth`; an item whose round brings nothing
 settles as unplaced. Every answer is acknowledged, closing it for good. Contexts are never
 items: no story, heat or view.
@@ -710,10 +710,48 @@ items: no story, heat or view.
 
 **Scrubbing before anything is published:**
 - phone numbers, licence plates and emails are masked
-- person-name spans from understanding are removed
+- private names: only text written without them is published (the summary, by the LLM
+  and reviewers), and community sources' own titles and names are never shown (decided
+  2026-11-12)
 - author labels are shown only for sources whose trust isn't `community`
 
 Liveness and lifetimes are computed in the views, so Go never repeats the rules.
+
+**Built so far (slice 2.11):** the `publish` stage (assembled → published) and the views
+`read.live_stories_v1`, `read.city_feed_v1`, `read.live_places_v1`, `read.hot_areas_v1`
+and `read.story_changes_v1`.
+- **What an item lets out** (decided 2026-11-12: publish only safe text), in
+  `pipeline.published_items`:
+  - its summary with phones, plates and emails masked; the summary is written without
+    private names by the LLM (`understand/3`) and by reviewers (`docs/understand-guide.md`)
+  - its link title and author label only from `official` and `outlet` sources (not
+    `community`, nor a source missing from the registry), masked the same way
+  - its URL and time
+
+  The table's checks refuse a title or label from any other source.
+- **Views:** each calls a `pipeline.*_at(at)` function with now(), so liveness is computed
+  at read time; given another `at`, a function computes liveness then over what is
+  published now (tests use this). The functions run as `pipeline_writer` (SECURITY
+  DEFINER) and only the server role may execute them; it reads the views, never a table.
+  - `live_stories`: stories live at `at` with a published item: their state at `at`, the
+    first item's summary, counts, places with roles, the segment line (the first item with
+    both ends), and links (title, URL, label, time; newest first)
+  - `city_feed`: the live stories with no site or segment
+  - `live_places`: places of live stories, with the newest story's category, state and
+    time
+  - `hot_areas`: cells hot until after `at`, `hot` if they met the threshold at the last
+    tick, else `cooling`, as polygons
+  - `story_changes`: `new` (a story's first published item), `updated` (later ones, a
+    replayed one, or an item leaving it), `removed` (no published item left in it, a story
+    the assembler deleted, or expiry), over 7 days; recorded changes carry `change_id`, the
+    clients' cursor (expiries have none: clients compare `expires_at`)
+- **The stub view moved:** the walking skeleton's stub view, which shows raw titles, is now
+  `pipeline.items_published_v0`.
+
+Not yet:
+- pruning `story_changes` older than 7 days (the view hides them)
+- person-name spans, if the audit of 200 published stories finds leaks
+- the 200-story scrubbing audit itself, which belongs to the exit run
 
 ### Data (Postgres + PostGIS)
 

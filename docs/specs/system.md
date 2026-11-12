@@ -131,6 +131,9 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 
 ### Read model views (owned by the pipeline's read model publisher)
 
+Built in slice 2.11 as versioned views: `read.live_stories_v1`, `read.city_feed_v1`,
+`read.live_places_v1`, `read.hot_areas_v1`, `read.story_changes_v1`.
+
 | View | Contents |
 |---|---|
 | `live_places` | place id, kind (point / area), geometry, name, address, live story count, newest story's category / state / updated time |

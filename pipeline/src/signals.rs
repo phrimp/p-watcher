@@ -259,17 +259,31 @@ pub async fn tick(pool: &PgPool, settings: &SignalSettings, now: DateTime<Utc>) 
             // Cooling: in `cooling` by construction.
             cooling.get(&cell).copied().unwrap_or(now)
         };
-        if qualifying {
+        if !qualifying {
+            // Still hot, but only cooling: the read model shows it as such.
+            sqlx::query(
+                "UPDATE pipeline.hot_areas SET qualifying = false, heat = $3, sources = $4, updated_at = $5
+                  WHERE cell_lat = $1 AND cell_lon = $2",
+            )
+            .bind(cell.0)
+            .bind(cell.1)
+            .bind(h.heat)
+            // Distinct sources in one cell: a handful, far below i32::MAX.
+            .bind(i32::try_from(h.sources).unwrap_or(i32::MAX))
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        } else {
             sqlx::query(
                 "INSERT INTO pipeline.hot_areas (cell_lat, cell_lon, cell_degrees, heat, sources, hot_since, last_hot_at,
-                     hot_until, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $6)
+                     hot_until, updated_at, qualifying)
+                 VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $6, true)
                  ON CONFLICT (cell_lat, cell_lon) DO UPDATE SET
                      cell_degrees = EXCLUDED.cell_degrees, heat = EXCLUDED.heat, sources = EXCLUDED.sources,
                      hot_since = CASE WHEN pipeline.hot_areas.hot_until > EXCLUDED.last_hot_at
                                       THEN pipeline.hot_areas.hot_since ELSE EXCLUDED.hot_since END,
                      last_hot_at = EXCLUDED.last_hot_at, hot_until = EXCLUDED.hot_until,
-                     updated_at = EXCLUDED.updated_at",
+                     updated_at = EXCLUDED.updated_at, qualifying = true",
             )
             .bind(cell.0)
             .bind(cell.1)

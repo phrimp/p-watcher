@@ -25,6 +25,14 @@ Pick the first that fits, in this order:
 | community | local life: ceremonies, awards, festivals, charity, health campaigns for residents, stories of people | |
 | other | everything else: national and city politics and policy, the economy, crime cases without a place event, opinion, entertainment, news from abroad | |
 
+## summary
+
+One sentence in Vietnamese: what happened, where, and when if given. It is published on the
+map, so it never names a private person (a victim, a driver, a suspect, a resident, a
+commenter): say who they are instead ("một tài xế", "nam thanh niên 25 tuổi", "người dân").
+Public officials in their role, organizations, companies and places may be named
+(prompt `understand/3`).
+
 ## mentions
 
 The places where the reported thing happens, most precise first, as the item writes them.
