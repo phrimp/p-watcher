@@ -200,7 +200,7 @@ LLM adapter section of `docs/specs/pipeline.md` says what is sent):
 - **Database:** only through the grants the pipeline spec gives `pipeline_writer`:
   - read the inbox
   - set `hot_until`
-  - insert comment requests
+  - insert context requests
   - everything else lives in the `pipeline` and `read` schemas
 - **Migrations:** dbmate, as today. The Rust program never changes the schema, and
   refuses to start when the database's applied migration version is older than the

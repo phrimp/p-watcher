@@ -34,7 +34,7 @@ Four parts, connected only through Postgres (with PostGIS), each owning its own 
 sources.yaml ─▶ [Ingestion]  cron job per source: scraper → parser → adapter ─▶ ingest schema (inbox)
                                                                                      │
                 [Pipeline]   stage workers + decision engine ◀───────────────────────┘
-                     │        writes pipeline schema; signals write back hot_until / comment requests
+                     │        writes pipeline schema; signals write back hot_until / context requests
                      ▼
                 [Read model] versioned views in the read schema (live places, stories, city feed, hot areas)
                      │
@@ -112,7 +112,7 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 | Part | Language | Runs as | Writes | Reads |
 |---|---|---|---|---|
 | Ingestion | Python ingest runner; scrapers in any language | one cron job per source, plus cron sync, in the `ingest-cron` container | `ingest` schema | `sources.yaml`, `ingest` |
-| Pipeline | Rust (`docs/specs/pipeline-rust.md`) | long-running stage workers in the `pipeline` container, plus commands through `pipeline-ops` | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.comment_requests` (signals only) | `ingest.raw_items`, `pipeline` |
+| Pipeline | Rust (`docs/specs/pipeline-rust.md`) | long-running stage workers in the `pipeline` container, plus commands through `pipeline-ops` | `pipeline` schema; `read` views (via the publisher); `ingest.source_state.hot_until` and `ingest.context_requests` (signals only) | `ingest.raw_items`, `pipeline` |
 | Go data-access server | Go | long-running HTTP server in the `server` container | nothing | `read` views only |
 | Postgres + PostGIS | — | one database, three schemas | — | — |
 
@@ -120,7 +120,7 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
   part:
   - the ingestion role may write `ingest` only
   - the pipeline role reads `ingest.raw_items`, writes `pipeline`, owns the `read`
-    views, and may update only `hot_until` and insert `comment_requests` in `ingest`
+    views, and may update only `hot_until` and insert `context_requests` in `ingest`
   - the server role may only read the `read` schema
 - **Migrations:** one ordered migration set in the repo for all three schemas, applied
   as a separate step before deploying any part. The migration tool is still to be chosen.

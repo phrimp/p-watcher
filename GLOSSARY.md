@@ -98,7 +98,9 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Corroboration**: a story's independent sources and their trust. Confirmed = ≥ 2 independent sources, or 1 official source.
 
-**Signals**: the pipeline module that computes heat and hot areas. It's the only module that writes back to ingestion (`hot_until`, comment requests).
+**Signals**: the pipeline module that computes heat and hot areas. It's the only module that writes back to ingestion (`hot_until`, context requests).
+
+**Context request**: the pipeline asking ingestion for more about an item that has no location, of a kind its source can give: the comments under a post, the full article behind a feed's summary. A source that can give nothing more gets none.
 
 **Read model publisher**: removes personal data and writes the versioned views the Go server reads.
 

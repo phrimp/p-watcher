@@ -179,7 +179,7 @@ in `sources.yaml`. Nothing downstream changes.
   - Takes the job runner's per-source lock and refuses (exit 1) while a job for the source runs. `ingest-cron` and `ops` share the lock folder through the `job-locks` volume (`OBSERVE_LOCK_DIR`).
   - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
 - **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, and `raw_content` on ingest errors whose `created_at` is, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
-- **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error, outcome counts and account requests over 24 hours. Per account: state, requests in the current hour window out of the budget in force (marked while on the fallback budget), last ok. Queue sizes (open comment requests) and open alerts.
+- **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error, outcome counts and account requests over 24 hours. Per account: state, requests in the current hour window out of the budget in force (marked while on the fallback budget), last ok. Queue sizes (open context requests, per kind) and open alerts.
 - **Alerts** (`observe/ingest/alerts.py`, table `ingest.alerts`): 3 failed runs in a row for a source, or an account turning `dead`. The job runner checks after every run, and so does status. A new condition opens one alert row and logs one JSON line to stderr (`{"alert", "subject", "raised_at", "detail"}`). It's not repeated while open, and it's cleared when the condition ends (a successful run, a re-registered account). Push notifications come later.
 
 ### Envelope (version 1)
@@ -191,9 +191,9 @@ Times are UTC strings ending in `Z`. `content_hash` is SHA-256 over the JSON arr
 Fields:
 - `schema_version`
 - `source_id`
-- `item_kind`: `post` or `comment`
+- `item_kind`: `post`, `comment` or `article` (an article a context request fetched)
 - `external_id`, which is stable within the source
-- `parent_external_id`, for comments
+- `parent_external_id`, for comments and fetched articles
 - `url`, canonical
 - `title`, `text`
 - `published_at` (UTC) and `published_at_estimated` (true or false)
@@ -222,7 +222,7 @@ Fields:
   - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error, account requests used (null for runs without an account).
   - Outcome is one of `ok`, `partial`, `failed`, `skipped_locked`, `skipped_no_account`.
 - **`alerts`**: kind (`source_failing` / `account_dead`), subject (source id or `platform/label`), raised at, cleared at, detail. At most one open alert per kind and subject.
-- **`comment_requests`**: the queue the comment sources read (parent item, requested at, done at). The pipeline fills it later. The rule for which posts get comments fetched isn't part of this spec.
+- **`context_requests`**: the queue of requests for more context about an item (item, kind `comments` or `article`, requested at, done at), at most one open per item and kind. The pipeline fills it (pipeline spec, "Context requests": which kinds, for which items); each kind's fetcher reads its own kind and stores what it finds as inbox items under the parent item. Replaces `comment_requests` (empty, renamed by migration in slice 2.10).
 
 ### Behaviour
 

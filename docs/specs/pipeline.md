@@ -142,7 +142,7 @@ person approves before they act alone.
 54. As an operator, I want each source to carry a trust level (official, outlet, community, unknown) in the source registry, so that corroboration weighs sources properly.
 55. As an operator, I want heat computed per area with each post's weight split across its places, so that one post naming five places doesn't create five times the heat.
 56. As an operator, I want hot areas to set `hot_until` for their linked sources, so that ingestion polls busy places faster without manual action.
-57. As an operator, I want posts that have no location but have comments queued for comment fetching, so that comment threads can fill in the place.
+57. As an operator, I want items that have no location to get a context request for whatever more their source can give (the comments under a post, the full article behind a feed's summary), so that the extra context can fill in the place; a source that can give nothing more gets no request.
 
 ## Implementation Decisions
 
@@ -661,7 +661,26 @@ story.
 - **Writes back to ingestion** (the only module allowed to):
   - `source_state.hot_until` for sources linked to a hot cell. A source is linked when
     it produced items placed in that cell within 7 days.
-  - `comment_requests` for items with `needs_location` and `comments_count ≥ 3`.
+  - `context_requests` for items with `needs_location` (below).
+
+**Context requests:** an item the understanding says needs a location asks ingestion for
+more context about it, of each kind its source can give. Comments are one kind; a source
+without comments gets another kind or nothing:
+
+| Kind | Sources (platform) | Asked when | What ingestion stores |
+|---|---|---|---|
+| `comments` | `facebook_page`, `facebook_group` | `comments_count ≥ 3` (fewer is rarely worth the account requests) | the comments, as `comment` items under the post |
+| `article` | `rss` (the feed carries a summary); a post whose attachment links an article | always | the linked page's text, as an `article` item under the item |
+
+- The kinds a platform offers are a table in `config/signals.yaml`, not guessed per
+  item; a platform with no kind (`web` pages already read in full) gets no request, and
+  the item stays unplaced.
+- At most one open request per item and kind; a done request isn't asked again for the same
+  item version.
+- When the context arrives (an inbox item whose parent is the item), the item is replayed
+  from `understand` with its context, which may name the place.
+- Ingestion fetches each kind with its own fetcher, under the same budgets as its sources;
+  a kind with no fetcher yet only queues (the queue size shows in `observe-status`).
 
 ### Read model publisher
 
@@ -734,7 +753,7 @@ Rust binary and runs through the `pipeline-ops` container (`make pipeline CMD=..
        adapter (fixed answers per item) and a fake Places adapter (recorded candidates).
      - Covers normalization, quality verdicts, duplicate linking, rule routing, alias
        reuse, not-in-city rejection, story grouping and lifecycle, corroboration,
-       heat and `hot_until`, comment requests, and scrubbing.
+       heat and `hot_until`, context requests, and scrubbing.
   2. **Decision engine:**
      - `decide` runs over a stream of items with the scripted fallback, a fake rule
        writer and a fake clock.
