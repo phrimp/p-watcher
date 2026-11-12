@@ -9,12 +9,14 @@
 //! - [`schema`] checks the database is migrated far enough for this build.
 
 pub mod admin;
+pub mod assemble;
 pub mod clock;
 pub mod config;
 pub mod db;
 pub mod dedupe;
 pub mod engine;
 pub mod eval;
+pub mod fallback;
 pub mod intake;
 pub mod llm;
 pub mod metrics;
@@ -33,6 +35,7 @@ pub mod sources;
 pub mod stage;
 pub mod stages;
 pub mod state;
+pub mod stories;
 pub mod understanding;
 pub mod work;
 

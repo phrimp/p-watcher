@@ -68,6 +68,10 @@ pub struct TaskSettings {
     pub confidence_threshold: f64,
 }
 
+/// The tasks llm.yaml may add to `understand`: the place resolver's pick among Places
+/// candidates, and the story assembler's same-story judgement.
+pub const OPTIONAL_TASKS: [&str; 2] = ["pick_candidate", "same_story"];
+
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 #[derive(Debug, thiserror::Error)]
@@ -92,9 +96,9 @@ pub struct LlmSettings {
     pub prices: BTreeMap<String, Prices>,
     pub understand: TaskSettings,
     pub understand_prompt: String,
-    /// The `pick_candidate` task (place resolver), when llm.yaml has it: its settings and
-    /// prompt. Without it, candidates go straight to a person.
-    pub pick_candidate: Option<(TaskSettings, String)>,
+    /// The optional tasks llm.yaml has ([`OPTIONAL_TASKS`]): each one's settings and
+    /// prompt. A task missing here goes straight to a person.
+    pub optional: BTreeMap<String, (TaskSettings, String)>,
     /// Hash of the parsed settings and the prompts (recorded on every call).
     pub hash: String,
     /// config/llm.yaml: prompts are read from its folder's `prompts/`.
@@ -172,12 +176,25 @@ impl LlmSettings {
             }
         }
         let understand_prompt = read_prompt(path, "understand", &understand.prompt)?;
-        let pick_candidate = match file.tasks.get("pick_candidate") {
-            Some(task) => Some((task.clone(), read_prompt(path, "pick_candidate", &task.prompt)?)),
-            None => None,
-        };
-        let pick_prompt = pick_candidate.as_ref().map(|(_, p)| p.as_bytes()).unwrap_or(b"");
-        let hash = settings_hash(path, &file, &[understand_prompt.as_bytes(), pick_prompt])?;
+        let mut optional = BTreeMap::new();
+        for (name, task) in &file.tasks {
+            if name == "understand" {
+                continue;
+            }
+            if !OPTIONAL_TASKS.contains(&name.as_str()) {
+                return Err(invalid(format!(
+                    "tasks.{name}: no such task (understand, {})",
+                    OPTIONAL_TASKS.join(", ")
+                )));
+            }
+            optional.insert(
+                name.clone(),
+                (task.clone(), read_prompt(path, name, &task.prompt)?),
+            );
+        }
+        let mut prompts = vec![understand_prompt.as_bytes()];
+        prompts.extend(optional.values().map(|(_, prompt)| prompt.as_bytes()));
+        let hash = settings_hash(path, &file, &prompts)?;
         Ok(LlmSettings {
             enabled: file.enabled,
             api_url: file.api_url.trim_end_matches('/').to_string(),
@@ -188,7 +205,7 @@ impl LlmSettings {
             prices: file.prices,
             understand,
             understand_prompt,
-            pick_candidate,
+            optional,
             hash,
             path: path.to_path_buf(),
         })
@@ -255,11 +272,12 @@ impl LlmSettings {
         format!("understand/{}", self.understand.prompt)
     }
 
-    /// `pick_candidate/<prompt>`, when the task is configured.
-    pub fn pick_version(&self) -> Option<String> {
-        self.pick_candidate
-            .as_ref()
-            .map(|(task, _)| format!("pick_candidate/{}", task.prompt))
+    /// An optional task's settings, prompt and prompt version (`<task>/<prompt>`), when
+    /// llm.yaml has it.
+    pub fn optional_task(&self, name: &str) -> Option<(&TaskSettings, &str, String)> {
+        self.optional
+            .get(name)
+            .map(|(task, prompt)| (task, prompt.as_str(), format!("{name}/{}", task.prompt)))
     }
 
     /// The call's cost from the configured prices (the model asked, if the answering one

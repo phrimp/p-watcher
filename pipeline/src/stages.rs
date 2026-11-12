@@ -142,14 +142,14 @@ impl Stage for Normalize {
 }
 
 type RulesFile = crate::reload::Reloading<crate::quality::Gate, crate::quality::ConfigError>;
-type ScopesFile = crate::reload::Reloading<crate::sources::Scopes, crate::sources::SourcesError>;
+type RegistryFile = crate::reload::Reloading<crate::sources::Registry, crate::sources::SourcesError>;
 
 /// The quality gate stage (slice 2.3): reads the normalized item and its source's scope,
 /// writes `pipeline.quality_verdicts` (replacing any earlier verdict), and moves the item
 /// to `accepted` or `quarantined`. `quality.yaml` and `sources.yaml` reload while running.
 pub struct Gate {
     rules: RulesFile,
-    scopes: ScopesFile,
+    registry: RegistryFile,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -167,7 +167,7 @@ impl Gate {
     ) -> Result<Gate, GateSetupError> {
         Ok(Gate {
             rules: RulesFile::load(quality_yaml, crate::quality::Gate::from_bytes)?,
-            scopes: ScopesFile::load(sources_yaml, crate::sources::Scopes::from_bytes)?,
+            registry: RegistryFile::load(sources_yaml, crate::sources::Registry::from_bytes)?,
         })
     }
 }
@@ -192,7 +192,7 @@ impl Stage for Gate {
 
     async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
         let rules = self.rules.get(item.now);
-        let scopes = self.scopes.get(item.now);
+        let scopes = self.registry.get(item.now);
         type Row = (String, String, Vec<String>, bool);
         let row: Option<Row> = sqlx::query_as(
             "SELECT r.source_id, n.folded_text, n.flags, n.admin_names <> '[]'::jsonb
@@ -427,7 +427,7 @@ impl Stage for Dedupe {
 pub struct Understand {
     settings: crate::engine::EngineSettings,
     threshold: f64,
-    sources: ScopesFile,
+    sources: RegistryFile,
     rules: std::sync::Mutex<Option<(RulesToken, Arc<crate::engine::RuleSet>)>>,
     /// Without config/llm.yaml the fallback chain goes straight to a person.
     llm: crate::llm::LlmConfig,
@@ -486,7 +486,7 @@ impl Understand {
         Ok(Understand {
             settings,
             threshold,
-            sources: ScopesFile::load(sources_yaml, crate::sources::Scopes::from_bytes)?,
+            sources: RegistryFile::load(sources_yaml, crate::sources::Registry::from_bytes)?,
             rules: std::sync::Mutex::new(None),
             llm: crate::llm::LlmConfig::new(llm_yaml),
             client: crate::llm::ClaudeClient::new()?,

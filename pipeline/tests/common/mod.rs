@@ -311,7 +311,7 @@ impl Clock for FakeClock {
     }
 }
 
-/// The configured pipeline with `understand` and `resolve` (which reads the
+/// The configured pipeline with `understand`, `resolve` and `assemble` (which read the
 /// understanding) let through (stubs): for tests of earlier stages, which then see
 /// canonical items reach the published view without waiting for a person.
 pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_pipeline::Pipeline {
@@ -329,6 +329,12 @@ pub fn pipeline_without_understanding(config_dir: &std::path::Path) -> observe_p
             "resolve",
             State::Understood,
             State::Resolved,
+        )))
+        .unwrap()
+        .replace(std::sync::Arc::new(PassThrough::new(
+            "assemble",
+            State::Resolved,
+            State::Assembled,
         )))
         .unwrap()
 }

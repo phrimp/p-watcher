@@ -110,6 +110,7 @@ fn stage_input(task: &str) -> Option<&'static str> {
     match task {
         "understand" => Some("canonical"),
         "pick_candidate" => Some("understood"),
+        "same_story" => Some("resolved"),
         _ => None,
     }
 }
@@ -148,6 +149,11 @@ pub async fn answer(
         "pick_candidate" => {
             let offered = input["candidates"].as_array().map_or(0, Vec::len);
             serde_json::to_value(crate::resolve::Pick::from_answer(answer, offered).map_err(AnswerError)?)
+                .map_err(|e| AnswerError(e.to_string()))?
+        }
+        // {"answer": "same"} or {"answer": "different"}: the item and the question's story.
+        "same_story" => {
+            serde_json::to_value(crate::assemble::Judgement::from_answer(answer).map_err(AnswerError)?)
                 .map_err(|e| AnswerError(e.to_string()))?
         }
         other => return Err(ReviewError::UnknownTask(other.to_string())),

@@ -16,14 +16,12 @@
 //! Places is off without credentials: mentions no alias answers stay unresolved, and the
 //! item goes on (a replay resolves them once Places is on).
 
-use std::sync::Mutex;
-
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 
-use crate::llm::{Asked, LlmConfig, LlmState, Reply};
+use crate::fallback::{Fallback, Fell};
+use crate::llm::Reply;
 use crate::places::{Candidate, Matched, PlacesClient, PlacesError, PlacesSettings};
 use crate::stage::{Done, Item, Stage, StageError};
 use crate::state::State;
@@ -31,8 +29,6 @@ use crate::understanding::Mention;
 
 pub const RESOLVE_VERSION: &str = "resolve-1";
 const TASK: &str = "pick_candidate";
-/// How long the LLM calls pause after an outage.
-const LLM_PAUSE: chrono::Duration = chrono::Duration::minutes(1);
 
 /// A `pick_candidate` answer (a person's or the LLM's): `candidate` is 1-based.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,9 +151,7 @@ enum Outcome {
 pub struct Resolve {
     settings: PlacesSettings,
     places: PlacesClient,
-    llm: LlmConfig,
-    claude: crate::llm::ClaudeClient,
-    paused_until: Mutex<Option<DateTime<Utc>>>,
+    fallback: Fallback,
     version: String,
 }
 
@@ -221,9 +215,7 @@ impl Resolve {
         Ok(Resolve {
             settings,
             places,
-            llm: LlmConfig::new(llm_yaml),
-            claude: crate::llm::ClaudeClient::new()?,
-            paused_until: Mutex::new(None),
+            fallback: Fallback::new(TASK, llm_yaml)?,
             version,
         })
     }
@@ -340,51 +332,14 @@ impl Resolve {
         found: &[Candidate],
         question: serde_json::Value,
     ) -> Result<Outcome, StageError> {
-        let Some(state) = self.llm.get(m.item.now) else {
-            return Ok(Outcome::Ask("no_rule", question, None));
-        };
-        let settings = match state.as_ref() {
-            LlmState::On(settings) => settings,
-            LlmState::Off(_) => return Ok(Outcome::Ask("no_llm", question, None)),
-        };
-        let (Some((task, prompt)), Some(version)) = (&settings.pick_candidate, settings.pick_version())
-        else {
-            return Ok(Outcome::Ask("no_llm", question, None));
-        };
-        {
-            let paused = self
-                .paused_until
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(until) = *paused
-                && m.item.now < until
-            {
-                return Err(StageError::transient(format!(
-                    "Claude API: paused after an outage until {until}"
-                )));
-            }
-        }
-        if crate::llm::spent_today(&m.item.pool, m.item.now).await? >= settings.daily_spend_cap_usd {
-            return Ok(Outcome::Ask("budget", question, None));
-        }
         let user = pick_block(m.mention, m.summary, found);
-        let ask = crate::llm::Question {
-            record_task: TASK,
-            raw_item_id: Some(m.item.raw_item_id),
-            task,
-            prompt,
-            prompt_version: &version,
-            schema: pick_schema(),
-            user: &user,
-            now: m.item.now,
-        };
         let offered = found.len();
-        let asked = crate::llm::ask(&m.item.pool, &self.claude, settings, &ask, |body| {
-            parse_pick(body, offered)
-        })
-        .await?;
-        match asked {
-            Asked::Sure {
+        let fell = self
+            .fallback
+            .decide(m.item, pick_schema(), &user, |body| parse_pick(body, offered))
+            .await?;
+        match fell {
+            Fell::Sure {
                 answer,
                 confidence,
                 by,
@@ -412,31 +367,7 @@ impl Resolve {
                 .await?;
                 Ok(resolved.outcome)
             }
-            Asked::Unsure { answer, confidence } => {
-                let mut suggestion =
-                    serde_json::to_value(&answer).map_err(|e| StageError::new(format!("suggestion: {e}")))?;
-                suggestion["confidence"] = serde_json::json!(confidence);
-                Ok(Outcome::Ask("unsure", question, Some(suggestion)))
-            }
-            Asked::Refused => Ok(Outcome::Ask("refused", question, None)),
-            Asked::Invalid(_) => Ok(Outcome::Ask("invalid", question, None)),
-            Asked::Failed(crate::llm::CallError::Transient(err)) => {
-                let until = m.item.now + LLM_PAUSE;
-                *self
-                    .paused_until
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(until);
-                tracing::warn!(error = %err, %until, "Claude API not answering; pick_candidate calls paused");
-                Err(StageError::transient(format!("Claude API: {err}")))
-            }
-            Asked::Failed(err) => {
-                tracing::error!(%err, "Claude API call failed; the pick goes to a person");
-                let reason = match err {
-                    crate::llm::CallError::Unavailable(_) => "llm_unavailable",
-                    _ => "llm_error",
-                };
-                Ok(Outcome::Ask(reason, question, None))
-            }
+            Fell::Ask { reason, suggestion } => Ok(Outcome::Ask(reason, question, suggestion)),
         }
     }
 

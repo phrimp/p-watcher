@@ -607,6 +607,49 @@ linked duplicates.
 `trust` (`official`, `outlet`, `community`, `unknown`) for corroboration, and `scope`
 (`city` or `national`, default `national`) for the quality gate's out-of-scope rule.
 
+**Built so far (slice 2.9):** the `assemble` stage (resolved → assembled | in_review),
+`config/stories.yaml`, tables `stories` and `story_items`, and `pipeline.story_state(state,
+expires_at, at)`, which gives `closed` (it was resolving) or `expired` past the expiry. Per item:
+1. Every place it names (not `reference`) is outside the city: in no story
+   (`story_items.story_id` NULL, `not_in_city`).
+2. Candidates: stories of a compatible category (`incident` ↔ `traffic`), live at the
+   item's time (its published time, else fetched), with the item within the story
+   category's window of its first to last report, that share a place or have a point
+   within 300 m. An item with no place in the city (unresolved, reference only, Places
+   off) is compared with the city-wide stories (no place either) instead: the ECCO
+   closure has no place at all.
+3. Character-trigram Jaccard of the folded text against each candidate's latest 20
+   members; the best candidate only: at or above `same` it joins (`text`), below `new` it
+   founds a story, in between `same_story` decides for that pair. Bands: placed 0.30 /
+   0.12, city-wide 0.45 / 0.25 (measured on the corpus: unrelated items 0.18 median, 0.31
+   at the 99th percentile; posts of one story 0.2 to 0.66).
+4. `same_story`, in order: a remembered judgement (a rule of kind `judgement`, id
+   `judgement:<pair>`, made only from a person's answer); a person's answer to this item's
+   question (`review answer` with `{"answer": "same"}` or `{"answer": "different"}`, about
+   the story the question showed); the LLM's earlier answer for the pair (an example,
+   reused with no call); the LLM when llm.yaml has the task (prompt
+   `config/prompts/same_story/1.md`: the item and the story's latest 5 reports, masked);
+   else a person. The pair is the two folded texts' hashes (the item and the story's
+   closest member), so a replay asks nothing again.
+5. The story is worked out again from its members alone (the order they came in doesn't
+   matter): category and summary of the first, counts (`sources` = distinct sources,
+   `spread` = duplicate links), `confirmed_at` at the first report that brings a second
+   source or an official one, `updating` after it, `resolving` while its latest reports
+   all say `resolved` (since the first of them), and `expires_at` its category's lifetime
+   after the last report or after resolving started. A replayed item leaves its story
+   first (a story left empty is deleted).
+
+Items are assembled one at a time across workers (a transaction lock). The LLM's optional
+tasks (`pick_candidate`, `same_story`) share one fallback (`fallback.rs`: budget, pause after
+an outage, reasons for a person). Not yet: `expires_hint` (utilities and notices "until
+stated end" use their defaults), an item with a place joining a city-wide story (or the
+reverse), recorded real `same_story` answers, merging two stories a later report links,
+checking the next candidate when the best is judged different, and a held lock that
+waits on an LLM call (assembly calls are rare). Judgement rules, like aliases, are
+global and active from a person's answer, outside the learner's scope and audit (slice
+2.12). A `different` answer is kept as `founded|<who>` on the item that founds its own
+story.
+
 ### Signals
 
 - **Grid:** cells of 0.02°.

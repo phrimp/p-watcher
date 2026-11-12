@@ -16,6 +16,19 @@ use observe_pipeline::review;
 const DUC_NHUAN: &str = "tai-phuong-duc-nhuan-100261109115503285.htm";
 const CAN_THO: &str = "cao-toc-tu-tp-hcm-di-can-tho-dieu-chinh-giao-thong-trong-20-ngay-5142724.html";
 
+/// The configured pipeline with assembling let through: these items have no normalized
+/// text (they start at `understood`), and the tests are about how they get past resolve.
+fn through_resolve(config: &std::path::Path) -> Pipeline {
+    Pipeline::with_config(config)
+        .unwrap()
+        .replace(std::sync::Arc::new(observe_pipeline::stages::PassThrough::new(
+            "assemble",
+            observe_pipeline::State::Resolved,
+            observe_pipeline::State::Assembled,
+        )))
+        .unwrap()
+}
+
 /// A mention under test: place, role, district.
 type MentionSpec<'a> = (&'a str, &'a str, &'a str);
 
@@ -118,8 +131,7 @@ async fn places_that_their_candidates_agree_on_resolve_without_asking() {
         )],
     )
     .await;
-    Pipeline::with_config(&config)
-        .unwrap()
+    through_resolve(&config)
         .run_until_idle(&db.pipeline, &clock)
         .await
         .unwrap();
@@ -185,8 +197,7 @@ async fn a_place_the_candidates_dont_settle_is_picked_and_the_pick_answers_the_n
     let clock = FakeClock::at(soak_now() + chrono::Duration::days(2));
     let bridge: &[MentionSpec] = &[("cầu đi bộ Bạch Đằng - Thủ Thiêm", "site", "")];
     let ids = understood(&db, &clock, &[(DUC_NHUAN, bridge), (CAN_THO, bridge)]).await;
-    Pipeline::with_config(&config)
-        .unwrap()
+    through_resolve(&config)
         .run_until_idle(&db.pipeline, &clock)
         .await
         .unwrap();
@@ -246,8 +257,7 @@ async fn an_out_of_city_name_is_not_in_the_city_and_remembered_as_such() {
     let clock = FakeClock::at(soak_now() + chrono::Duration::days(2));
     let tho_quang: &[MentionSpec] = &[("âu thuyền Thọ Quang", "site", "")];
     let ids = understood(&db, &clock, &[(DUC_NHUAN, tho_quang), (CAN_THO, tho_quang)]).await;
-    Pipeline::with_config(&config)
-        .unwrap()
+    through_resolve(&config)
         .run_until_idle(&db.pipeline, &clock)
         .await
         .unwrap();
@@ -272,7 +282,7 @@ async fn without_the_llm_a_person_picks_and_the_item_goes_on() {
     let config = config_with_places("person", &places.url, None);
     let clock = FakeClock::at(soak_now());
     let ids = understood(&db, &clock, &[(DUC_NHUAN, &[("nút giao An Phú", "site", "")])]).await;
-    let pipeline = Pipeline::with_config(&config).unwrap();
+    let pipeline = through_resolve(&config);
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
 
     assert_eq!(state(&db, ids[0]).await, "in_review");
@@ -311,8 +321,7 @@ async fn without_the_llm_a_person_picks_and_the_item_goes_on() {
         .replace("OBSERVE_TEST_PLACES_KEY", "OBSERVE_TEST_NO_SUCH_KEY");
     std::fs::write(config.join("places.yaml"), yaml).unwrap();
     let searched = places.sent().len();
-    Pipeline::with_config(&config)
-        .unwrap()
+    through_resolve(&config)
         .run_until_idle(&db.pipeline, &clock)
         .await
         .unwrap();
@@ -342,8 +351,7 @@ async fn without_places_credentials_mentions_stay_unresolved_and_items_go_on() {
     std::fs::write(config.join("places.yaml"), yaml).unwrap();
     let clock = FakeClock::at(soak_now());
     let ids = understood(&db, &clock, &[(DUC_NHUAN, &[("Bến xe An Sương", "site", "")])]).await;
-    Pipeline::with_config(&config)
-        .unwrap()
+    through_resolve(&config)
         .run_until_idle(&db.pipeline, &clock)
         .await
         .unwrap();
@@ -366,7 +374,7 @@ async fn a_query_is_asked_once_and_an_empty_answer_again_a_day_later() {
     // unknown name is not a pin, nor proof that the place is elsewhere).
     let both: &[MentionSpec] = &[("chợ Bà Chiểu", "site", ""), ("phố Không Có", "site", "")];
     let ids = understood(&db, &clock, &[(DUC_NHUAN, both), (CAN_THO, both)]).await;
-    let pipeline = Pipeline::with_config(&config).unwrap();
+    let pipeline = through_resolve(&config);
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
     assert_eq!(places.sent().len(), 2);
     assert_eq!(

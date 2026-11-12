@@ -1,0 +1,42 @@
+# Story assembler settings (docs/specs/pipeline.md, "Story assembler"), read when the
+# pipeline workers start.
+version: 1
+
+# A live story is a candidate for an item when it shares a place with it (site, segment or
+# area) or has a point this close to one of its points.
+near_m: 300
+
+# Categories that may share a story besides each with itself.
+compatible:
+  - [incident, traffic]
+
+# The item must fall within this many hours of the story's reports (before its first or
+# after its last), by the story's category.
+window_hours:
+  incident: 6
+  traffic: 6
+  default: 24
+
+# Character-trigram similarity (Jaccard, folded text) of the item to the closest of the
+# story's latest `members_compared` items. At or above `same`: the same story; below
+# `new`: a new one; in between, `same_story` decides (the remembered judgement, the LLM,
+# else a person) for the best candidate only. Placed candidates already share a place, so
+# less text is needed; city-wide ones (no place on either side) only have the text.
+# Measured on the corpus (2026-11-12): unrelated items 0.18 median, 0.24 at the 90th
+# percentile, 0.31 at the 99th; posts of one story 0.2 to 0.66.
+similarity:
+  members_compared: 20
+  placed: {same: 0.30, new: 0.12}
+  city: {same: 0.45, new: 0.25}
+
+# How long a story stays live after its last report (or, once resolving, after the
+# report that said it was over), by its category. Minutes.
+lifetime_minutes:
+  incident: 180
+  traffic: 90
+  utilities: 720
+  notice: 4320
+  weather: 360
+  infrastructure: 4320
+  community: 1440
+  other: 1440

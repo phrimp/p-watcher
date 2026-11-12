@@ -56,3 +56,12 @@ tasks:
     max_tokens:
     prompt:
     confidence_threshold:
+  # Optional: the story assembler's judgement of whether a report belongs to a story when
+  # their texts are only partly alike. Without it, a person decides. The same fields;
+  # prompts in config/prompts/same_story/<prompt>.md.
+  same_story:
+    model:
+    effort:
+    max_tokens:
+    prompt:
+    confidence_threshold:
