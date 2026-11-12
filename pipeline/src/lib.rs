@@ -31,6 +31,7 @@ pub mod rule_store;
 pub mod rules;
 pub mod runner;
 pub mod schema;
+pub mod signals;
 pub mod sources;
 pub mod stage;
 pub mod stages;

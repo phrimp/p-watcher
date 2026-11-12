@@ -1,0 +1,30 @@
+# Signals settings (docs/specs/pipeline.md, "Signals"), read when the pipeline workers
+# start: heat per grid cell, hot areas, and hot_until for the sources linked to them.
+version: 1
+
+# How often the workers recompute heat and hot areas.
+interval_seconds: 60
+
+# Grid cells of this many degrees (0.02° ≈ 2.2 km).
+cell_degrees: 0.02
+
+# Heat: the sum of mention weights of placed mentions with these roles, of items from the
+# last window_minutes; an item's weight is split across its such mentions (1 / their number).
+window_minutes: 120
+roles: [site, segment_start, segment_end, area]
+
+# A cell is hot at heat >= heat, or at heat >= heat_with_sources from >= sources sources.
+hot:
+  heat: 3
+  heat_with_sources: 2
+  sources: 2
+
+# At most this many hot areas at once (the hottest).
+max_hot: 3
+
+# A hot cell stays hot this long after it last met the threshold (the cooling cycle).
+cooling_minutes: 30
+
+# A source is linked to a cell when it produced items placed in it within this many days;
+# linked sources get hot_until while the cell is hot.
+link_days: 7

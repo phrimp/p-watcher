@@ -663,6 +663,31 @@ story.
     it produced items placed in that cell within 7 days.
   - `context_requests` for items with `needs_location` (below).
 
+**Built so far (slice 2.10):** signals run in the workers every `interval_seconds` (with
+the full set of workers, not with `work --stage`), settings in `config/signals.yaml`, table
+`hot_areas`. A tick at `now`, in one transaction (serialized across workers):
+1. Heat per cell (`floor(lat / 0.02)`, `floor(lon / 0.02)`): each item past resolve
+   (`resolved`, `assembled`, `published`: one a replay sent back keeps its old mentions
+   until it is resolved again) whose time (published, else fetched) is in the 2 h before
+   `now` adds 1 / (its number of placed mentions with a counted role) per such mention, to
+   the cell of the mention's place (an area at its centre). Reference mentions, unresolved
+   ones and places outside the city count nothing and don't split the weight (the weight
+   is split over the places the item can be shown at).
+2. Qualifying: heat ≥ 3, or ≥ 2 from ≥ 2 sources.
+3. Hot: the hottest 3 among qualifying cells and cells still cooling. A qualifying hot cell
+   is hot until `now + 30 min` (the cooling cycle), a cooling one keeps its end, and one
+   pushed out of the hottest 3 ends now. A spell's `hot_since` lasts while the cell stays
+   hot without a gap.
+4. Each source with an item placed in a hot cell within 7 days gets `source_state.hot_until`
+   = the latest end of its hot cells; a source linked only to cells pushed out this tick
+   gets `now` (it stops polling faster). The pipeline may write that column but not read
+   it, so it sets the value it owns; only existing `source_state` rows (sources that ran
+   once) are updated. The hottest are ranked by heat alone, so a cooling cell can outrank a
+   newly qualifying cooler one.
+
+Not yet: the read model's `hot_areas` view (slice 2.11) and the context requests (block
+C).
+
 **Context requests** (`docs/specs/context-requests.md`): for an item the understanding
 marks `needs_location`, signals collects **targets** (the item's **context offers** from
 ingestion's platform module, and the links in its text), matches them against the
