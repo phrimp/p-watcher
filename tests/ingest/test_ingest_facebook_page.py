@@ -232,3 +232,37 @@ def test_page_without_a_label_has_no_author_label(ingest, tmp_path):
         "https://www.facebook.com/atgt.vhgt/posts/"
         "pfbid02Ek1JG96vmLpXSkUeXpKN2pvYeYvE3YuoHukcG3m5DAHP5ebqKi1AxrEYVAdEbWPyl",
     )
+
+
+def test_posts_in_the_library_shape_since_afe9492_ingest_like_the_older_shape(ingest, tmp_path):
+    # facebook-gql-scraper afe9492 dumps its pydantic post models: reactions as one
+    # reaction_count, photos and videos under media_posts (each with its media), a type, a
+    # feedback_id, and media posts as timeline entries of their own. The ids, texts and
+    # times are the recorded VTV24 post's; the new fields follow the library's models.
+    [recorded, *_] = committed_items("facebook_page-tintucvtv24-20261104")
+    photo = "https://scontent.fsgn2-1.fna.fbcdn.net/v/t39.30808-6/photo.jpg"
+    post = {
+        **{k: v for k, v in recorded.items() if k not in ("reactions", "attachments")},
+        "type": "post",
+        "feedback_id": "ZmVlZGJhY2s6cGZiaWQwMg==",
+        "reaction_count": 1250,
+        "comments_count": 86,
+        "share_count": 17,
+        "media_posts_count": 1,
+        "media_posts": [{"type": "media_post", "id": "1473668861635647",
+                         "media": {"type": "photo", "id": "1473668861635647", "image_url": photo}}],
+        "attachments": [{"type": "genericMediaExtLink", "id": "1", "web_link": "https://vtv.vn/a.htm"}],
+    }
+    media_post = {"type": "media_post", "id": "1473668861635999", "text": "Ảnh: hiện trường vụ cháy",
+                  "creation_time": recorded["creation_time"],
+                  "media": {"type": "video", "id": "9", "thumbnail_image_url": photo}}
+
+    result = run(ingest, VTV24, write_output(tmp_path / "new.jsonl", [post, media_post]))
+
+    assert (result.new, result.invalid) == (2, 0)
+    [row] = rows(ingest, VTV24, "external_id = %s", (recorded["id"],))
+    assert row["engagement"] == {"reactions": 1250, "comments": 86, "shares": 17}
+    assert row["media_urls"] == [photo]
+    assert row["text"] == " ".join(recorded["text"].split())
+    [video] = rows(ingest, VTV24, "external_id = %s", ("1473668861635999",))
+    assert (video["text"], video["media_urls"]) == ("Ảnh: hiện trường vụ cháy", [photo])

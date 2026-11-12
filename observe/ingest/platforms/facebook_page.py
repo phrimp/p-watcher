@@ -10,11 +10,17 @@ from the source's registry label, never from the item)::
       "creation_time": 1793862051,            # epoch seconds, or null
       "url": "https://web.facebook.com/...",  # or null
       "title": "...", "text": "...",          # each a string or null
-      "attachments": [{"type": "photo", "image_url": ...}, ...],   # optional
-      "share_count": 3, "comments_count": 12,                       # optional
-      "reactions": {"total": 140, "breakdown": [...]},              # optional
-      "reactors_visible": true                                      # optional
+      "attachments": [{"type": "genericMediaExtLink", "web_link": ...}, ...],  # optional
+      "media_posts": [{"media": {"type": "photo", "image_url": ...}, ...}],     # optional
+      "share_count": 3, "comments_count": 12, "reaction_count": 140,           # optional
+      "feedback_id": "...", "type": "post"                                     # optional
     }
+
+Since library commit afe9492 (2026-11-11) the post is the library's pydantic model dumped:
+photos and videos moved from ``attachments`` to ``media_posts`` (each with its ``media``),
+reactions are one ``reaction_count``, and a timeline entry may be a ``media_post`` (its own
+``media``). Payloads stored before carry ``reactions: {"total", "breakdown"}`` and photos in
+``attachments``; both shapes are read, so replay works over history.
 
 Only ``id`` is required: the recorded corpus captures carry ``id``, ``creation_time``,
 ``url``, ``title`` and ``text`` only (tests/ingest/facebook_captures.py).
@@ -24,10 +30,11 @@ Envelope mapping:
   library reports web.facebook.com), or ``https://www.facebook.com/<id>`` when missing.
 - ``title`` is the link-share headline the library calls title, ``text`` the post text;
   both whitespace-normalized (Facebook text is plain, not HTML).
-- ``engagement``: reactions ← reactions.total, comments ← comments_count,
+- ``engagement``: reactions ← reaction_count (older payloads: reactions.total), comments ← comments_count,
   shares ← share_count; a missing or unreadable count is left out. Facebook timelines
   expose no view count.
-- ``media_urls``: photo and generic-media images, video thumbnails, sticker images.
+- ``media_urls``: photo and generic-media images, video thumbnails, sticker images, from
+  ``attachments``, ``media_posts`` and a media post's own ``media``.
 - ``author_label`` is the source's label (null when the source has none).
 """
 
@@ -60,8 +67,15 @@ class PagePost:
 
 def raw_item(post_data: dict) -> dict:
     """The raw item the scraper writes for one timeline post's data (the library's
-    ``Post`` data dict): everything except the ``author`` block."""
-    return {k: v for k, v in post_data.items() if k != "author"}
+    ``Post`` data dict): everything except the ``author`` blocks (the post's and its media
+    posts')."""
+    item = {k: v for k, v in post_data.items() if k != "author"}
+    media_posts = item.get("media_posts")
+    if isinstance(media_posts, list):
+        item["media_posts"] = [
+            {k: v for k, v in mp.items() if k != "author"} if isinstance(mp, dict) else mp for mp in media_posts
+        ]
+    return item
 
 
 def parse(raw: object) -> list[PagePost]:
@@ -79,7 +93,7 @@ def parse(raw: object) -> list[PagePost]:
 
     reactions = raw.get("reactions")
     counts = {
-        "reactions": reactions.get("total") if isinstance(reactions, dict) else None,
+        "reactions": reactions.get("total") if isinstance(reactions, dict) else raw.get("reaction_count"),
         "comments": raw.get("comments_count"),
         "shares": raw.get("share_count"),
     }
@@ -92,7 +106,7 @@ def parse(raw: object) -> list[PagePost]:
             title=raw.get("title"),
             text=raw.get("text"),
             engagement=engagement,
-            media_urls=_media(raw.get("attachments")),
+            media_urls=_media(_media_entries(raw)),
         )
     ]
 
@@ -145,6 +159,18 @@ def _count(value: object) -> int | None:
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip())
     return None
+
+
+def _media_entries(raw: dict) -> list:
+    """Every attachment and media entry of a post, in either payload shape."""
+    entries: list = []
+    for key in ("attachments", "media_posts"):
+        value = raw.get(key)
+        if isinstance(value, list):
+            entries.extend(value)
+    entries.append(raw.get("media"))
+    # A media post's own media sits under "media" (a photo or video).
+    return [e.get("media") if isinstance(e, dict) and isinstance(e.get("media"), dict) else e for e in entries]
 
 
 def _media(attachments: object) -> tuple[str, ...]:

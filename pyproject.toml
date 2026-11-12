@@ -10,7 +10,7 @@ dependencies = [
     "pyyaml>=6.0",  # sources.yaml, corpus manifest, quality config
     # Pinned to the exact commit that was reviewed before handing it Facebook cookies.
     # Do not bump without re-reviewing: this code holds a logged-in session.
-    "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@c475eb4b75d18ea099aa63521f673d94a06195c5",
+    "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@afe9492e6e6d10855e48bc5d692490f08b861eca",
 ]
 
 [project.optional-dependencies]
