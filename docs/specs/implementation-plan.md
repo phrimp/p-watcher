@@ -108,8 +108,6 @@ becomes the next stage's test data, so the corpus grows with the system.
 | 1.5 | `facebook_page` platform + account pool (lease, budget, health) | recorded real page timelines ingest; leases never double-assign under parallel jobs; an expired-session exit marks the account dead |
 | 1.6 | Replay, payload retention, `status`, alerts | replay of a recorded source after a parser change versions only changed items; status shows the live soak state |
 | 1.7 | `facebook_group` and `web` (Scrapling, VOV Giao thông) platforms | recorded real group and web outputs ingest (local corpus for groups) |
-| 1.8 | Context offers, the resolver catalog and context jobs (`docs/specs/context-requests.md`): platform modules own their scraper spec and declare offers (`context_offers`), URL normalization, the catalog and resolver cron lines from the `context` section, the ledger's ingestion side (claim, answer, retry), the Job seam with source and context adapters, status and alerts; the `article` resolver | recorded feeds and timelines give the expected offers; the `context` section gives the expected catalog rows and lines; fake resolvers replaying recorded output give the right answers (resolved, unresolvable with reasons), retries, `failed` after 3 and fetch runs; recorded real article pages from each outlet give their main text under their item |
-| 1.9 | The `facebook` resolver: posts by URL, and comments after a live probe that the Facebook library can read them (and at what request cost) | recorded real comment and post output (local corpus) ingests under its item and answers its request; account requests are charged only when the resolver has work |
 
 **Exit criteria (72 h live run in the Compose stack, ≥ 10 real sources: RSS feeds, outlet and page sources, at least 1 group if accounts allow):**
 - ≥ 99% of due runs executed, and no overlapping runs for any source
@@ -148,11 +146,10 @@ items before place resolution and stories are built on top of it.
 | 2.7 | **`pipeline llm eval`** and the first live LLM check | an operator-run comparison of the `understand` prompt on the golden set with the live API reports accuracy, cost and latency, and the result is written up in the repo; prompt iterations are recorded as prompt versions (built 2026-11-11: `docs/evals/2026-11-11-baseline.md`; `understand/2` from `docs/understand-guide.md`; measured on unchecked labels, to measure again after the human check) |
 | 2.8 | Place resolver: Places adapter + record/replay, aliases, negative aliases, candidates to `pick_candidate` (LLM prompt and recordings) | recorded real Places answers resolve the tested places (An Sương, An Phú, Thủ Thiêm square and bridge, Hàng Xanh, Võ Chí Công…); Thọ Quang → not in the city; a chosen candidate becomes an alias example and the next identical mention needs no call (built 2026-11-11; see the pipeline spec's "Built so far (slice 2.8)") |
 | 2.9 | Story assembler: grouping, uncertain pairs to `same_story` (LLM prompt and recordings), lifecycle, corroboration with source trust | real multi-source stories (the ECCO closure, the An Phú posts) group correctly; official-source confirmation works; a remembered judgement answers the same pair without a call (built 2026-11-12 with the LLM's answers from a stand-in: recordings of real `same_story` answers still to capture; see the pipeline spec's "Built so far (slice 2.9)") |
-| 2.10 | Signals: heat with split weights, hot areas, `hot_until`, context requests into the ledger (`comment_requests` becomes `context_requests`; `docs/specs/context-requests.md`) | replayed soak data produces the expected heat; `hot_until` reaches source state; unplaced items' targets (offers and links in the text) are matched against the catalog and requested per resolver by the policy (the most specific resolver, policy-listed only, caps, comments from 3), each target's fate recorded (`no_resolver`, `not_in_policy`, `cap`, `too_old`, `below_hint`) |
+| 2.10 | Signals: heat with split weights, hot areas, `hot_until` | replayed soak data produces the expected heat; `hot_until` reaches source state |
 | 2.11 | Read model publisher: versioned views, scrubbing (patterns plus the LLM's person-name spans) | views match hand-checked expectations for a soak sample; phone numbers, plates and names from real ads and posts never appear |
 | 2.12 | Learning loop: learner with the LLM's `write_rule`, validator with the golden set, shadow, approval (`pipeline rules`), audit, demotion | on replayed real examples, rules are proposed by the LLM, validated, shadowed, approved and audited per the pipeline spec; a rule that drops below 90% precision is demoted |
 | 2.13 | Batch replays through the Message Batches API | a replay of a soak day's `understand` work runs as a batch, its results land as decisions with the same validation, and its cost is about half the live cost in `llm_calls` |
-| 2.14 | Answer intake (`docs/specs/context-requests.md`): resolved answers attach their contexts and the item is understood again (`understand/3`); links in contexts start a follow-up round within `max_depth`; an item whose round brings nothing settles as unplaced; every answer acknowledged | recorded real articles for soak RSS items without a place get the item placed; a link in a context gives one more round and no more at depth 1; an all-unresolvable round settles the item, never asked again; contexts never enter a story, heat or view; a replay uses the stored contexts without fetching |
 
 **Real data per slice:** the stage-1 soak inbox; the golden set (335 items, to be
 human-checked before 2.7); recorded real Places responses; **recorded real Claude API
@@ -173,6 +170,28 @@ the items are public (outlets and pages) or kept in the local corpus otherwise.
 - checking the Console organization's data-retention settings before posts are sent (before 2.6)
 - the human check of the golden set (before 2.7)
 - the approach for detecting private names: the LLM's person-name spans are the plan (confirm before 2.11)
+
+### Context requests (ingestion and pipeline together)
+
+**Goal:** an item with no place gets more context (comments, the linked article, a linked
+post) and is understood again with it, or settles as unplaced with the reason
+(`docs/specs/context-requests.md`).
+
+**Why a block of its own:** the work spans both programs: offers, the resolver catalog and
+resolvers in ingestion; targets, policy, answer intake and re-understanding in the
+pipeline. Each slice below cuts through both, so it is tested end to end, from a request to
+its acknowledged answer, rather than one side against an imagined other.
+
+**Order:** after pipeline 2.10. Each slice leaves the loop working end to end for what it
+covers.
+
+**Slices:**
+
+| # | Slice | Done when |
+|---|---|---|
+| C.1 | The loop with a stand-in resolver: the ledger (`comment_requests` becomes `context_requests`, grants), the resolver catalog published by cron sync from the `context` section, URL normalization (one shared case table for Python and Rust), context offers from the platform modules (which also take over the scraper spec from the job runner), the Job seam with source and context adapters, the pipeline's targets, catalog matching, policy and round-0 requests, answer intake (resolved: attach and understand again with `understand/3`; unresolvable: settle), acknowledgement, status and alerts | soak items without a place and recorded offers get requests per resolver with each target's fate recorded; a fake resolver's recorded answers come back as attached contexts (seen in the stand-in Claude's request) or a settled item, every answer acknowledged and never asked again; retries end `failed` after 3; contexts never enter a story, heat or view |
+| C.2 | The `article` resolver, and follow-up rounds (links in contexts, within `max_depth`) | recorded real article pages from each outlet give their main text; soak RSS items without a place are placed from their articles; a link in a context gives one more round and no more at depth 1 |
+| C.3 | The `facebook` resolver: a post's comments and posts by link (library `afe9492`, checked live 2026-11-12: comments about 4 requests per post) | recorded real comment and post output (local corpus) ingests under its item and answers its request; account requests are charged only when the resolver has work; a Facebook post without a place gets placed from its comments in a replayed sample |
 
 ### Stage 3: Read data server (Go)
 

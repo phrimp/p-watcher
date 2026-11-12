@@ -291,8 +291,7 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
   - a post's top-level comments: up to 50, most relevant first, with reaction counts
   - a Facebook post URL: that post, through the leased account
 
-  Reading comments with the Facebook library is **not yet verified**: a live probe comes
-  before its slice. Until then the resolver answers `comments` targets `unsupported`.
+  Both work with the library at `afe9492` (checked live 2026-11-12).
 - **Status and alerts:** per resolver, requests by state, the oldest open age,
   unacknowledged answers, and answers over 24 h by outcome and reason. Alerts on 3 failed
   context runs in a row.
@@ -340,19 +339,20 @@ change.
 
 ### Plan
 
-- **Ingestion 1.8:**
-  - platform modules own their scraper spec and gain offers (`context_offers`)
+A block of its own in the implementation plan ("Context requests"), after pipeline 2.10,
+each slice cutting through ingestion and the pipeline so it is tested end to end:
+- **C.1:** the loop with a stand-in resolver:
+  - the ledger
+  - the catalog
   - URL normalization
-  - the resolver catalog published by cron sync
-  - the ledger's ingestion side
-  - the Job seam with source and context adapters
+  - offers
+  - the Job seam
+  - targets, matching, policy and round 0
+  - answer intake, settling and acknowledgement
+  - `understand/3`
   - status and alerts
-  - the `article` resolver
-- **Ingestion 1.9:** the `facebook` resolver (post URLs; comments after the live probe).
-- **Pipeline 2.10:** targets (offers and text links), catalog matching, the policy, round 0
-  requests.
-- **Pipeline 2.14:** answer intake, settling, follow-up rounds, re-understanding,
-  `understand/3`.
+- **C.2:** the `article` resolver and follow-up rounds.
+- **C.3:** the `facebook` resolver: comments and posts by link.
 
 ## Testing Decisions
 
@@ -416,8 +416,9 @@ change.
 
 ## Further Notes
 
-- **To verify before the `facebook` resolver:** whether facebook-gql-scraper fetches a
-  post's comments and a post by URL, at what request cost, and in which order.
+- **Checked live 2026-11-12 (library `afe9492`):** facebook-gql-scraper reads a post's
+  comments (about 4 requests per post; 7 of a post's 35 came back, the first page or
+  Facebook's "most relevant": C.3 checks paging) and a post by link (4 requests).
 - **To measure once live:**
   - targets by match: which resolver, or `no_resolver` (which link hosts would be worth a
     new resolver)
