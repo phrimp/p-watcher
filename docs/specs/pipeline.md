@@ -663,24 +663,13 @@ story.
     it produced items placed in that cell within 7 days.
   - `context_requests` for items with `needs_location` (below).
 
-**Context requests:** an item the understanding says needs a location asks ingestion for
-more context about it, of each kind its source can give. Comments are one kind; a source
-without comments gets another kind or nothing:
-
-| Kind | Sources (platform) | Asked when | What ingestion stores |
-|---|---|---|---|
-| `comments` | `facebook_page`, `facebook_group` | `comments_count ≥ 3` (fewer is rarely worth the account requests) | the comments, as `comment` items under the post |
-| `article` | `rss` (the feed carries a summary); a post whose attachment links an article | always | the linked page's text, as an `article` item under the item |
-
-- The kinds a platform offers are a table in `config/signals.yaml`, not guessed per
-  item; a platform with no kind (`web` pages already read in full) gets no request, and
-  the item stays unplaced.
-- At most one open request per item and kind; a done request isn't asked again for the same
-  item version.
-- When the context arrives (an inbox item whose parent is the item), the item is replayed
-  from `understand` with its context, which may name the place.
-- Ingestion fetches each kind with its own fetcher, under the same budgets as its sources;
-  a kind with no fetcher yet only queues (the queue size shows in `observe-status`).
+**Context requests** (`docs/specs/context-requests.md`): for an item the understanding
+marks `needs_location`, signals writes one request per kind its source's platform offers
+(`comments` for Facebook posts with 3+ comments, `article` for RSS items and posts that
+share a link; none for `web`), within an age limit and a daily cap per kind. Ingestion's
+context jobs fetch them into the inbox as items under the parent; the pipeline attaches
+those as the parent's **context** (never items of their own: no story, heat or view) and
+understands the parent again with it (`understand/3`).
 
 ### Read model publisher
 

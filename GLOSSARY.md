@@ -100,7 +100,9 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Signals**: the pipeline module that computes heat and hot areas. It's the only module that writes back to ingestion (`hot_until`, context requests).
 
-**Context request**: the pipeline asking ingestion for more about an item that has no location, of a kind its source can give: the comments under a post, the full article behind a feed's summary. A source that can give nothing more gets none.
+**Context request**: the pipeline asking ingestion for more about an item that has no location, of a kind its source can give: the comments under a post, the full article behind a feed's summary. A source that can give nothing more gets none. The fetched comments or article are the item's **context**: stored in the inbox under it, used to understand it, never an item of their own.
+
+**Context job**: the ingestion cron job, one per kind, that fetches open context requests through a context scraper.
 
 **Read model publisher**: removes personal data and writes the versioned views the Go server reads.
 

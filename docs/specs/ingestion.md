@@ -180,6 +180,7 @@ in `sources.yaml`. Nothing downstream changes.
   - Items whose payload retention already removed are reported as skipped, not as errors. Envelopes the parser now rejects become ingest errors without a run id.
 - **Payload retention** (`observe-retention`, `observe/ingest/retention.py`): nulls `payload` on rows whose `first_seen_at` is more than 30 days old, and `raw_content` on ingest errors whose `created_at` is, in batches. Cron sync writes its daily line (`17 3 * * *`) into the managed block. The block hash covers the commands as well as the YAML, so a block from an older version of the tool is rewritten.
 - **Status** (`observe-status`, `observe/ingest/status.py`): reads source state, fetch runs and accounts, and prints health. Per source: last run, last success, consecutive failures, next due time, last error, outcome counts and account requests over 24 hours. Per account: state, requests in the current hour window out of the budget in force (marked while on the fallback budget), last ok. Queue sizes (open context requests, per kind) and open alerts.
+- **Context jobs** (`docs/specs/context-requests.md`): one cron line per kind from a `context` section of `sources.yaml`; the job runner's context mode takes a batch of open requests of its kind, leases an account when the kind needs one, runs a context scraper (the scraper contract with `--input` of requests in place of `--ref`/`--cursor`), ingests what it finds as items under the parent, and closes or retries each request. Fetch runs and alerts as for sources (subject `context.<kind>`).
 - **Alerts** (`observe/ingest/alerts.py`, table `ingest.alerts`): 3 failed runs in a row for a source, or an account turning `dead`. The job runner checks after every run, and so does status. A new condition opens one alert row and logs one JSON line to stderr (`{"alert", "subject", "raised_at", "detail"}`). It's not repeated while open, and it's cleared when the condition ends (a successful run, a re-registered account). Push notifications come later.
 
 ### Envelope (version 1)
@@ -222,7 +223,7 @@ Fields:
   - Columns: id, source id, started at, finished at, scraper exit code, items seen / new / versioned / invalid, error, account requests used (null for runs without an account).
   - Outcome is one of `ok`, `partial`, `failed`, `skipped_locked`, `skipped_no_account`.
 - **`alerts`**: kind (`source_failing` / `account_dead`), subject (source id or `platform/label`), raised at, cleared at, detail. At most one open alert per kind and subject.
-- **`context_requests`**: the queue of requests for more context about an item (item, kind `comments` or `article`, requested at, done at), at most one open per item and kind. The pipeline fills it (pipeline spec, "Context requests": which kinds, for which items); each kind's fetcher reads its own kind and stores what it finds as inbox items under the parent item. Replaces `comment_requests` (empty, renamed by migration in slice 2.10).
+- **`context_requests`**: requests for more about an item: item version, kind (`comments` | `article`), target URL, requested at, attempts, last error, done at, outcome (`found` | `nothing` | `gone` | `failed`); one per item version and kind. The pipeline inserts; the context jobs read and close them. Replaces `comment_requests` (empty; migrated in slice 2.10). Which items, which kinds, and the context jobs: `docs/specs/context-requests.md`.
 
 ### Behaviour
 
@@ -257,7 +258,7 @@ Fields:
 
 ## Out of Scope
 
-- **The pipeline:** review and place extraction, geocoding, mentions, stories, hot-area computation (writing `hot_until`), the comment-request rule, and the read model. That's a separate spec.
+- **The pipeline:** review and place extraction, geocoding, mentions, stories, hot-area computation (writing `hot_until`), which items get context requests (`docs/specs/context-requests.md`), and the read model. That's a separate spec.
 - **The Go data-access server** and its interface for mobile and web.
 - **The map page and mobile app.**
 - **LLM extraction and ML scoring.**
