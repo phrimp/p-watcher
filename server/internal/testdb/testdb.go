@@ -266,6 +266,22 @@ func lines(path string, each func(line []byte) error) error {
 // inbox rows the foreign keys need are stood in from the published items, without text.
 func (d *DB) LoadSnapshot(t testing.TB, name string) Manifest {
 	t.Helper()
+	return d.load(t, name, nil)
+}
+
+// LoadSnapshotAt loads the snapshot shifted by (now - asOf) instead, so the read views
+// work out liveness at `asOf` (before the capture): the stories first seen by then and not
+// expired then. It is no full rewind: a story keeps its capture-time state, last update
+// and expiry, its sources, places and segment may come from items published after `asOf`,
+// and the manifest's counts are the capture's. Tests that use it pick stories whose rows
+// didn't change after `asOf`.
+func (d *DB) LoadSnapshotAt(t testing.TB, name string, asOf time.Time) Manifest {
+	t.Helper()
+	return d.load(t, name, &asOf)
+}
+
+func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
+	t.Helper()
 	ctx := context.Background()
 	root := filepath.Join(CorpusDir(), "snapshots", name)
 	manifest, err := readManifest(filepath.Join(root, "snapshot.yaml"))
@@ -324,7 +340,11 @@ func (d *DB) LoadSnapshot(t testing.TB, name string) Manifest {
 	if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
 		t.Fatalf("now: %v", err)
 	}
-	shift := fmt.Sprintf("%d microseconds", now.Sub(manifest.CapturedAt).Microseconds())
+	at := manifest.CapturedAt
+	if asOf != nil {
+		at = *asOf
+	}
+	shift := fmt.Sprintf("%d microseconds", now.Sub(at).Microseconds())
 	for _, table := range shiftedTables {
 		schema, name, _ := strings.Cut(table, ".")
 		rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns

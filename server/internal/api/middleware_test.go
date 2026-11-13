@@ -26,7 +26,7 @@ func logLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 
 func TestAPanicIsAnUnavailableErrorAndIsLoggedWithTheRequest(t *testing.T) {
 	var buf bytes.Buffer
-	s := &server{log: slog.New(slog.NewJSONHandler(&buf, nil)), paths: map[string]bool{}}
+	s := &server{log: slog.New(slog.NewJSONHandler(&buf, nil))}
 	h := s.logged(s.recovered(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })))
 
 	rec := httptest.NewRecorder()
@@ -50,7 +50,7 @@ func TestAPanicIsAnUnavailableErrorAndIsLoggedWithTheRequest(t *testing.T) {
 
 func TestAPanicAfterTheResponseBeganCutsTheConnectionAndIsStillLogged(t *testing.T) {
 	var buf bytes.Buffer
-	s := &server{log: slog.New(slog.NewJSONHandler(&buf, nil)), paths: map[string]bool{}}
+	s := &server{log: slog.New(slog.NewJSONHandler(&buf, nil))}
 	h := s.logged(s.recovered(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		panic("late")

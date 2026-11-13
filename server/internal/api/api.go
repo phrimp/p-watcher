@@ -63,31 +63,33 @@ var readViews = []string{
 type server struct {
 	db  Querier
 	log *slog.Logger
-	// paths are the routes' paths: another method on one of them is a bad request, any
-	// other path is not found.
-	paths map[string]bool
 }
 
 // New is the server's handler: every route, behind the request log and panic recovery.
 func New(db Querier, log *slog.Logger) http.Handler {
-	s := &server{db: db, log: log, paths: map[string]bool{}}
+	s := &server{db: db, log: log}
 	mux := http.NewServeMux()
 	s.route(mux, "GET", "/v1/health", s.health)
 	s.route(mux, "GET", "/v1/map", s.mapArea)
-	mux.HandleFunc("/", s.fallback)
+	s.route(mux, "GET", "/v1/near", s.near)
+	s.route(mux, "GET", "/v1/places/{id}", s.placeDetail)
+	s.route(mux, "GET", "/v1/stories/{id}", s.storyDetail)
+	mux.HandleFunc("/", s.notFound)
 	return s.logged(s.recovered(mux))
 }
 
+// route registers h for method and path, and the same path with any other method as a
+// bad request (405): the method's pattern is the more specific, so it wins for its method.
 func (s *server) route(mux *http.ServeMux, method, path string, h http.HandlerFunc) {
-	s.paths[path] = true
 	mux.HandleFunc(method+" "+path, h)
+	mux.HandleFunc(path, s.methodNotAllowed)
 }
 
-func (s *server) fallback(w http.ResponseWriter, r *http.Request) {
-	if s.paths[r.URL.Path] {
-		writeError(w, s.log, http.StatusMethodNotAllowed, CodeBadRequest, fmt.Sprintf("%s is not allowed here", r.Method))
-		return
-	}
+func (s *server) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	writeError(w, s.log, http.StatusMethodNotAllowed, CodeBadRequest, fmt.Sprintf("%s is not allowed here", r.Method))
+}
+
+func (s *server) notFound(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, s.log, http.StatusNotFound, CodeNotFound, "no such path")
 }
 

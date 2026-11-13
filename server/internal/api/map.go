@@ -66,15 +66,9 @@ func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 	} else if area > ClusterAboveKm2 {
 		m.clusters = true
 	}
-	if c := q.Get("categories"); c != "" {
-		for _, name := range strings.Split(c, ",") {
-			name = strings.TrimSpace(name)
-			if !known(name) {
-				return m, &badRequest{CodeBadRequest,
-					fmt.Sprintf("unknown category %q (%s)", name, strings.Join(categories[:], ", "))}
-			}
-			m.categories = append(m.categories, name)
-		}
+	var bad *badRequest
+	if m.categories, bad = parseCategories(q); bad != nil {
+		return m, bad
 	}
 	if s := q.Get("since"); s != "" {
 		at, err := time.Parse(time.RFC3339, s)
@@ -94,6 +88,24 @@ func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 		}
 	}
 	return m, nil
+}
+
+// parseCategories reads the optional `categories` filter (nil: every category).
+func parseCategories(q url.Values) ([]string, *badRequest) {
+	c := q.Get("categories")
+	if c == "" {
+		return nil, nil
+	}
+	var names []string
+	for _, name := range strings.Split(c, ",") {
+		name = strings.TrimSpace(name)
+		if !known(name) {
+			return nil, &badRequest{CodeBadRequest,
+				fmt.Sprintf("unknown category %q (%s)", name, strings.Join(categories[:], ", "))}
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // known: the category is one of the read model's.

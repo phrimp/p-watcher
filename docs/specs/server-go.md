@@ -124,6 +124,47 @@ model.
     outside 0–22 is `bad_request`;
   - queries are bounded at 3 s, and a failure is `unavailable` (503), logged.
 
+### Near a spot, place and story (slice 3.3)
+
+- **The story object:** every answer below uses the same story object:
+  - `story_id`, `category`, `state`, `summary`;
+  - the times `first_seen`, `last_updated` and `expires_at`;
+  - the counts `sources`, `official` and `spread`;
+  - `places`: each with `place_id`, `role`, `kind`, `name`, `address`, `point` [lng, lat]
+    and `radius_m`;
+  - `segment`: a GeoJSON line, or null;
+  - `links`: the sources, each with title, url, label and time.
+- **Near a spot:** `GET /v1/near?lat=&lng=[&radius=m][&categories=a,b][&limit=n]`
+  returns `{"stories": [...]}`.
+  - It holds the live stories with a place within the radius, or a segment passing
+    within it.
+  - An area's distance is to its edge: its distance minus its radius, never below 0.
+  - Each story carries `distance_m`, its nearest place or segment.
+  - **Order:** newest first (`last_updated`), then nearest.
+  - **Limits:**
+    - the radius defaults to 500 m and may go up to 2,000 m;
+    - `limit` defaults to 50 and may go up to 100;
+    - anything else is `bad_request`.
+- **Place detail:** `GET /v1/places/{id}` returns `{"place": {...,
+  "live_stories": n}, "stories": [...]}`.
+  - The stories are its live stories, newest first, at most 100; `live_stories` counts
+    them all.
+  - Both come from one query, so they always agree.
+  - A place with no live story is `not_found`.
+- **Story detail:** `GET /v1/stories/{id}` returns `{"story": {...}, "history": [{"kind",
+  "at"}]}`.
+  - The history is the story's changes (new, updated, removed) from
+    `story_changes_v1`, oldest first. The read model doesn't record the state at each
+    change, so the history gives kinds and times, not states.
+  - A story not live is `not_found`; an id that isn't a number is `bad_request`.
+- **Live places once per query:** the live places are read once per query (a
+  materialized CTE).
+  - The view works out every live story, so it is never called per row.
+  - Even so, each request works out the live stories about twice: the places view, and
+    the stories view itself.
+  - The short cache (3.6) is what bounds this under load.
+- **Other methods:** any method but GET on a route's path is `bad_request` (405).
+
 ### Database role
 
 - The server logs in as `observe_server`, a member of `read_reader`, created by `db-init`.
@@ -221,6 +262,24 @@ model.
   - **City-wide box:** gives clusters covering all 31 places, with 14 in the central
     cell.
   - **Bad queries:** each gets its code.
+
+- **Built so far (slice 3.3):** near a spot, place and story detail, tested on the
+  snapshot:
+  - **An Phú:** its two stories expired before capture, so the loader loads the
+    snapshot as of 2026-11-10 12:00 UTC (`LoadSnapshotAt`). Within 2 km there are its
+    two interchange stories, newest first (116, then 72).
+  - **What "as of" means:** the views work out liveness at that time. It is no full
+    rewind: a story keeps its capture-time state, last update and expiry, and its
+    sources and places may come from later items. These two stories' rows didn't change
+    after.
+  - **The Bến Thành metro station:** 248 (Thủ Thiêm's area, 25 m away), then 223 and
+    182, with radius, category and limit checks.
+  - **Hàng Xanh**, the plan's other spot, has no story in the soak: no item placed
+    there.
+  - **A segment:** halfway along the river bank, 325 m from both ends, a 200 m radius
+    still finds story 123 by its line.
+  - **Place and story detail** give their sources, history and segment, with
+    `not_found` for an unknown place and an expired story.
 
 ## Out of Scope
 
