@@ -1,0 +1,190 @@
+# Spec: Go data-access server (how it is built)
+
+The system spec (`docs/specs/system.md`, "Go data-access server") fixes **what** the server
+does: its `/v1` HTTP interface, limits, auth, caching, error codes and role. This spec fixes
+**how** it is built: program, packages, libraries, containers, tests and the real data they
+run on. Slices are in `docs/specs/implementation-plan.md` (stage 3). Decided 2026-11-13: the
+standard library plus pgx; the read-model snapshot committed to the corpus; slice by slice
+from 3.1.
+
+## Problem Statement
+
+Clients need a small, fast, read-only HTTP server over the published read model. It must
+never see more than the `read` schema, must behave the same in development, tests and
+production (containers only), and must be tested on the real read model, not invented rows.
+
+## Solution
+
+One Go module (`server/`), one static binary (`observe-server`) on a distroless image, the
+standard library for HTTP, routing and JSON logs, and pgx for Postgres. Every handler reads
+`read.*_v1` views with parameterized queries; all city logic stays in the pipeline's views.
+Tests call the server over HTTP against the test stack's Postgres, loaded with a snapshot of
+the real read model whose times are shifted to the moment of the test.
+
+## User Stories
+
+1. As a client developer, I want every response to be JSON with a stable error code, so that my app handles failures the same way everywhere.
+2. As an operator, I want a health endpoint that says whether the database and read model are reachable, so that the container's health and the proxy can rely on it.
+3. As an operator, I want the server to log one JSON line per request (method, path, status, duration, request id), so that I can read traffic and failures with `docker compose logs`.
+4. As an operator, I want the server to connect as its own login role that can only read the `read` schema, so that a server bug can't reach pipeline internals or raw posts.
+5. As an operator, I want every database session of the server read-only, so that even a mistake in a query can't write.
+6. As an operator, I want the server's configuration from environment variables and its password from a mounted secret file, so that nothing secret is in the image or repo.
+7. As an operator, I want the server to stop cleanly on SIGTERM, finishing requests in hand, so that deploys don't cut responses.
+8. As a developer, I want the server's tests to run on a snapshot of the real read model, so that queries are checked on real places and stories.
+9. As a developer, I want the snapshot's times shifted to the test's own now, so that the views (which compute liveness from now()) show what they showed at capture.
+10. As a developer, I want a fresh database per test from a migrated template, so that tests run in parallel and never see each other's rows.
+11. As a developer, I want the Go toolchain, module cache and build cache in containers and volumes, so that no host Go is needed and rebuilds stay fast.
+12. As the data owner, I want the committed snapshot to hold only what the read views can show, so that no raw post or private name enters the repo.
+
+## Implementation Decisions
+
+### Program and packages
+
+- `server/cmd/observe-server`: `serve` (the default) and `health` (the container health
+  check: a GET of its own `/v1/health`, exit 0 on 200).
+- `server/internal/config`: the settings from the environment, checked at start.
+  - `OBSERVE_SERVER_ADDR` (default `:8080`)
+  - `DATABASE_SERVER_URL` (required; the login role `observe_server`)
+  - `DATABASE_SERVER_PASSWORD_FILE` (optional; the mounted secret)
+  - `OBSERVE_SERVER_DB_CONNS` (default 8)
+- `server/internal/db`: the pool. Every session is read-only
+  (`default_transaction_read_only`), with a statement timeout so one slow query can't hold
+  a connection.
+- `server/internal/api`: the HTTP handler. It holds the routes, the error format, the
+  request log and panic recovery, and later each query. Handlers take a small `Querier`
+  interface (pgx's pool satisfies it).
+- `server/internal/testdb` (tests only): a template database migrated with dbmate, one
+  copy per test, the server's login role, and the snapshot loader.
+
+### Libraries
+
+- **The standard library:**
+  - `net/http`, with method and path patterns
+  - `log/slog` for JSON logs
+  - `encoding/json`
+- **`github.com/jackc/pgx/v5`** (pool, typed rows). This is the one outside dependency,
+  pinned in `go.mod`/`go.sum`.
+- No router, ORM or middleware framework. CORS, rate limits, ETags and the short cache
+  (3.6) are small handlers of our own.
+
+### Interface rules shared by every slice
+
+- **Errors:** `{"error": {"code": "<code>", "message": "<for people>"}}`.
+  - The codes are those of the system spec: `bad_request`, `area_too_large`, `not_found`,
+    `unauthorized`, `rate_limited`, `unavailable`.
+  - An unknown path is `not_found` (404).
+  - A known path with another method is `bad_request` (405).
+  - A panic or a database failure is `unavailable` (500 or 503), with the cause logged and
+    never sent.
+- **Health** (`GET /v1/health`, no key):
+  - 200 `{"status": "ok", "database": "ok"}` when the database answers and the read views
+    exist;
+  - otherwise 503 `{"status": "unavailable", "database": "unavailable"}`.
+- **Headers:**
+  - `Content-Type: application/json; charset=utf-8`
+  - `X-Content-Type-Options: nosniff`
+  - a request id (`X-Request-Id`, taken from the proxy when it sends one), logged with
+    the request.
+
+### Database role
+
+- The server logs in as `observe_server`, a member of `read_reader`, created by `db-init`.
+- `read_reader` has SELECT on the `read` schema only.
+  - It holds EXECUTE on the pipeline's `*_at(at)` functions the views are built on, so
+    the views can call them.
+  - It has no usage of the `pipeline` schema, so it can't call them directly, at another
+    time. A test checks this.
+  - Handlers use only the views.
+- Writing is refused twice:
+  - the role has no write grant, nor CREATE on any schema, even in a transaction that
+    asks to write;
+  - and every session is read-only.
+
+### Containers
+
+- `server/Dockerfile`, with three stages:
+  - **`dev`:** Go 1.27 pinned by digest, plus dbmate, for tests and `go mod tidy`.
+  - **`build`:** a static binary (`CGO_ENABLED=0`).
+  - **`runtime`:** distroless static, nonroot, pinned by digest.
+- **The `server` service:**
+  - networks `data` and `edge`; no host port (the proxy comes later);
+  - its password as a secret;
+  - read-only, all capabilities dropped;
+  - a health check through `observe-server health`.
+- **`test-go` in the test stack** runs `gofmt -l` (must be empty), `go vet`, and
+  `go test ./...`. The module and build caches live in named volumes outside the stack.
+- **Make targets:**
+  - `make test` runs it with the others;
+  - `make test-go G=<go test args>` runs it alone;
+  - `make go-tidy` updates `go.mod`/`go.sum` in a container, and `make go-fmt` formats;
+  - `make server-up` builds and starts the server.
+
+### Snapshot
+
+- **Capture:** `make read-snapshot DATE=<yyyymmdd>` (`scripts/read-snapshot.sh`; psql
+  inside the postgres container) writes `corpus/snapshots/read-<date>/`:
+  - **What it holds:** only what the views show, column by column, read in one
+    repeatable-read transaction:
+    - the published items: story, link title, url, label, time; the summary only on each
+      story's first item (the one the views show); source and trust (the table's own
+      checks);
+    - their stories: category, state, times, counts (never their own summary);
+    - the mentions that place a story (resolved, not a reference): item, role, place;
+    - those places: kind, point, radius, name, address;
+    - the hot areas and story changes;
+    - a `snapshot.yaml` with the capture time and the views' row counts at capture.
+  - **Checked before committing:** every summary, title and label is scanned for
+    phones, plates and emails, and the community summaries are read for private names.
+    Anything doubtful goes to the local corpus instead.
+- **Load:** the loader (Go tests) works in four steps:
+  - stands in minimal inbox and state rows for the foreign keys (no text), from the
+    published items;
+  - inserts the rows with `jsonb_populate_record`, filling the columns left out with
+    neutral values;
+  - shifts every timestamp column of the loaded tables by (now − captured_at);
+  - the views then give `snapshot.yaml`'s counts.
+
+## Testing Decisions
+
+- **Main seam:** HTTP against a real Postgres + PostGIS in the test stack, as the system
+  spec agreed. A test starts the handler on `httptest`, connected as the server's login
+  role, and checks only what a client sees (status, JSON, headers).
+- **Real data:** the committed snapshot (`corpus/snapshots/read-20261113`, captured from
+  the live read model on 2026-11-13). Expected values are checked by hand against it.
+- **Role isolation** is tested through the login role itself:
+  - reading `read` works;
+  - reading `pipeline` or `ingest` tables is refused;
+  - writing is refused.
+- **No mocks of the database.** A database that can't be reached is a real closed port.
+- **Prior art:**
+  - the Rust pipeline's test harness (`pipeline/tests/common`): a template per binary,
+    a copy per test, role pools;
+  - its stand-ins on local ports.
+
+- **Not tested in 3.1:**
+  - SIGTERM handling;
+  - the real `observe_server` role made by `db-init`. Tests make `observe_server_test`
+    the same way, as a login member of `read_reader`; the live server checked
+    `observe_server` on 2026-11-13.
+- **Networks:**
+  - containers.md puts every part that talks to Postgres on `data`, so the server shares
+    `data` with `ingest-cron`. Its story 29 ("a network without the scrapers'
+    internet-facing jobs") holds only for `edge`;
+  - neither network is internal yet.
+
+  Both are to settle with the proxy and the hosting decision.
+
+## Out of Scope
+
+- The proxy with TLS and the hosting provider (before the stage 3 exit run).
+- Response compression (the proxy's job).
+- A dependency audit tool for Go (govulncheck): to add with 3.6, before the server faces
+  clients.
+
+## Further Notes
+
+- **Built so far (slice 3.1):** the skeleton above:
+  - config, the read-only pool, health, the error format, request logs and panic
+    recovery, graceful shutdown;
+  - the image, the `server` service, the Go test stack;
+  - the snapshot, captured and committed, with its loader.

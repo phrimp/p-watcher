@@ -199,7 +199,7 @@ covers.
 
 | # | Slice | Done when |
 |---|---|---|
-| 3.1 | Server skeleton: configuration, read-only role, health, error format, structured logs | it connects with the server role, can't read outside `read`, and health reports the database |
+| 3.1 | Server skeleton: configuration, read-only role, health, error format, structured logs | it connects with the server role, can't read outside `read`, and health reports the database (built 2026-11-13 with the read-model snapshot `corpus/snapshots/read-20261113`; see `docs/specs/server-go.md`) |
 | 3.2 | Map area (bbox, categories, since) with grid clustering for large boxes | the real snapshot returns the expected places and clusters for central and city-wide boxes |
 | 3.3 | Near a spot; place detail; story detail | "near a spot" at real tested places (Hàng Xanh, An Phú) returns their real stories, newest first |
 | 3.4 | City feed with cursor paging; hot areas | paging through the real feed returns every item exactly once |

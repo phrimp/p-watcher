@@ -1,0 +1,9 @@
+# The read-model snapshot (scripts/read-snapshot.sh). A loader shifts every time by
+# (its now - captured_at), so the views give what they gave at capture.
+captured_at: "2026-11-13T02:24:48Z"
+views_at_capture:
+  live_stories: 65
+  live_places: 31
+  city_feed: 44
+  hot_areas: 0
+  story_changes: 494

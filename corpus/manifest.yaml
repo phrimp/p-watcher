@@ -325,3 +325,42 @@ fixtures:
     path: articles/sggp-post880242.html
     source: {name: sggp, url: "https://www.sggp.org.vn/bat-2-doi-tuong-trong-vu-dam-chet-nguoi-sau-mau-thuan-an-nhau-post880242.html"}
     quirks: [body in div.article__body (itemprop articleBody), time zone written +0700 without a colon]
+  # --- Read-model snapshot (docs/specs/server-go.md, "Snapshot"): the rows behind the read
+  # views on 2026-11-13, published ones only, column by column only what the views show
+  # (scripts/read-snapshot.sh, one repeatable-read transaction). Public outlets and pages,
+  # already scrubbed by the publisher; the community summaries were read for private names
+  # before committing (none: only public figures from public pages). The loader stands in
+  # inbox rows without text, fills the columns left out, and shifts times to the test's now.
+  - &snapshot
+    id: snapshot-read-20261113-snapshot
+    kind: recording
+    path: snapshots/read-20261113/snapshot.yaml
+    platform: read_model
+    source: {name: observe read model, url: "https://localhost/read-model"}
+    captured_at: "2026-11-13T02:24:48Z"
+    privacy: public
+    quirks: ["capture time and the read views' row counts at capture (65 live stories, 31 places, 44 city feed, 0 hot areas, 494 changes)"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-published-items
+    path: snapshots/read-20261113/published_items.jsonl
+    quirks: ["314 published items: story, link title (outlets and official only), url, label, time; the summary only on each story's first item (the one the views show), blank on the others"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-stories
+    path: snapshots/read-20261113/stories.jsonl
+    quirks: ["240 stories with published items: category, state, times, counts; never their own summary"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-mentions
+    path: snapshots/read-20261113/mentions.jsonl
+    quirks: ["136 mentions that place a story (resolved, not a reference): item, role, place id; no text"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-places
+    path: snapshots/read-20261113/places.jsonl
+    quirks: ["79 places those mentions name: kind, point, radius, name, address"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-hot-areas
+    path: snapshots/read-20261113/hot_areas.jsonl
+    quirks: ["empty at capture: no area was hot"]
+  - <<: *snapshot
+    id: snapshot-read-20261113-story-changes
+    path: snapshots/read-20261113/story_changes.jsonl
+    quirks: ["319 recorded changes (new / updated / removed)"]

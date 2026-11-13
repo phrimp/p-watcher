@@ -1,0 +1,3 @@
+# Allow-list for server/Dockerfile: only the server's sources reach the build.
+*
+!server/

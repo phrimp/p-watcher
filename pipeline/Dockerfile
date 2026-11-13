@@ -23,7 +23,7 @@ RUN mkdir -p /cache/cargo-home /cache/target && chmod 1777 /cache /cache/cargo-h
 WORKDIR /src/pipeline
 
 FROM toolchain AS dev
-COPY --from=ghcr.io/amacneil/dbmate:2.26.0 /usr/local/bin/dbmate /usr/local/bin/dbmate
+COPY --from=ghcr.io/amacneil/dbmate:2.26.0@sha256:a01a59fe617277caf1cb69249c4e51965521eb9181824161d1f80176c465e52f /usr/local/bin/dbmate /usr/local/bin/dbmate
 # git: cargo-deny clones the RustSec advisory database (cached in the cargo-home volume).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \

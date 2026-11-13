@@ -43,7 +43,7 @@ RUN pip install --no-deps /tmp/src
 FROM deps AS dev
 COPY requirements-dev.lock /tmp/requirements-dev.lock
 RUN pip install --no-deps -r /tmp/requirements-dev.lock && pip check
-COPY --from=ghcr.io/amacneil/dbmate:2.26.0 /usr/local/bin/dbmate /usr/local/bin/dbmate
+COPY --from=ghcr.io/amacneil/dbmate:2.26.0@sha256:a01a59fe617277caf1cb69249c4e51965521eb9181824161d1f80176c465e52f /usr/local/bin/dbmate /usr/local/bin/dbmate
 COPY pyproject.toml /tmp/src/pyproject.toml
 COPY observe /tmp/src/observe
 RUN pip install --no-deps /tmp/src && rm -rf /tmp/src

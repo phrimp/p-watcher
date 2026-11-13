@@ -74,7 +74,39 @@ services:
       postgres:
         condition: service_healthy
 
+  # The Go server's checks (docs/specs/server-go.md, "Containers"): format, vet, tests.
+  # Sources read-only; the module and build caches in a named volume outside the stack.
+  test-go:
+    image: observe-go-dev:local
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: dev
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    working_dir: /src/server
+    command: ["sh", "-c", "mkdir -p /cache/gotmp && unformatted=$$(gofmt -l .); if [ -n \"$$unformatted\" ]; then echo \"gofmt: $$unformatted\"; exit 1; fi; go vet ./... && go test $${GO_TEST_ARGS:-./...}"]
+    environment:
+      HOME: /tmp
+      # Test binaries run from Go's work dir: not /tmp, a tmpfs mounted noexec.
+      GOTMPDIR: /cache/gotmp
+      OBSERVE_MIGRATIONS_DIR: /src/db/migrations
+      OBSERVE_CORPUS_DIR: /src/corpus
+    volumes:
+      - ./server:/src/server:ro
+      - ./db:/src/db:ro
+      - ./corpus:/src/corpus:ro
+      - go-cache:/cache
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
+  go-cache:
+    name: observe-go-cache
+    external: true
   rust-cargo-home:
     name: observe-rust-cargo-home
     external: true

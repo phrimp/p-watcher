@@ -13,7 +13,7 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust rust-volumes rust-lock rust-fmt smoke ops-check lock
+.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust test-go go-tidy go-fmt server-up read-snapshot rust-volumes rust-lock rust-fmt smoke ops-check lock
 
 ## Build the images.
 build:
@@ -84,7 +84,7 @@ restore:
 	$(if $(filter observe,$(DB)),$(COMPOSE) run --rm db-init)
 
 ## Run every test (Python and Rust), each in a throwaway stack with a unique name.
-test: test-python test-rust
+test: test-python test-rust test-go
 
 # Runs $(1) in a throwaway test stack, removed afterwards with its own volumes.
 define in_test_stack
@@ -96,7 +96,7 @@ define in_test_stack
 endef
 
 ## The Python tests. One file: make test-python T=path
-# compose.test.yaml declares the Rust cache volumes as external: they must exist for any test run.
+# compose.test.yaml declares the Rust and Go cache volumes as external: they must exist for any test run.
 test-python: rust-volumes
 	$(call in_test_stack,$$compose run --rm --build test python -m pytest -q -p no:cacheprovider $(T))
 
@@ -104,10 +104,39 @@ test-python: rust-volumes
 test-rust: rust-volumes
 	$(call in_test_stack,$$compose run --rm --build -e RUST_TEST_ARGS="$(R)" test-rust)
 
-# The cargo registry and target dir: named volumes outside the test stacks, kept between runs.
+## The Go server's format check, vet and tests. Some tests: make test-go G="-run Health ./internal/api"
+test-go: rust-volumes
+	$(call in_test_stack,$$compose run --rm --build -e GO_TEST_ARGS="$(G)" test-go)
+
+# The cargo registry and target dir, and the Go module and build caches: named volumes
+# outside the test stacks, kept between runs (every test stack declares them all).
 rust-volumes:
 	@docker volume inspect observe-rust-cargo-home >/dev/null 2>&1 || docker volume create observe-rust-cargo-home >/dev/null
 	@docker volume inspect observe-rust-target >/dev/null 2>&1 || docker volume create observe-rust-target >/dev/null
+	@docker volume inspect observe-go-cache >/dev/null 2>&1 || docker volume create observe-go-cache >/dev/null
+
+# go in the Go dev image on the working tree's server/ (writable): go.mod and go.sum, formatting.
+GO_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -e GOFLAGS=-mod=mod \
+	-v observe-go-cache:/cache -v $(CURDIR)/server:/src/server -w /src/server observe-go-dev:local
+
+## Update server/go.mod and go.sum from the imports, in a container.
+go-tidy: rust-volumes
+	docker compose $(TEST_COMPOSE_FILES) build test-go
+	$(GO_RUN) go mod tidy
+
+## Format the Go sources in place, in a container.
+go-fmt: rust-volumes
+	docker compose $(TEST_COMPOSE_FILES) build test-go
+	$(GO_RUN) gofmt -w .
+
+## Start the Go data-access server (built from the working tree).
+server-up:
+	$(COMPOSE) up -d --wait --build server
+
+## Capture the read-model snapshot for the server's tests: make read-snapshot DATE=yyyymmdd
+read-snapshot:
+	@test -n "$(DATE)" || { echo "make read-snapshot DATE=yyyymmdd"; exit 2; }
+	COMPOSE="$(COMPOSE)" scripts/read-snapshot.sh corpus/snapshots/read-$(DATE)
 
 # cargo in the rust dev image on the working tree's pipeline/ (writable): lock file, formatting.
 RUST_RUN = docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -e CARGO_HOME=/cache/cargo-home \

@@ -260,6 +260,39 @@ services:
       - {type: bind, source: ./corpus, target: /app/corpus, read_only: true}
       - {type: bind, source: ./docs/evals, target: /app/reports}
 
+  # The Go data-access server (docs/specs/server-go.md): read-only HTTP JSON over the read
+  # views, as observe_server (read_reader: the read schema only). No host port: the proxy
+  # (later) publishes it on the edge network.
+  server:
+    image: ${OBSERVE_SERVER_IMAGE:-observe-server:local}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: runtime
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    networks: [data, edge]
+    secrets: [observe_server_password]
+    environment:
+      OBSERVE_SERVER_ADDR: ":8080"
+      DATABASE_SERVER_URL: postgres://observe_server@postgres:5432/observe?sslmode=disable
+      DATABASE_SERVER_PASSWORD_FILE: /run/secrets/observe_server_password
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/observe-server", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 25s
+    mem_limit: 256m
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
   # A dump a night into the backups volume, 14 days kept: see db/backup.sh. Dumps as the
   # superuser, since it reads every schema and role grant. pg_dump comes from the same image
   # as the server, so their versions always match.
