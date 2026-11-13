@@ -116,7 +116,7 @@ Services:
 | `pipeline` (stage 2) | Rust stage workers (`observe-pipeline work`) | long-running |
 | `pipeline-ops` (stage 2) | pipeline operator commands from the same image (`make pipeline CMD=...`) | on demand (`compose run`) |
 | `server` (stage 3) | Go data-access server | long-running |
-| `proxy` (stage 3) | reverse proxy with TLS | long-running |
+| `proxy` (production) | nginx: reverse proxy with TLS (decided 2026-11-13; set up when moving to production, not before stage 4) | long-running |
 | `web` (stage 4) | website | long-running |
 
 **Commands:** a thin `Makefile` wraps Compose (`make up`, `make test`, `make ops

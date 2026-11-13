@@ -213,6 +213,8 @@ covers.
 - the interface documented for client developers
 
 **Blocking decision:** the hosting provider for the first deploy (before the exit run).
+The TLS proxy is nginx (decided 2026-11-13), set up when moving to production; stage 4
+starts without it.
 
 ### Stage 4: Client side
 
