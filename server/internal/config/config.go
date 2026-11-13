@@ -183,7 +183,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("apps", apps), slog.Any("origins", c.Access.Origins),
 		slog.Int("per_key_per_minute", c.Access.PerKeyPerMinute),
 		slog.Int("per_address_per_minute", c.Access.PerAddressPerMinute),
-		slog.Duration("cache_ttl", c.Access.CacheTTL), slog.Any("trusted_proxies", c.Access.TrustedProxies))
+		slog.String("cache_ttl", c.Access.CacheTTL.String()), slog.Any("trusted_proxies", c.Access.TrustedProxies))
 }
 
 // FromEnv is Load on the process environment and file system.
