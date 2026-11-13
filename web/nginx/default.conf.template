@@ -1,0 +1,49 @@
+# The website (docs/specs/web.md, "Serving"): the built site, and /v1 forwarded to the Go
+# server with the API key added here, so the key never reaches browsers. The entrypoint
+# fills in ${OBSERVE_WEB_UPSTREAM} and ${OBSERVE_WEB_API_KEY} (only variables it is given).
+server {
+    listen 8080;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    # Post text is only ever inserted as text; the policy forbids inline scripts besides.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self' blob:; child-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location /v1/ {
+        proxy_pass ${OBSERVE_WEB_UPSTREAM};
+        proxy_set_header X-Api-Key "${OBSERVE_WEB_API_KEY}";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header Host $host;
+        proxy_read_timeout 15s;
+    }
+
+    # Hashed file names: kept a year.
+    location /assets/ {
+        # nginx's MIME table has no .mjs (MapLibre's worker): a module worker must come as
+        # JavaScript, or browsers refuse it (nosniff). The rest of this block applies too.
+        location ~ \.mjs$ {
+            default_type text/javascript;
+        }
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header Content-Security-Policy "default-src 'self'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+    }
+
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self' blob:; child-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+    }
+}

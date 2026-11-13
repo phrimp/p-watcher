@@ -8,6 +8,11 @@ services:
     ports:
       - "127.0.0.1:${OBSERVE_DB_PORT-54329}:5432"
 
+  # The website on loopback: http://127.0.0.1:8088 (OBSERVE_WEB_PORT picks another).
+  web:
+    ports:
+      - "127.0.0.1:${OBSERVE_WEB_PORT-8088}:8080"
+
   ingest-cron:
     environment:
       PYTHONPATH: /app

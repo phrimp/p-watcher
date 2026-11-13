@@ -103,6 +103,126 @@ services:
       postgres:
         condition: service_healthy
 
+  # The website's checks without a browser (docs/specs/web.md, "Testing"): types, unit
+  # tests, the dependency audit (moderate and worse), the guard against setting markup, and
+  # the build.
+  test-web-unit:
+    image: observe-web-dev:local
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: dev
+    command:
+      - sh
+      - -c
+      - >-
+        npx svelte-check --fail-on-warnings && npx vitest run && npm audit --audit-level=moderate &&
+        if grep -rnE '\{@html|setHTML|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.write|srcdoc|DOMParser' src; then
+        echo 'post text must be set as text, never as markup'; exit 1; fi && npm run build
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/npm
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data]
+
+  # The website end to end: the snapshot seeded into a database, the Go server on it, the
+  # nginx site in front, and Playwright's browser against the site.
+  e2e-seed:
+    image: observe-go-dev:local
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: dev
+    user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
+    working_dir: /src/server
+    command: ["sh", "-c", "mkdir -p /cache/gotmp && go run ./cmd/observe-testdata seed --database e2e --snapshot /src/corpus/snapshots/read-20261113 --role observe_server_e2e --password e2e"]
+    environment:
+      HOME: /tmp
+      GOTMPDIR: /cache/gotmp
+      OBSERVE_MIGRATIONS_DIR: /src/db/migrations
+    volumes:
+      - ./server:/src/server:ro
+      - ./db:/src/db:ro
+      - ./corpus:/src/corpus:ro
+      - go-cache:/cache
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  e2e-server:
+    image: observe-server:local
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: runtime
+    read_only: true
+    cap_drop: [ALL]
+    networks: [data]
+    environment:
+      DATABASE_SERVER_URL: postgres://observe_server_e2e:e2e@postgres:5432/e2e?sslmode=disable
+      # The hash of e2e-key-not-a-secret, the key the e2e site adds.
+      OBSERVE_SERVER_API_KEYS: web=4287142eba09bb63b7aa1f85df9fd789c5c7c4f1acd66a8b7d031280828f2a3d
+      OBSERVE_SERVER_RATE_PER_KEY: "100000"
+      OBSERVE_SERVER_RATE_PER_ADDRESS: "100000"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/observe-server", "health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      e2e-seed:
+        condition: service_completed_successfully
+
+  e2e-web:
+    image: observe-web:local
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: runtime
+    read_only: true
+    # nginx (uid 101) writes its config from the template here.
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
+    cap_drop: [ALL]
+    networks: [data]
+    environment:
+      OBSERVE_WEB_UPSTREAM: http://e2e-server:8080
+      OBSERVE_WEB_API_KEY: e2e-key-not-a-secret
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      e2e-server:
+        condition: service_healthy
+
+  test-web-e2e:
+    image: observe-web-e2e:local
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: e2e
+    command: ["npx", "playwright", "test"]
+    environment:
+      HOME: /tmp
+      OBSERVE_WEB_URL: http://e2e-web:8080
+    # Chromium needs a bigger /dev/shm than Docker's 64 MB.
+    shm_size: 1gb
+    networks: [data]
+    depends_on:
+      e2e-web:
+        condition: service_healthy
+
+# Test stacks get an edge range of their own: the live stack's is fixed (compose.yaml).
+networks:
+  edge:
+    ipam: !reset {}
+
 volumes:
   go-cache:
     name: observe-go-cache

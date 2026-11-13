@@ -286,7 +286,9 @@ services:
       # No keys: every data request is unauthorized.
       OBSERVE_SERVER_API_KEYS: ${OBSERVE_SERVER_API_KEYS:-}
       OBSERVE_SERVER_CORS_ORIGINS: ${OBSERVE_SERVER_CORS_ORIGINS:-}
-      OBSERVE_SERVER_TRUSTED_PROXIES: ${OBSERVE_SERVER_TRUSTED_PROXIES:-}
+      # The web container's nginx (its fixed address on edge, below), whose X-Forwarded-For
+      # names the visitor, so limits count per visitor, not per nginx.
+      OBSERVE_SERVER_TRUSTED_PROXIES: ${OBSERVE_SERVER_TRUSTED_PROXIES:-172.30.231.10/32}
       OBSERVE_SERVER_RATE_PER_KEY: ${OBSERVE_SERVER_RATE_PER_KEY:-600}
       OBSERVE_SERVER_RATE_PER_ADDRESS: ${OBSERVE_SERVER_RATE_PER_ADDRESS:-120}
       OBSERVE_SERVER_CACHE_SECONDS: ${OBSERVE_SERVER_CACHE_SECONDS:-20}
@@ -301,6 +303,40 @@ services:
     depends_on:
       db-init:
         condition: service_completed_successfully
+
+  # The website (docs/specs/web.md): nginx serving the built site and forwarding /v1 to the
+  # Go server, adding the API key (OBSERVE_WEB_API_KEY in .env: the key itself, made with
+  # observe-server new-key), so the key never reaches browsers. No host port here: the dev
+  # overlay publishes it on loopback; production's TLS nginx comes later.
+  web:
+    image: ${OBSERVE_WEB_IMAGE:-observe-web:local}
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    read_only: true
+    # nginx (uid 101) writes its config from the template here.
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    networks:
+      edge:
+        ipv4_address: 172.30.231.10
+    environment:
+      OBSERVE_WEB_UPSTREAM: http://server:8080
+      OBSERVE_WEB_API_KEY: ${OBSERVE_WEB_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    mem_limit: 64m
+    depends_on:
+      server:
+        condition: service_healthy
 
   # A dump a night into the backups volume, 14 days kept: see db/backup.sh. Dumps as the
   # superuser, since it reads every schema and role grant. pg_dump comes from the same image
@@ -335,7 +371,12 @@ services:
 
 networks:
   data:
+  # A fixed range, so the web container has a fixed address the server trusts
+  # (OBSERVE_SERVER_TRUSTED_PROXIES).
   edge:
+    ipam:
+      config:
+        - subnet: 172.30.231.0/24
 
 volumes:
   pgdata:

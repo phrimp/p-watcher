@@ -13,7 +13,7 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust test-go go-tidy go-fmt server-up read-snapshot rust-volumes rust-lock rust-fmt smoke ops-check lock
+.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust test-go test-web web-lock web-up go-tidy go-fmt server-up read-snapshot rust-volumes rust-lock rust-fmt smoke ops-check lock
 
 ## Build the images.
 build:
@@ -84,7 +84,7 @@ restore:
 	$(if $(filter observe,$(DB)),$(COMPOSE) run --rm db-init)
 
 ## Run every test (Python and Rust), each in a throwaway stack with a unique name.
-test: test-python test-rust test-go
+test: test-python test-rust test-go test-web
 
 # Runs $(1) in a throwaway test stack, removed afterwards with its own volumes.
 define in_test_stack
@@ -103,6 +103,17 @@ test-python: rust-volumes
 ## The Rust pipeline's format check, lints and tests. Some tests: make test-rust R=name_filter
 test-rust: rust-volumes
 	$(call in_test_stack,$$compose run --rm --build -e RUST_TEST_ARGS="$(R)" test-rust)
+
+## The website: types, unit tests, audit, build; then the browser tests end to end (the
+## snapshot seeded, the Go server on it, nginx in front). Some browser tests: make test-web W="-g Bến"
+test-web: rust-volumes
+	$(call in_test_stack,$$compose run --rm --build test-web-unit && $$compose run --rm --build test-web-e2e $(if $(W),npx playwright test $(W)))
+
+## Update web/package-lock.json from web/package.json, in a container.
+web-lock:
+	docker run --rm --user $(OBSERVE_UID):$(OBSERVE_GID) -e HOME=/tmp -e npm_config_cache=/tmp/npm \
+		-v $(CURDIR)/web:/src/web -w /src/web node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee \
+		npm install --package-lock-only --ignore-scripts
 
 ## The Go server's format check, vet and tests. Some tests: make test-go G="-run Health ./internal/api"
 test-go: rust-volumes
@@ -128,6 +139,10 @@ go-tidy: rust-volumes
 go-fmt: rust-volumes
 	docker compose $(TEST_COMPOSE_FILES) build test-go
 	$(GO_RUN) gofmt -w .
+
+## Start the website (and the server it needs), built from the working tree.
+web-up:
+	$(COMPOSE) up -d --wait --build web
 
 ## Start the Go data-access server (built from the working tree).
 server-up:

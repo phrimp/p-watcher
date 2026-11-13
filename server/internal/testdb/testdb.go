@@ -282,20 +282,29 @@ func (d *DB) LoadSnapshotAt(t testing.TB, name string, asOf time.Time) Manifest 
 
 func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 	t.Helper()
-	ctx := context.Background()
-	root := filepath.Join(CorpusDir(), "snapshots", name)
+	manifest, err := Load(context.Background(), d.Admin, filepath.Join(CorpusDir(), "snapshots", name), asOf)
+	if err != nil {
+		t.Fatalf("snapshot %s: %v", name, err)
+	}
+	return manifest
+}
+
+// Load loads the snapshot in `root` into the database `admin` (a superuser) reaches: as at
+// capture, or as of `asOf` (see LoadSnapshotAt), in one transaction. Outside tests, the
+// end-to-end stack's seeding (cmd/observe-testdata) uses it.
+func Load(ctx context.Context, admin *pgxpool.Pool, root string, asOf *time.Time) (_ Manifest, err error) {
 	manifest, err := readManifest(filepath.Join(root, "snapshot.yaml"))
 	if err != nil {
-		t.Fatalf("snapshot manifest: %v", err)
+		return Manifest{}, fmt.Errorf("manifest: %w", err)
 	}
-	tx, err := d.Admin.Begin(ctx)
+	tx, err := admin.Begin(ctx)
 	if err != nil {
-		t.Fatalf("begin: %v", err)
+		return Manifest{}, fmt.Errorf("begin: %w", err)
 	}
 	defer func() {
 		// After a commit this is a no-op; after a failure it undoes the half-load.
-		if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
-			t.Logf("rollback: %v", err)
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("rollback: %w", rbErr))
 		}
 	}()
 	err = lines(filepath.Join(root, "published_items.jsonl"), func(line []byte) error {
@@ -322,7 +331,7 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 		return err
 	})
 	if err != nil {
-		t.Fatalf("snapshot items: %v", err)
+		return Manifest{}, fmt.Errorf("items: %w", err)
 	}
 	for _, s := range snapshotTables {
 		// Every statement names both parameters (a fill may use neither): their types are then known.
@@ -333,19 +342,19 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 			return err
 		})
 		if err != nil {
-			t.Fatalf("snapshot %s: %v", s.file, err)
+			return Manifest{}, fmt.Errorf("%s: %w", s.file, err)
 		}
 	}
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
-		t.Fatalf("now: %v", err)
+		return Manifest{}, fmt.Errorf("now: %w", err)
 	}
 	at := manifest.CapturedAt
 	if asOf != nil {
 		at = *asOf
 	}
 	if err := shiftTimes(ctx, tx, now.Sub(at)); err != nil {
-		t.Fatalf("shifting the snapshot's times: %v", err)
+		return Manifest{}, fmt.Errorf("shifting the times: %w", err)
 	}
 	// The rows came with their ids: the sequences move past them, so later writes (a test's
 	// own) get new ones, as on the live database.
@@ -353,13 +362,13 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 		if _, err := tx.Exec(ctx, fmt.Sprintf(
 			`SELECT setval(pg_get_serial_sequence('%s', 'id'), greatest((SELECT max(id) FROM %s), 1))`, table, table),
 		); err != nil {
-			t.Fatalf("sequence of %s: %v", table, err)
+			return Manifest{}, fmt.Errorf("sequence of %s: %w", table, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		t.Fatalf("commit: %v", err)
+		return Manifest{}, fmt.Errorf("commit: %w", err)
 	}
-	return manifest
+	return manifest, nil
 }
 
 // shiftTimes moves every timestamp of the snapshot's tables by `by`.

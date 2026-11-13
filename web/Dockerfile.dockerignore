@@ -1,0 +1,7 @@
+# Allow-list for web/Dockerfile: only the website reaches the build.
+*
+!web/
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report

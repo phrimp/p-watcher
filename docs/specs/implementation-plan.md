@@ -222,7 +222,7 @@ starts without it.
 
 | # | Slice | Done when |
 |---|---|---|
-| 4.1 | Website map on the Go server: pins and clusters, segments, areas, category filters, story popups with sources, city feed panel, "tap a spot" | browser tests against the server on the real snapshot render the expected stories for the tested places; post text is never inserted as HTML |
+| 4.1 | Website map on the Go server: pins and clusters, segments, areas, category filters, story popups with sources, city feed panel, "tap a spot" | browser tests against the server on the real snapshot render the expected stories for the tested places; post text is never inserted as HTML (built 2026-11-13: OSM tiles for now, Svelte, nginx in front, Vietnamese and English; see `docs/specs/web.md`) |
 | 4.2 | Website sync with "changes since"; freshness shown per story | new stories from a running pipeline appear without a page reload |
 | 4.3 | Field test: team members use the website in real places | they report whether "tap a spot" shows useful, current information; issues are logged against stages 1–3 |
 | 4.4 | Mobile app (after 4.3): the same queries, the chosen framework | the same real-snapshot scenarios pass on device or emulator |
@@ -233,7 +233,7 @@ starts without it.
 - for mobile, the same scenarios pass on device
 
 **Blocking decisions:**
-- the map tiles: Google Maps (required by Google's terms for Places results shown publicly) or OSM for internal testing only (before 4.1)
+- ~~the map tiles~~ decided 2026-11-13: OSM for internal testing and the field test, Google Maps (required by Google's terms for Places results shown publicly) before any public launch
 - the mobile framework (before 4.4)
 
 ## Testing Decisions
