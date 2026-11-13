@@ -158,10 +158,10 @@ type featureCollection struct {
 const mapCTE = `
 WITH box AS (SELECT ST_MakeEnvelope($3, $4, $5, $6, 4326) AS g),
 stories AS (
-    SELECT story_id, category, state, summary, last_updated, places, segment FROM read.live_stories_v1
+    SELECT story_id, category, state, summary, last_updated, expires_at, places, segment FROM read.live_stories_v1
      WHERE ($1::text[] IS NULL OR category = ANY($1)) AND ($2::timestamptz IS NULL OR last_updated >= $2)),
 placed AS (
-    SELECT DISTINCT p.place_id, s.story_id, s.category, s.state, s.summary, s.last_updated
+    SELECT DISTINCT p.place_id, s.story_id, s.category, s.state, s.summary, s.last_updated, s.expires_at
       FROM stories s, jsonb_to_recordset(s.places) AS p(place_id text, role text)),
 -- A place in the box: its point inside it (a flat test, as the box is drawn), or, for an
 -- area, its radius reaching into it.
@@ -219,7 +219,8 @@ place AS (
            jsonb_build_object('type', 'place', 'place_id', l.place_id, 'kind', l.kind, 'radius_m', l.radius_m,
                'name', l.name, 'address', l.address, 'story_count', count(*),
                'stories', to_jsonb((array_agg(jsonb_build_object('story_id', x.story_id, 'category', x.category,
-                                       'state', x.state, 'summary', x.summary, 'last_updated', x.last_updated)
+                                       'state', x.state, 'summary', x.summary, 'last_updated', x.last_updated,
+                                       'expires_at', x.expires_at)
                                    ORDER BY x.last_updated DESC, x.story_id DESC))[1:$7])) AS properties
       FROM inbox l JOIN placed x ON x.place_id = l.place_id
      GROUP BY l.place_id, l.kind, l.geom, l.radius_m, l.name, l.address
@@ -227,7 +228,8 @@ place AS (
 segment AS (
     SELECT s.last_updated AS newest, s.story_id::text AS id, ST_AsGeoJSON(s.segment, 6) AS geometry,
            jsonb_build_object('type', 'segment', 'story_id', s.story_id, 'category', s.category,
-               'state', s.state, 'summary', s.summary, 'last_updated', s.last_updated) AS properties
+               'state', s.state, 'summary', s.summary, 'last_updated', s.last_updated,
+               'expires_at', s.expires_at) AS properties
       FROM stories s, box WHERE s.segment IS NOT NULL AND ST_Intersects(s.segment, box.g))
 SELECT part, geometry, properties
   FROM (SELECT 0 AS part, newest, id, geometry, properties FROM place

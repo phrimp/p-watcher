@@ -106,7 +106,8 @@ model.
 - **Places mode:**
   - **Place features:** a point, with `type: place`, `place_id`, `kind` (point or area),
     `radius_m` (areas), `name`, `address`, `story_count`, and `stories`: the 5 newest,
-    each with id, category, state, summary and last update.
+    each with id, category, state, summary, last update and expiry (`expires_at`, for
+    clients to drop it in time; segments carry it too).
   - **Which places:**
     - a point inside the box, tested flat as the box is drawn;
     - or an area whose radius reaches into it.
@@ -188,6 +189,39 @@ model.
     cells.
   - Cells carry no id: the read view gives only their geometry. To decide if clients
     need to follow a cell across answers.
+
+### Changes since (slice 3.5)
+
+`GET /v1/changes[?cursor=c][&limit=n]` returns `{"changes": [...], "next_cursor": "...",
+"more": bool, "reset": bool}`.
+
+- **Without a cursor:** no changes, only where they start: the last change past any open
+  gap (below). A client takes one *before* it loads, so nothing changed during the load
+  is lost. It may be given changes it already has, which is harmless.
+- **With one:** the stories changed after it, from `story_changes_v1`'s recorded changes,
+  a page of `limit` changes at a time (default 50, at most 100). `more` says another page
+  waits.
+  - Each changed story comes once per answer, oldest change first, as `removed` (no
+    longer live), or `new` / `updated` with the story object as it is now.
+  - A story may come again in a later answer. Applying changes is idempotent, so that is
+    harmless, and clients treat new and updated alike.
+- **Expiries** aren't recorded changes. Clients drop a story once its `expires_at` has
+  passed, as the read model's design says; the map's story briefs carry `expires_at`
+  for this.
+- **The cursor:** opaque, `c1:<change id>:<issued unix seconds>` in base64url.
+  - Ids give the order, but a transaction holding a lower id can commit after a higher
+    one is read, and a change's time isn't its commit time. So the cursor stops at a gap
+    in the ids:
+    - the changes past the gap are given, and given again next time;
+    - `more` is false while held;
+    - a gap whose next change is over 10 minutes old is taken as a rolled-back write,
+      and passed.
+  - These cursors get `reset: true` with a fresh cursor (reload):
+    - one issued more than 7 days (less an hour) ago: the kept changes may not reach it;
+    - one past the highest change (after a restore).
+  - A malformed or future-dated cursor is `bad_request`.
+- **Cost:** each poll works out the live stories and places. The short cache (3.6) is
+  what bounds this.
 
 ### Database role
 
@@ -315,6 +349,20 @@ model.
     The cells' shape is checked with one scenario row: the Hàng Xanh cell of the
     signals test (slice 2.10). Its polygon is 106.70–106.72 × 10.80–10.82, by hand,
     with a cooling cell beside it and box filtering.
+
+- **Built so far (slice 3.5):** changes since, tested on the snapshot.
+  - **A day's replay:** a client loads the whole city as of 2026-11-12 02:24 UTC (the
+    feed, and the map in 36 tiles of 0.15°: 62 stories). A day then passes in the
+    database (`testdb.Advance`), with one scenario update during it: story 182 confirmed
+    by one more source. The snapshot's rows are end-of-day, so without it no live
+    story's content would change.
+  - The client replays the changes in pages of 5, seeing new and updated ones, and drops
+    what expired. It then holds exactly what a fresh load at the capture gives (65
+    stories, with the same state, summary and times).
+  - **Gaps:** a change past an open gap is given while the cursor waits. The late write
+    then comes, and each is given once. A gap never closed is passed after 10 minutes,
+    and a cursor ahead of every change is reset.
+  - **Old and forged cursors** reset or are refused.
 
 ## Out of Scope
 

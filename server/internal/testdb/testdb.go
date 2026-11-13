@@ -344,17 +344,37 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 	if asOf != nil {
 		at = *asOf
 	}
-	shift := fmt.Sprintf("%d microseconds", now.Sub(at).Microseconds())
+	if err := shiftTimes(ctx, tx, now.Sub(at)); err != nil {
+		t.Fatalf("shifting the snapshot's times: %v", err)
+	}
+	// The rows came with their ids: the sequences move past them, so later writes (a test's
+	// own) get new ones, as on the live database.
+	for _, table := range []string{"pipeline.stories", "pipeline.story_changes"} {
+		if _, err := tx.Exec(ctx, fmt.Sprintf(
+			`SELECT setval(pg_get_serial_sequence('%s', 'id'), greatest((SELECT max(id) FROM %s), 1))`, table, table),
+		); err != nil {
+			t.Fatalf("sequence of %s: %v", table, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	return manifest
+}
+
+// shiftTimes moves every timestamp of the snapshot's tables by `by`.
+func shiftTimes(ctx context.Context, tx pgx.Tx, by time.Duration) error {
+	shift := fmt.Sprintf("%d microseconds", by.Microseconds())
 	for _, table := range shiftedTables {
 		schema, name, _ := strings.Cut(table, ".")
 		rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns
 			WHERE table_schema = $1 AND table_name = $2 AND data_type = 'timestamp with time zone'`, schema, name)
 		if err != nil {
-			t.Fatalf("columns of %s: %v", table, err)
+			return fmt.Errorf("columns of %s: %w", table, err)
 		}
 		columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
-			t.Fatalf("columns of %s: %v", table, err)
+			return fmt.Errorf("columns of %s: %w", table, err)
 		}
 		if len(columns) == 0 {
 			continue
@@ -365,11 +385,29 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 			sets[i] = fmt.Sprintf(`%s = %s + $1::interval`, column, column)
 		}
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s`, table, strings.Join(sets, ", ")), shift); err != nil {
-			t.Fatalf("shifting %s: %v", table, err)
+			return fmt.Errorf("shifting %s: %w", table, err)
 		}
+	}
+	return nil
+}
+
+// Advance makes `by` pass for the read views: every loaded time moves back by it, so now
+// stands `by` later in the snapshot (a snapshot loaded as of T then reads as of T + by).
+// Ids, and so change cursors, are untouched.
+func (d *DB) Advance(t testing.TB, by time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := d.Admin.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if err := shiftTimes(ctx, tx, -by); err != nil {
+		if rbErr := tx.Rollback(ctx); rbErr != nil {
+			t.Logf("rollback: %v", rbErr)
+		}
+		t.Fatalf("advancing: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
-	return manifest
 }
