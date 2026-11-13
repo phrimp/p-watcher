@@ -45,28 +45,16 @@ type mapQuery struct {
 // client's error.
 func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 	var m mapQuery
-	parts := strings.Split(q.Get("bbox"), ",")
-	if len(parts) != 4 {
-		return m, &badRequest{CodeBadRequest, "bbox must be west,south,east,north in degrees"}
+	box, bad := parseBBox(q.Get("bbox"))
+	if bad != nil {
+		return m, bad
 	}
-	var edges [4]float64
-	for i, p := range parts {
-		v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-			return m, &badRequest{CodeBadRequest, "bbox must be four numbers: west,south,east,north"}
-		}
-		edges[i] = v
-	}
-	m.west, m.south, m.east, m.north = edges[0], edges[1], edges[2], edges[3]
-	if m.west >= m.east || m.south >= m.north || m.west < -180 || m.east > 180 || m.south < -90 || m.north > 90 {
-		return m, &badRequest{CodeBadRequest, "bbox edges out of order or out of range (west < east, south < north)"}
-	}
+	m.west, m.south, m.east, m.north = box[0], box[1], box[2], box[3]
 	if area := areaKm2(m.west, m.south, m.east, m.north); area > MaxAreaKm2 {
 		return m, &badRequest{CodeAreaTooLarge, fmt.Sprintf("the box is about %.0f km²; at most %.0f km²", area, MaxAreaKm2)}
 	} else if area > ClusterAboveKm2 {
 		m.clusters = true
 	}
-	var bad *badRequest
 	if m.categories, bad = parseCategories(q); bad != nil {
 		return m, bad
 	}
@@ -88,6 +76,28 @@ func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 		}
 	}
 	return m, nil
+}
+
+// parseBBox reads a box written west,south,east,north in degrees, edges in order and in
+// range.
+func parseBBox(raw string) ([4]float64, *badRequest) {
+	var edges [4]float64
+	parts := strings.Split(raw, ",")
+	if len(parts) != 4 {
+		return edges, &badRequest{CodeBadRequest, "bbox must be west,south,east,north in degrees"}
+	}
+	for i, p := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return edges, &badRequest{CodeBadRequest, "bbox must be four numbers: west,south,east,north"}
+		}
+		edges[i] = v
+	}
+	west, south, east, north := edges[0], edges[1], edges[2], edges[3]
+	if west >= east || south >= north || west < -180 || east > 180 || south < -90 || north > 90 {
+		return edges, &badRequest{CodeBadRequest, "bbox edges out of order or out of range (west < east, south < north)"}
+	}
+	return edges, nil
 }
 
 // parseCategories reads the optional `categories` filter (nil: every category).

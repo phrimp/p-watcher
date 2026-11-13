@@ -55,7 +55,7 @@ type nearQuery struct {
 
 // parseNear checks a near-a-spot request's parameters.
 func parseNear(q url.Values) (nearQuery, *badRequest) {
-	n := nearQuery{radius: DefaultRadiusM, limit: DefaultPageSize}
+	n := nearQuery{radius: DefaultRadiusM}
 	coordinate := func(name string, limit float64) (float64, *badRequest) {
 		v, err := strconv.ParseFloat(q.Get(name), 64)
 		if err != nil || math.IsNaN(v) || v < -limit || v > limit {
@@ -77,12 +77,8 @@ func parseNear(q url.Values) (nearQuery, *badRequest) {
 		}
 		n.radius = radius
 	}
-	if l := q.Get("limit"); l != "" {
-		limit, err := strconv.Atoi(l)
-		if err != nil || limit < 1 || limit > MaxPageSize {
-			return n, &badRequest{CodeBadRequest, fmt.Sprintf("limit must be from 1 to %d", MaxPageSize)}
-		}
-		n.limit = limit
+	if n.limit, bad = parseLimit(q); bad != nil {
+		return n, bad
 	}
 	n.categories, bad = parseCategories(q)
 	return n, bad
@@ -183,6 +179,19 @@ SELECT `+storyJSON+`,
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, map[string]any{"story": story, "history": history})
+}
+
+// parseLimit reads the optional page size (DefaultPageSize without one).
+func parseLimit(q url.Values) (int, *badRequest) {
+	l := q.Get("limit")
+	if l == "" {
+		return DefaultPageSize, nil
+	}
+	limit, err := strconv.Atoi(l)
+	if err != nil || limit < 1 || limit > MaxPageSize {
+		return 0, &badRequest{CodeBadRequest, fmt.Sprintf("limit must be from 1 to %d", MaxPageSize)}
+	}
+	return limit, nil
 }
 
 // collectJSON reads rows of one JSON column into a list (empty, never null).

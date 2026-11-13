@@ -74,6 +74,8 @@ func New(db Querier, log *slog.Logger) http.Handler {
 	s.route(mux, "GET", "/v1/near", s.near)
 	s.route(mux, "GET", "/v1/places/{id}", s.placeDetail)
 	s.route(mux, "GET", "/v1/stories/{id}", s.storyDetail)
+	s.route(mux, "GET", "/v1/feed", s.feed)
+	s.route(mux, "GET", "/v1/hot", s.hotAreas)
 	mux.HandleFunc("/", s.notFound)
 	return s.logged(s.recovered(mux))
 }

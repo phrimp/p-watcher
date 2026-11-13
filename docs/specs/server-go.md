@@ -165,6 +165,30 @@ model.
   - The short cache (3.6) is what bounds this under load.
 - **Other methods:** any method but GET on a route's path is `bad_request` (405).
 
+### City feed and hot areas (slice 3.4)
+
+- **City feed:** `GET /v1/feed[?categories=a,b][&cursor=c][&limit=n]` returns
+  `{"stories": [...], "next_cursor": "..." | null}`.
+  - The stories are `read.city_feed_v1`'s: live stories with no site or segment, as
+    story objects, newest first (`last_updated`, then id).
+  - `limit` defaults to 50 and may go up to 100.
+  - **The cursor:** opaque to clients. Inside, it is the page's last story's update time
+    (microseconds) and id, versioned (`v1:`).
+  - **Paging is by position,** not by offset: each story comes exactly once while the
+    feed doesn't change. A story updated meanwhile moves to the top, and changes since
+    (3.5) tells clients about it.
+  - A cursor this server didn't give is `bad_request`, including a well-formed one
+    whose time is outside 2000–2100.
+- **Hot areas:** `GET /v1/hot[?bbox=w,s,e,n]` returns a GeoJSON FeatureCollection, with
+  `query_bbox` when a box was given, hottest first.
+  - Each cell is a polygon with `type: hot_area`, `heat`, `state` (hot or cooling) and
+    `updated_at`.
+  - With a box, only the cells touching it.
+  - The box is checked as the map's is, with no area limit: there are at most a few
+    cells.
+  - Cells carry no id: the read view gives only their geometry. To decide if clients
+    need to follow a cell across answers.
+
 ### Database role
 
 - The server logs in as `observe_server`, a member of `read_reader`, created by `db-init`.
@@ -280,6 +304,17 @@ model.
     still finds story 123 by its line.
   - **Place and story detail** give their sources, history and segment, with
     `not_found` for an unknown place and an expired story.
+
+- **Built so far (slice 3.4):** the city feed and hot areas.
+  - **Feed, tested on the snapshot:** paging by 10 gives all 44 city-wide stories
+    exactly once, in 5 pages, newest first (250, 246, 247, 243…), in the same order as
+    one page. Each category paged by 3 gives its count (4 community, 13 infrastructure,
+    6 notice, 21 other). Two stories given the same update time page by id across a
+    page boundary. Bad and out-of-range cursors and bad limits are refused.
+  - **Hot areas:** none was ever hot in the soak, so the snapshot gives an empty answer.
+    The cells' shape is checked with one scenario row: the Hàng Xanh cell of the
+    signals test (slice 2.10). Its polygon is 106.70–106.72 × 10.80–10.82, by hand,
+    with a cooling cell beside it and box filtering.
 
 ## Out of Scope
 
