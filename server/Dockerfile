@@ -12,6 +12,8 @@ ENV GOMODCACHE=/cache/gomod GOCACHE=/cache/gobuild GOFLAGS=-mod=readonly GOTOOLC
 WORKDIR /src/server
 
 FROM toolchain AS dev
+# govulncheck: the Go vulnerability database checked against what the server calls.
+RUN GOBIN=/usr/local/bin GOFLAGS=-mod=mod go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
 COPY --from=ghcr.io/amacneil/dbmate:2.26.0@sha256:a01a59fe617277caf1cb69249c4e51965521eb9181824161d1f80176c465e52f /usr/local/bin/dbmate /usr/local/bin/dbmate
 
 FROM toolchain AS build

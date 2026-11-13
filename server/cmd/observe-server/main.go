@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -36,8 +38,10 @@ func main() {
 		err = serve(log)
 	case "health":
 		err = health()
+	case "new-key":
+		err = newKey(os.Stdout)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, health)", command)
+		err = fmt.Errorf("unknown command %q (serve, health, new-key)", command)
 	}
 	if err != nil {
 		log.Error("observe-server failed", "command", command, "err", err)
@@ -57,9 +61,17 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	log.Info("observe-server settings", "config", cfg)
+	if len(cfg.Access.Keys) == 0 {
+		log.Warn("no API keys (OBSERVE_SERVER_API_KEYS): every data request is unauthorized; observe-server new-key makes one")
+	}
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           api.New(pool, log),
+		Addr: cfg.Addr,
+		Handler: api.New(pool, log, api.Options{
+			Keys: cfg.Access.Keys, Origins: cfg.Access.Origins, TrustedProxies: cfg.Access.TrustedProxies,
+			PerKeyPerMinute: cfg.Access.PerKeyPerMinute, PerAddressPerMinute: cfg.Access.PerAddressPerMinute,
+			CacheTTL: cfg.Access.CacheTTL,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -115,4 +127,17 @@ func health() error {
 		return fmt.Errorf("/v1/health answered %d: %s", resp.StatusCode, body)
 	}
 	return nil
+}
+
+// newKey prints a new random API key, and the line for OBSERVE_SERVER_API_KEYS (its hash):
+// the key goes to the client app, the hash to the server's environment.
+func newKey(out io.Writer) error {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Errorf("no randomness for a key: %w", err)
+	}
+	key := base64.RawURLEncoding.EncodeToString(b[:])
+	_, err := fmt.Fprintf(out, "key (give it to the app, keep it secret): %s\nOBSERVE_SERVER_API_KEYS entry: <app>=%s\n",
+		key, api.HashKey(key))
+	return err
 }

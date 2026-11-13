@@ -281,6 +281,15 @@ services:
       OBSERVE_SERVER_ADDR: ":8080"
       DATABASE_SERVER_URL: postgres://observe_server@postgres:5432/observe?sslmode=disable
       DATABASE_SERVER_PASSWORD_FILE: /run/secrets/observe_server_password
+      # Access rules (docs/specs/server-go.md, "Keys, CORS, limits and cache"), from .env:
+      # app=<key hash> entries (observe-server new-key), web origins, limits, cache seconds.
+      # No keys: every data request is unauthorized.
+      OBSERVE_SERVER_API_KEYS: ${OBSERVE_SERVER_API_KEYS:-}
+      OBSERVE_SERVER_CORS_ORIGINS: ${OBSERVE_SERVER_CORS_ORIGINS:-}
+      OBSERVE_SERVER_TRUSTED_PROXIES: ${OBSERVE_SERVER_TRUSTED_PROXIES:-}
+      OBSERVE_SERVER_RATE_PER_KEY: ${OBSERVE_SERVER_RATE_PER_KEY:-600}
+      OBSERVE_SERVER_RATE_PER_ADDRESS: ${OBSERVE_SERVER_RATE_PER_ADDRESS:-120}
+      OBSERVE_SERVER_CACHE_SECONDS: ${OBSERVE_SERVER_CACHE_SECONDS:-20}
     healthcheck:
       test: ["CMD", "/usr/local/bin/observe-server", "health"]
       interval: 30s

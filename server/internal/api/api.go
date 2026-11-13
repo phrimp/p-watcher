@@ -25,12 +25,13 @@ type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// The stable error codes clients see (system spec, "Errors"); unauthorized and
-// rate_limited come with the slice that uses them (3.6).
+// The stable error codes clients see (system spec, "Errors").
 const (
 	CodeBadRequest   = "bad_request"
 	CodeAreaTooLarge = "area_too_large"
 	CodeNotFound     = "not_found"
+	CodeUnauthorized = "unauthorized"
+	CodeRateLimited  = "rate_limited"
 	CodeUnavailable  = "unavailable"
 )
 
@@ -65,8 +66,9 @@ type server struct {
 	log *slog.Logger
 }
 
-// New is the server's handler: every route, behind the request log and panic recovery.
-func New(db Querier, log *slog.Logger) http.Handler {
+// New is the server's handler: every route, behind the access rules (keys, CORS, limits,
+// cache), the request log and panic recovery.
+func New(db Querier, log *slog.Logger, opts Options) http.Handler {
 	s := &server{db: db, log: log}
 	mux := http.NewServeMux()
 	s.route(mux, "GET", "/v1/health", s.health)
@@ -78,7 +80,7 @@ func New(db Querier, log *slog.Logger) http.Handler {
 	s.route(mux, "GET", "/v1/hot", s.hotAreas)
 	s.route(mux, "GET", "/v1/changes", s.changes)
 	mux.HandleFunc("/", s.notFound)
-	return s.logged(s.recovered(mux))
+	return s.logged(s.recovered(newPolicy(s, opts).handler(mux)))
 }
 
 // route registers h for method and path, and the same path with any other method as a

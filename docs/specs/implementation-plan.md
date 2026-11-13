@@ -204,7 +204,7 @@ covers.
 | 3.3 | Near a spot; place detail; story detail | "near a spot" at real tested places (Hàng Xanh, An Phú) returns their real stories, newest first (built 2026-11-13: An Phú, from the snapshot as of 2026-11-10, and the Bến Thành metro station; Hàng Xanh has no story in the soak; see `docs/specs/server-go.md`) |
 | 3.4 | City feed with cursor paging; hot areas | paging through the real feed returns every item exactly once (built 2026-11-13: 44 stories in pages of 10; hot areas checked empty on the snapshot and on a scenario cell, none having been hot in the soak; see `docs/specs/server-go.md`) |
 | 3.5 | Changes since (from `story_changes`) | replaying a day of the real snapshot's changes gives a client the same state as a fresh load (built 2026-11-13: 62 → 65 stories over the snapshot's last day; see `docs/specs/server-go.md`) |
-| 3.6 | API keys, CORS, rate limits, ETags and short cache | unauthorized, rate-limited and cached responses behave as specified |
+| 3.6 | API keys, CORS, rate limits, ETags and short cache | unauthorized, rate-limited and cached responses behave as specified (built 2026-11-13; see `docs/specs/server-go.md`, "Keys, CORS, limits and cache") |
 
 **Exit criteria:**
 - all queries pass against the real read-model snapshot

@@ -30,12 +30,32 @@ const snapshot = "read-20261113"
 // serverOn starts the handler on a test HTTP server, as the server's login role.
 func serverOn(t *testing.T, databaseURL string) (*httptest.Server, *pgxpool.Pool) {
 	t.Helper()
+	return serverWith(t, databaseURL, testOptions())
+}
+
+// testKey is the API key tests call with (`get` sends it unless told otherwise).
+const testKey = "test-key-not-a-secret"
+
+// testOptions: the test key, no cache (tests change the read model between calls) and
+// limits no test reaches; the policy tests set their own.
+func testOptions() api.Options {
+	return api.Options{
+		Keys:                map[string]string{api.HashKey(testKey): "test"},
+		PerKeyPerMinute:     1_000_000,
+		PerAddressPerMinute: 1_000_000,
+	}
+}
+
+// serverWith starts the handler with these options on a test HTTP server, as the server's
+// login role.
+func serverWith(t *testing.T, databaseURL string, opts api.Options) (*httptest.Server, *pgxpool.Pool) {
+	t.Helper()
 	pool, err := db.Open(context.Background(), databaseURL, 4)
 	if err != nil {
 		t.Fatalf("pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	srv := httptest.NewServer(api.New(pool, slog.New(slog.NewJSONHandler(io.Discard, nil))))
+	srv := httptest.NewServer(api.New(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)), opts))
 	t.Cleanup(srv.Close)
 	return srv, pool
 }
@@ -46,6 +66,7 @@ func get(t *testing.T, method, url string, header map[string]string) (*http.Resp
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("X-Api-Key", testKey)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}

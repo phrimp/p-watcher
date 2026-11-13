@@ -223,6 +223,72 @@ model.
 - **Cost:** each poll works out the live stories and places. The short cache (3.6) is
   what bounds this.
 
+### Keys, CORS, limits and cache (slice 3.6)
+
+- **Settings:** environment variables, which Compose takes from `.env`. Each is checked
+  at start, and the server won't start on a bad one.
+  - `OBSERVE_SERVER_API_KEYS`: `app=<hex SHA-256 of the key>`, comma-separated. Only
+    hashes are configured. `observe-server new-key` prints a new key (for the app) and
+    its entry (for `.env`).
+  - `OBSERVE_SERVER_CORS_ORIGINS`: web origins, e.g. `https://map.example.vn`.
+  - `OBSERVE_SERVER_RATE_PER_KEY` (default 600) and `OBSERVE_SERVER_RATE_PER_ADDRESS`
+    (default 120): requests a minute.
+  - `OBSERVE_SERVER_TRUSTED_PROXIES`: CIDRs whose `X-Forwarded-For` names the client.
+  - `OBSERVE_SERVER_CACHE_SECONDS`: default 20; 0 to 60.
+- **Order:** every request passes, in turn:
+  1. CORS;
+  2. the API key (a refusal costs nothing, so it spends no one's allowance);
+  3. the client address's limit;
+  4. the key's limit;
+  5. the parameters;
+  6. the cache.
+
+  Health needs no key and isn't cached, but is limited per address: it reads the
+  database.
+- **Keys:** the key goes in the `X-Api-Key` header.
+  - A missing or unknown key is `unauthorized` (401), on every path but health,
+    including unknown ones.
+  - With no key configured, every data request is unauthorized, and a warning is logged
+    at start.
+- **CORS:**
+  - **Preflight:** a browser's preflight (OPTIONS) needs no key and gets 204. For a
+    configured origin it carries `Access-Control-Allow-Origin` (that origin), methods
+    `GET`, headers `X-Api-Key` and `If-None-Match`, and max age 600.
+  - **Answers to our origins:** they carry `Access-Control-Allow-Origin`, and expose
+    `ETag`, `X-Request-Id` and `Retry-After`.
+  - **Other origins** get no CORS headers.
+  - Every answer has `Vary: Origin`.
+- **Rate limits:** a token bucket per client address and per key, refilled evenly over
+  the minute. Past it: `rate_limited` (429) with `Retry-After` in seconds.
+  - **The address:** the connection's. Behind a trusted proxy, it is the last
+    `X-Forwarded-For` hop, over every header line, that isn't a trusted proxy.
+    - IPv4 written as IPv6 counts as IPv4.
+    - An IPv6 client counts by its /64.
+  - Buckets idle a minute are forgotten (they are full again).
+  - **Design decisions:**
+    - Limits are per server instance (in memory). Several instances multiply them.
+    - A browser app's key is public (it ships in the page). Anyone can spend its
+      per-key allowance, so for web traffic the per-address limit is the real guard,
+      and the web app's per-key limit should be set with that in mind.
+    - Once the proxy exists, `OBSERVE_SERVER_TRUSTED_PROXIES` must name it. Without
+      it, every client counts as the proxy's single address.
+- **ETags and the cache:**
+  - **ETags:** every 200 carries an ETag (a hash of the body). An `If-None-Match` that
+    names it gets 304 with no body.
+  - **The cache:** with a TTL, a 200 is kept per query (path and parameters, sorted) and
+    given again until it expires.
+    - **Bounds:** at most 10,000 entries and 64 MB, with expired entries swept once a
+      TTL.
+    - **Concurrent misses** of one query wait for the first, so they ask the database
+      once.
+    - **Unknown parameters** are refused (`bad_request`), so variants can't fill it.
+  - **Headers:** `Cache-Control: private, max-age=<TTL>`, or `private, no-cache` with no
+    TTL.
+  - **Not cached:** errors.
+  - **Shared across keys:** every app sees the same read model.
+- **govulncheck** runs in the test stack (`make test-go`), against the Go vulnerability
+  database.
+
 ### Database role
 
 - The server logs in as `observe_server`, a member of `read_reader`, created by `db-init`.
@@ -364,12 +430,30 @@ model.
     and a cursor ahead of every change is reset.
   - **Old and forged cursors** reset or are refused.
 
+- **Built so far (slice 3.6):** keys, CORS, rate limits, ETags and the cache, tested on
+  the snapshot:
+  - **Keys:** with no key or an unknown one, every path is unauthorized; health is open.
+    With no keys configured, nothing but health answers.
+  - **CORS:** the preflight (no key) and GET for our origin, nothing for another origin,
+    and a key needed for an OPTIONS that isn't a preflight.
+  - **Refusals:** requests without a key spend no allowance, and an unknown parameter is
+    refused.
+  - **Client addresses** (unit): forged `X-Forwarded-For` lines, a trusted proxy,
+    IPv4-mapped and IPv6 /64.
+  - **Rate limits:** a key's fourth call in a minute (limit 3) gets 429 with
+    Retry-After. A second key from the same address gets its own allowance, until the
+    address's 5 run out. A minute later calls answer again. Retry-After is exact (30 s
+    at 2 a minute). Health is limited per address.
+  - **Cache:** ETag and 304. Within 20 s the cached answer stands after the read model
+    changed, the same query in another order hits the same entry, and after 20 s the
+    new answer comes with a new ETag. A cached answer keeps its request id and takes a
+    weak If-None-Match.
+  - **Clock:** the limiter and the cache run on a test clock.
+
 ## Out of Scope
 
 - The proxy with TLS and the hosting provider (before the stage 3 exit run).
 - Response compression (the proxy's job).
-- A dependency audit tool for Go (govulncheck): to add with 3.6, before the server faces
-  clients.
 
 ## Further Notes
 

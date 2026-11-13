@@ -84,7 +84,7 @@ services:
       target: dev
     user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
     working_dir: /src/server
-    command: ["sh", "-c", "mkdir -p /cache/gotmp && unformatted=$$(gofmt -l .); if [ -n \"$$unformatted\" ]; then echo \"gofmt: $$unformatted\"; exit 1; fi; go vet ./... && go test $${GO_TEST_ARGS:-./...}"]
+    command: ["sh", "-c", "mkdir -p /cache/gotmp && unformatted=$$(gofmt -l .); if [ -n \"$$unformatted\" ]; then echo \"gofmt: $$unformatted\"; exit 1; fi; go vet ./... && govulncheck ./... && go test $${GO_TEST_ARGS:-./...}"]
     environment:
       HOME: /tmp
       # Test binaries run from Go's work dir: not /tmp, a tmpfs mounted noexec.
