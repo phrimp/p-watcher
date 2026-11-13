@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,18 +22,37 @@ import (
 // Querier is what handlers need from the database (a pgx pool satisfies it).
 type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// The stable error codes clients see (system spec, "Errors"); area_too_large,
-// unauthorized and rate_limited come with the slices that use them.
+// The stable error codes clients see (system spec, "Errors"); unauthorized and
+// rate_limited come with the slice that uses them (3.6).
 const (
-	CodeBadRequest  = "bad_request"
-	CodeNotFound    = "not_found"
-	CodeUnavailable = "unavailable"
+	CodeBadRequest   = "bad_request"
+	CodeAreaTooLarge = "area_too_large"
+	CodeNotFound     = "not_found"
+	CodeUnavailable  = "unavailable"
 )
 
-// healthTimeout bounds the health check's query.
-const healthTimeout = 2 * time.Second
+// healthTimeout bounds the health check's query; queryTimeout a request's queries.
+const (
+	healthTimeout = 2 * time.Second
+	queryTimeout  = 3 * time.Second
+)
+
+// badRequest is a client's mistake: its code and message go back to the client.
+type badRequest struct{ code, message string }
+
+// unavailable answers a query's failure: logged with its cause, never sent. A client that
+// went away (its request canceled) is no failure of ours.
+func (s *server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		s.log.Info("request canceled by the client", "path", r.URL.Path, "request_id", requestID(r))
+	} else {
+		s.log.Error("query failed", "path", r.URL.Path, "err", err, "request_id", requestID(r))
+	}
+	writeError(w, s.log, http.StatusServiceUnavailable, CodeUnavailable, "the data is unavailable right now")
+}
 
 // readViews are the views the server serves; health checks they exist and the role may
 // read them.
@@ -53,6 +73,7 @@ func New(db Querier, log *slog.Logger) http.Handler {
 	s := &server{db: db, log: log, paths: map[string]bool{}}
 	mux := http.NewServeMux()
 	s.route(mux, "GET", "/v1/health", s.health)
+	s.route(mux, "GET", "/v1/map", s.mapArea)
 	mux.HandleFunc("/", s.fallback)
 	return s.logged(s.recovered(mux))
 }

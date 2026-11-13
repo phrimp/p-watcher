@@ -27,6 +27,9 @@ func Open(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Poo
 	params["default_transaction_read_only"] = "on"
 	params["statement_timeout"] = fmt.Sprintf("%d", StatementTimeout.Milliseconds())
 	params["application_name"] = "observe-server"
+	// Times the database writes into JSON (to_jsonb of a timestamptz) read as UTC, like
+	// every time the server sends.
+	params["TimeZone"] = "UTC"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("creating the pool: %w", err)

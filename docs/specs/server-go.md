@@ -86,6 +86,44 @@ the real read model whose times are shifted to the moment of the test.
   - a request id (`X-Request-Id`, taken from the proxy when it sends one), logged with
     the request.
 
+### Map area (slice 3.2)
+
+`GET /v1/map?bbox=west,south,east,north[&categories=a,b][&since=RFC3339][&zoom=z]`
+returns a GeoJSON FeatureCollection with three extra members:
+- `mode`: `places` or `clusters`;
+- `query_bbox`: the box asked about. GeoJSON's own `bbox` would claim the features'
+  extent, and an area can reach in from outside the box;
+- `truncated`: true when places were cut at 500.
+
+Every time is in UTC. The answer comes from one query, so it shows one moment of the read
+model.
+
+- **Filters:**
+  - `categories`: the stories' categories, from `incident`, `traffic`, `utilities`,
+    `notice`, `weather`, `infrastructure`, `community`, `other`;
+  - `since`: stories last updated at or after the given time.
+  - A place shows only when it has a story that passes them.
+- **Places mode:**
+  - **Place features:** a point, with `type: place`, `place_id`, `kind` (point or area),
+    `radius_m` (areas), `name`, `address`, `story_count`, and `stories`: the 5 newest,
+    each with id, category, state, summary and last update.
+  - **Which places:**
+    - a point inside the box, tested flat as the box is drawn;
+    - or an area whose radius reaches into it.
+  - **Segment features:** a LineString per story with a segment crossing the box, with
+    the story's fields.
+  - **Order:** places newest story first, at most 500, then segments.
+- **Clusters mode:** used when the box is over 400 km², or `zoom` is below 12.
+  - The box is cut into an 8 × 8 grid.
+  - Each cell holding places is one Point feature (`type: cluster`) at its places' mean,
+    with `places`, `stories` (distinct) and `categories` (stories per category).
+  - Places count by their point; segments aren't drawn.
+- **Limits:**
+  - a box over 25,000 km² is `area_too_large`;
+  - a malformed or out-of-order bbox, an unknown category, a bad `since` or a zoom
+    outside 0–22 is `bad_request`;
+  - queries are bounded at 3 s, and a failure is `unavailable` (503), logged.
+
 ### Database role
 
 - The server logs in as `observe_server`, a member of `read_reader`, created by `db-init`.
@@ -173,6 +211,16 @@ the real read model whose times are shifted to the moment of the test.
   - neither network is internal yet.
 
   Both are to settle with the proxy and the hosting decision.
+
+- **Built so far (slice 3.2):** the map area as above, tested on the snapshot:
+  - **Central box:** Bến Thành and the river bank gives its 6 places by hand. Xuân Hòa
+    comes in through its radius. The metro station's story 223 and the river bank's
+    segment (story 123) are there.
+  - **Filters:** Bình Quới's two stories split by category, and a `since` drops the
+    November 10 stories.
+  - **City-wide box:** gives clusters covering all 31 places, with 14 in the central
+    cell.
+  - **Bad queries:** each gets its code.
 
 ## Out of Scope
 
