@@ -11,6 +11,8 @@ dependencies = [
     # Pinned to the exact commit that was reviewed before handing it Facebook cookies.
     # Do not bump without re-reviewing: this code holds a logged-in session.
     "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@afe9492e6e6d10855e48bc5d692490f08b861eca",
+    # curl_cffi (the vendored Threads scraper's) is locked with hashes on its own:
+    # requirements-threads.in -> requirements-threads.lock, installed by the Dockerfile.
 ]
 
 [project.optional-dependencies]
@@ -29,10 +31,12 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["observe", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms", "observe.ingest.scrapers", "observe.ingest.resolvers"]
+packages = ["observe", "observe.db", "observe.corpus", "observe.ingest", "observe.ingest.platforms", "observe.ingest.scrapers", "observe.ingest.resolvers", "observe.ingest.vendor", "observe.ingest.vendor.threads_scraper", "observe.ingest.vendor.threads_scraper.threads"]
 
 [tool.setuptools.package-data]
 "observe.ingest" = ["schemas/*.json"]
+# MIT asks for the notice to travel with the code.
+"observe.ingest.vendor.threads_scraper" = ["LICENSE", "VENDORED.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -34,6 +34,12 @@ RUN apt-get update \
     && python -m venv /opt/venv
 COPY requirements.lock /tmp/requirements.lock
 RUN pip install --no-deps -r /tmp/requirements.lock && pip check
+# The vendored Threads scraper's curl_cffi (and its cffi), apart so it can be checked by hash:
+# requirements.lock can't carry hashes (a git pin), and pip's hash mode is all-or-nothing.
+# Wheels only: no build step runs code from an sdist. Its certifi line is the same version as
+# requirements.lock's, already installed above, so pip skips it: that one is not hash-checked.
+COPY requirements-threads.lock /tmp/requirements-threads.lock
+RUN pip install --no-deps --require-hashes --only-binary :all: -r /tmp/requirements-threads.lock && pip check
 
 FROM deps AS app
 COPY pyproject.toml /tmp/src/pyproject.toml

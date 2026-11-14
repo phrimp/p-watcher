@@ -1,4 +1,5 @@
-# Committed real-data corpus: public sources only (official pages and news outlets).
+# Committed real-data corpus: public sources only (official pages, news outlets, and the
+# public accounts of well-known people and companies).
 # Private sources (community pages, groups, comments) live in corpus-local/ (git-ignored).
 # Every file under corpus/ except this manifest must have exactly one entry here.
 # Format: see observe/corpus/__init__.py.
@@ -364,3 +365,46 @@ fixtures:
     id: snapshot-read-20261113-story-changes
     path: snapshots/read-20261113/story_changes.jsonl
     quirks: ["319 recorded changes (new / updated / removed)"]
+  # --- Threads: upstream's recorded payloads of public accounts, from the vendored scraper's
+  # repo (observe/ingest/vendor/threads_scraper/VENDORED.md). Captured by upstream, not by us:
+  # the logged-out GraphQL `data` objects, lists trimmed and tracking tokens blanked by upstream.
+  - &threads_upstream
+    id: threads-upstream-tab_posts
+    kind: recording
+    path: threads/upstream-190edf73f5/tab_posts.json
+    platform: threads
+    source: {name: "omkarcloud/threads-scraper@190edf73f5, threads/fixtures (@zuck)", url: "https://github.com/omkarcloud/threads-scraper/tree/190edf73f5c02482039b200a2facdba5e7dc00d3/threads/fixtures"}
+    captured_at: "2026-09-21T00:00:00Z"
+    privacy: public
+    quirks:
+      - "the Threads tab of a profile: 6 threads, 15 posts; a self-thread is the root post then the author's continuations with is_reply true"
+      - "page_info with has_next_page and an opaque end_cursor"
+    notes: Upstream's capture date (its test docstring); the time of day is unknown. Byte-identical to upstream.
+  - <<: *threads_upstream
+    id: threads-upstream-post_text
+    path: threads/upstream-190edf73f5/post_text.json
+    quirks: ["a text post (@zuck) with an l.threads.com link to unwrap; ids beyond 2^53 as strings"]
+  - <<: *threads_upstream
+    id: threads-upstream-post_repost
+    path: threads/upstream-190edf73f5/post_repost.json
+    quirks: ["a repost wrapper (@zuck) around a video post of @meta; no text of its own"]
+  - <<: *threads_upstream
+    id: threads-upstream-post_reply
+    path: threads/upstream-190edf73f5/post_reply.json
+    quirks: ["a reply (@zuck) to a public figure's post (@merab.dvalishvili)"]
+  - <<: *threads_upstream
+    id: threads-upstream-post_missing
+    path: threads/upstream-190edf73f5/post_missing.json
+    quirks: ["an unknown post: data.media is null, no error"]
+  - <<: *threads_upstream
+    id: threads-upstream-profile_zuck
+    path: threads/upstream-190edf73f5/profile_zuck.json
+    quirks: ["a full profile (@zuck): counts, verified, topics"]
+  - <<: *threads_upstream
+    id: threads-upstream-profile_mosseri
+    path: threads/upstream-190edf73f5/profile_mosseri.json
+    quirks: ["a profile (@mosseri) with a bio link"]
+  - <<: *threads_upstream
+    id: threads-upstream-hovercard_missing
+    path: threads/upstream-190edf73f5/hovercard_missing.json
+    quirks: ["an unknown username: data.user is null, no error"]

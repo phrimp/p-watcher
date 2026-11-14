@@ -58,7 +58,7 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 | `make pipeline-up` | start the pipeline's stage workers in the dev stack |
 | `make pipeline CMD="replay --stage understand --source ID --since 2026-11-09T00:00:00Z --reason why"` | a pipeline operator command (`CMD=--help` lists them) |
 | `make test CORPUS_LOCAL=/path/to/corpus-local` | test with a private corpus from elsewhere, such as from a worktree; without one its tests skip |
-| `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` |
+| `make lock` | regenerate the lock files after changing dependencies in `pyproject.toml` or `requirements-threads.in` (the Threads lock carries hashes) |
 | `make smoke` | the stack smoke test (about 10 minutes, real scheduler ticks, recorded feeds on an internal network) |
 | `make ops CMD="observe-status"` | source, account and queue health |
 | `make ops CMD="observe-job -v --force rss.vnexpress.thoi-su"` | run one source's job now, with its details |

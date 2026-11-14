@@ -182,3 +182,4 @@ lock:
 	docker build --target lock-tools -t observe-lock-tools:local .
 	$(LOCK_RUN) uv pip compile -q pyproject.toml -o requirements.lock
 	$(LOCK_RUN) uv pip compile -q pyproject.toml --extra dev -c requirements.lock -o requirements-dev.lock
+	$(LOCK_RUN) uv pip compile -q requirements-threads.in -c requirements.lock --generate-hashes --python-version 3.14 -o requirements-threads.lock

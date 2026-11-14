@@ -4,6 +4,7 @@
 !pyproject.toml
 !requirements.lock
 !requirements-dev.lock
+!requirements-threads.lock
 !observe/
 **/__pycache__
 **/*.pyc

@@ -1,0 +1,6 @@
+# The vendored Threads scraper's only runtime dependency (observe/ingest/vendor/threads_scraper).
+# Kept out of pyproject.toml so it can be locked with hashes: pip's hash mode is all-or-nothing,
+# and requirements.lock can't carry hashes for the git-pinned facebook-gql-scraper.
+# A bump changes the TLS fingerprint threads.com sees (VENDORED.md): review it like the
+# Facebook pin. `make lock` regenerates requirements-threads.lock.
+curl_cffi==0.17.0

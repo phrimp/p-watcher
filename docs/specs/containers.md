@@ -86,6 +86,13 @@ mobile toolchain runs in containers where it can.
 - **Dependencies:** a lock file with exact versions, installed at image build. The
   pinned facebook-gql-scraper commit stays pinned, so `git` is needed at build time only
   in the runtime image.
+  - The vendored Threads scraper's `curl_cffi` has a lock file of its own,
+    `requirements-threads.lock` (from `requirements-threads.in`), checked by hash and
+    installed from wheels only (`--require-hashes --only-binary :all:`). It can't share the
+    main lock: pip's hash mode covers every requirement or none, and the git pin can't be
+    hashed. Its bundled libcurl is a wheel, not a heavy tool, so it stays in this image.
+    Its `certifi` (shared with the main lock, same version) is installed first by the main
+    lock, so that one package is not hash-checked.
 - **Excluded from build context:** secrets, `.env`, `corpus-local`, `data` and local
   virtualenvs.
 - **A scraper that needs heavy or conflicting tools gets its own image** with the job
