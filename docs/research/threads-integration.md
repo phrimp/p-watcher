@@ -867,3 +867,36 @@ links to.
   without counting an attempt, and exit 1 would count against the shared egress account.
 - Replies (`comments` of a Threads post) are not built. They wait for the trial write-up to show
   whether replies say where things are (§B.8); a post target is `unsupported` until then.
+
+**Event-query evaluation (2026-11-14, 11:30–12:45 UTC).** 20 queries, each an event word paired
+with a city term, read through the job runner on the egress account
+(`/tmp/threads-eval.yaml` in `ingest-cron`, sources `threads.eval.events-a` and `-b`, 10 queries
+each, 30 minutes apart; no block). They were scored together with the trial's own queries on what
+the pipeline made of each post.
+- **Threads' "recent" search matches a multi-word query close to a phrase, in order, and returns
+  at most about 12 threads.**
+  - `kẹt xe sài gòn` (10 threads) and `ngập sài gòn` (12) answered. Every `… tphcm` pair, and
+    `hỏa hoạn`, `triều cường` and `cúp nước` even alone, answered 0.
+  - In the same hour single words answered 5–12 threads and tags about 19, so the zeros are real,
+    not a quiet block.
+- **Bare event words are fresh but never about the city:** `tai nạn`, `cháy`, `mất điện`,
+  `kẹt xe` and `ngập` gave 149 threads with 0–1 naming a city place and 1 accepted.
+  - `cháy` is mostly slang ("on fire").
+  - `kẹt xe` also matches Indonesian and Albanian posts (accent-folded matching).
+- **Ranked by posts placed on the map:**
+  - `recent:tphcm`: 59 threads, 17 placed, 19 accepted.
+  - `tag:tphcm`: 41 threads, 8 placed.
+  - `recent:ngập sài gòn`: 12 threads, 5 placed.
+  - Everything else: 0–1.
+  - The trending tags: 0 accepted of 125. `tag:saigon` and `tag:hochiminhcity` are mostly stale
+    (median age 245 h and 1,144 h).
+- **What the placed posts are:** of 47 posts understood, 1 is in an event category (a ministry's
+  expressway directive, national news reposted). The rest are `other` (classifieds: rooms, jobs,
+  shops, a cat hotel) or `community` (an exhibition, a badminton meetup, a free health check, a
+  game tournament). `ngập` in those posts is mostly "ngập tràn" (full of), not floods.
+- **Conclusion:** logged-out Threads search gives the city's "what's on" (events, meetups) and
+  classifieds, not incidents. Keep `recent:tphcm` and `tag:tphcm` (and perhaps `recent:ngập sài
+  gòn`). Drop the bare event words, the trending tags and the stale city tags. Incidents should
+  come from news (Báo Mới, `docs/research/baomoi.md`) and Facebook community pages. The quality gate
+  passes many classifieds (30 of 59 `recent:tphcm` threads carry ad signals); its ad rules need
+  Vietnamese job and sales patterns.
