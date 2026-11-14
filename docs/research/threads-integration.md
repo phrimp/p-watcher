@@ -777,3 +777,9 @@ and a self-thread is one item (item 6).
 - The recorded tab has an image post and a video post, so the media mapping is tested after all.
 - Not in T.2: the context offers' Threads post targets have no resolver yet (T.6), and the
   pipeline still calls a threads.com link found in text an `article` (T.6).
+
+**T.5 is specified in `docs/specs/threads.md`** (2026-11-14). It replaces the §B.1 and §B.14 shape
+of search and feed:
+- one `threads_search` source holds a list of queries (`recent:`, `top:`, `tag:`);
+- `threads_trending` reads the Vietnam feed, searches the topic tags trending in it plus the
+  operator's always-search tags, and stores no author.
