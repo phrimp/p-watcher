@@ -58,6 +58,8 @@ def test_real_sources_yaml_generates_expected_block_after_hand_written_lines():
         "*/5 * * * * /opt/observe/bin/observe-job fb.cauduongvietnam\n"
         "*/5 * * * * /opt/observe/bin/observe-job fb.sgct1\n"
         "*/5 * * * * /opt/observe/bin/observe-job fb.atgt-vhgt\n"
+        "0 * * * * /opt/observe/bin/observe-job threads.trending.vn\n"
+        "*/30 * * * * /opt/observe/bin/observe-job threads.search.city\n"
         "# END observe-managed block\n"
     )
 

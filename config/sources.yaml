@@ -5,8 +5,12 @@
 #
 # Fields per source:
 #   id                    unique; letters, digits, '.', '_' or '-' (used in the cron line)
-#   platform              rss | facebook_page | facebook_group | web
-#   ref                   feed/page URL, Facebook username or group id
+#   platform              rss | facebook_page | facebook_group | web | threads_user |
+#                         threads_search | threads_trending (docs/specs/threads.md)
+#   ref                   feed/page URL, Facebook username or group id, Threads handle;
+#                         threads_search: a list of queries (recent:, top:, tag:);
+#                         threads_trending: a country code (VN)
+#   options               threads_trending only: always_tags, trending_tags
 #   interval_minutes      normal polling interval (positive integer)
 #   hot_interval_minutes  optional, shorter interval while a linked area is hot
 #   enabled               true | false
@@ -121,6 +125,25 @@ sources:
     hot_interval_minutes: 5
     enabled: false
     trust: outlet
+
+  # Threads discovery (docs/specs/threads.md), the T.4 trial from 2026-11-14: logged out, on the
+  # shared egress account (threads/egress-default, 60 requests an hour). Private people's posts:
+  # unknown trust, national scope (the gate wants a city hint). About 15 requests an hour.
+  - id: threads.trending.vn
+    platform: threads_trending
+    ref: VN
+    options: {always_tags: [saigon, tphcm, hochiminhcity], trending_tags: 3}
+    interval_minutes: 60
+    enabled: true
+    trust: unknown
+
+  - id: threads.search.city
+    platform: threads_search
+    # The city tags are the trending source's always-search tags; not searched twice.
+    ref: ["recent:kẹt xe", "recent:ngập", "recent:tphcm", "top:TP.HCM"]
+    interval_minutes: 30
+    enabled: true
+    trust: unknown
 
 # Context jobs (docs/specs/context-requests.md): one per resolver, which fetches more about
 # items the pipeline couldn't place. Resolvers are declared in observe/ingest/resolvers;
