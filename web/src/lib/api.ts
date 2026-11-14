@@ -36,8 +36,6 @@ export interface Story extends StoryBrief {
   places: PlaceRef[];
   segment: GeoJSON.LineString | null;
   links: Link[];
-  /** Near a spot only. */
-  distance_m?: number;
 }
 
 export interface PlaceProperties {
@@ -113,8 +111,6 @@ export function categoriesParam(selected: ReadonlySet<Category>, all: readonly C
 export const api = {
   map: (bbox: [number, number, number, number], zoom: number, categories?: string, signal?: AbortSignal) =>
     get<MapAnswer>('map', { bbox: bbox.map((n) => n.toFixed(5)).join(','), zoom: String(zoom), categories }, signal),
-  near: (lat: number, lng: number, radius: number, categories?: string, signal?: AbortSignal) =>
-    get<{ stories: Story[] }>('near', { lat: lat.toFixed(6), lng: lng.toFixed(6), radius: String(radius), categories }, signal),
   story: (id: number, signal?: AbortSignal) => get<{ story: Story }>(`stories/${id}`, {}, signal),
   feed: (categories?: string, cursor?: string, signal?: AbortSignal) =>
     get<{ stories: Story[]; next_cursor: string | null }>('feed', { categories, cursor }, signal),

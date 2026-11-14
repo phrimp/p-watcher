@@ -73,7 +73,6 @@ func New(db Querier, log *slog.Logger, opts Options) http.Handler {
 	mux := http.NewServeMux()
 	s.route(mux, "GET", "/v1/health", s.health)
 	s.route(mux, "GET", "/v1/map", s.mapArea)
-	s.route(mux, "GET", "/v1/near", s.near)
 	s.route(mux, "GET", "/v1/places/{id}", s.placeDetail)
 	s.route(mux, "GET", "/v1/stories/{id}", s.storyDetail)
 	s.route(mux, "GET", "/v1/feed", s.feed)

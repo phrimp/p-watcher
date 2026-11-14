@@ -35,11 +35,6 @@
   <header>
     <span class="category {story.category}">{$t(`category.${story.category}`)}</span>
     <span class="state">{$t(`state.${story.state}`)}</span>
-    {#if full?.distance_m !== undefined}
-      <span class="distance">
-        {full.distance_m === 0 ? $t('spot.here') : $t('spot.distance', { metres: full.distance_m })}
-      </span>
-    {/if}
   </header>
   <p class="summary">{story.summary}</p>
   <footer>
@@ -72,7 +67,7 @@
   .story { padding: 0.75rem 0; border-bottom: 1px solid #e5e7eb; }
   header { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.8rem; flex-wrap: wrap; }
   .category { font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
-  .state, .distance { color: #6b7280; }
+  .state { color: #6b7280; }
   .summary { margin: 0.3rem 0; line-height: 1.4; overflow-wrap: anywhere; }
   footer { font-size: 0.8rem; color: #6b7280; display: flex; gap: 0.3rem; flex-wrap: wrap; }
   .official { color: #047857; }

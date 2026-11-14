@@ -64,7 +64,7 @@ becomes the next stage's test data, so the corpus grows with the system.
 16. As an operator, I want stage 1 to run against at least 10 real sources for 72 hours before the pipeline starts, so that scheduling, locks, accounts and quirks are proven.
 17. As an operator, I want stage 2 to run on the live inbox for 7 days before the server ships, so that accuracy, privacy and freshness are measured on real flow.
 18. As an operator, I want stage 3 tested under realistic query load before clients depend on it, so that latency is known.
-19. As an operator, I want the website tested by real people in real places ("tap a spot") before the mobile app starts, so that the product question is answered early.
+19. As an operator, I want the website tested by real people in real places (the map around them) before the mobile app starts, so that the product question is answered early.
 
 ## Implementation Decisions
 
@@ -201,14 +201,14 @@ covers.
 |---|---|---|
 | 3.1 | Server skeleton: configuration, read-only role, health, error format, structured logs | it connects with the server role, can't read outside `read`, and health reports the database (built 2026-11-13 with the read-model snapshot `corpus/snapshots/read-20261113`; see `docs/specs/server-go.md`) |
 | 3.2 | Map area (bbox, categories, since) with grid clustering for large boxes | the real snapshot returns the expected places and clusters for central and city-wide boxes (built 2026-11-13; see `docs/specs/server-go.md`, "Map area") |
-| 3.3 | Near a spot; place detail; story detail | "near a spot" at real tested places (Hàng Xanh, An Phú) returns their real stories, newest first (built 2026-11-13: An Phú, from the snapshot as of 2026-11-10, and the Bến Thành metro station; Hàng Xanh has no story in the soak; see `docs/specs/server-go.md`) |
+| 3.3 | Place detail; story detail | a real place returns its real live stories with sources, newest first, and a story its places and history (built 2026-11-13; "near a spot" was built here too and dropped on 2026-11-14, since the map already shows every story in view; see `docs/specs/server-go.md`) |
 | 3.4 | City feed with cursor paging; hot areas | paging through the real feed returns every item exactly once (built 2026-11-13: 44 stories in pages of 10; hot areas checked empty on the snapshot and on a scenario cell, none having been hot in the soak; see `docs/specs/server-go.md`) |
 | 3.5 | Changes since (from `story_changes`) | replaying a day of the real snapshot's changes gives a client the same state as a fresh load (built 2026-11-13: 62 → 65 stories over the snapshot's last day; see `docs/specs/server-go.md`) |
 | 3.6 | API keys, CORS, rate limits, ETags and short cache | unauthorized, rate-limited and cached responses behave as specified (built 2026-11-13; see `docs/specs/server-go.md`, "Keys, CORS, limits and cache") |
 
 **Exit criteria:**
 - all queries pass against the real read-model snapshot
-- p95 latency ≤ 200 ms for map and "near a spot" queries at a realistic load (replayed real query patterns: central bboxes and taps at the tested places) on the single host
+- p95 latency ≤ 200 ms for map queries at a realistic load (replayed real query patterns: central bboxes and close-up views of the tested places) on the single host
 - role isolation verified
 - the interface documented for client developers
 
@@ -222,13 +222,13 @@ starts without it.
 
 | # | Slice | Done when |
 |---|---|---|
-| 4.1 | Website map on the Go server: pins and clusters, segments, areas, category filters, story popups with sources, city feed panel, "tap a spot" | browser tests against the server on the real snapshot render the expected stories for the tested places; post text is never inserted as HTML (built 2026-11-13: OSM tiles for now, Svelte, nginx in front, Vietnamese and English; see `docs/specs/web.md`) |
+| 4.1 | Website map on the Go server: pins and clusters, segments, areas, category filters, story popups with sources, city feed panel | browser tests against the server on the real snapshot render the expected stories for the tested places; post text is never inserted as HTML (built 2026-11-13: OSM tiles for now, Svelte, nginx in front, Vietnamese and English; see `docs/specs/web.md`) |
 | 4.2 | Website sync with "changes since"; freshness shown per story | new stories from a running pipeline appear without a page reload |
-| 4.3 | Field test: team members use the website in real places | they report whether "tap a spot" shows useful, current information; issues are logged against stages 1–3 |
+| 4.3 | Field test: team members use the website in real places | they report whether the map around them shows useful, current information; issues are logged against stages 1–3 |
 | 4.4 | Mobile app (after 4.3): the same queries, the chosen framework | the same real-snapshot scenarios pass on device or emulator |
 
 **Exit criteria:**
-- the field test shows useful results in most real taps, as judged by the team
+- the field test shows useful, current information on the map in most real places, as judged by the team
 - website scenarios pass on the real snapshot
 - for mobile, the same scenarios pass on device
 

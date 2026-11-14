@@ -58,7 +58,6 @@ const (
 var params = map[string][]string{
 	"/v1/health":  nil,
 	"/v1/map":     {"bbox", "categories", "since", "zoom"},
-	"/v1/near":    {"lat", "lng", "radius", "categories", "limit"},
 	"/v1/feed":    {"categories", "cursor", "limit"},
 	"/v1/hot":     {"bbox"},
 	"/v1/changes": {"cursor", "limit"},

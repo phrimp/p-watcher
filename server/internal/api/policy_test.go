@@ -192,8 +192,8 @@ func TestAnswersCarryETagsAndAreCachedBriefly(t *testing.T) {
 	if resp, again := request(t, "GET", url, key); again != first || resp.Header.Get("ETag") != etag {
 		t.Errorf("within 20 s: a new answer")
 	}
-	resp, later := request(t, "GET", base+"/v1/near?lng=106.69679&lat=10.77034", key)
-	_, sameQuery := request(t, "GET", base+"/v1/near?lat=10.77034&lng=106.69679", key)
+	resp, later := request(t, "GET", base+"/v1/feed?limit=5&categories=notice", key)
+	_, sameQuery := request(t, "GET", base+"/v1/feed?categories=notice&limit=5", key)
 	if resp.StatusCode != 200 || later != sameQuery {
 		t.Errorf("the same query in another order isn't the same answer")
 	}

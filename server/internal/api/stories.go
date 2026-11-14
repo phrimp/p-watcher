@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,12 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Near a spot's limits (system spec, "Limits").
+// Page sizes (system spec, "Limits").
 const (
-	// MaxRadiusM: the farthest "near" reaches.
-	MaxRadiusM = 2000
-	// DefaultRadiusM: without a radius.
-	DefaultRadiusM = 500
 	// MaxPageSize: the most stories in one answer; DefaultPageSize without a limit.
 	MaxPageSize     = 100
 	DefaultPageSize = 50
@@ -44,89 +39,6 @@ const storyJSON = `jsonb_build_object(
 const placeJSON = `jsonb_build_object(
     'place_id', l.place_id, 'kind', l.kind, 'name', l.name, 'address', l.address, 'radius_m', l.radius_m,
     'point', jsonb_build_array(round(ST_X(l.geom::geometry)::numeric, 6), round(ST_Y(l.geom::geometry)::numeric, 6)))`
-
-// nearQuery is a checked "near a spot" request.
-type nearQuery struct {
-	lat, lng   float64
-	radius     int
-	categories []string
-	limit      int
-}
-
-// parseNear checks a near-a-spot request's parameters.
-func parseNear(q url.Values) (nearQuery, *badRequest) {
-	n := nearQuery{radius: DefaultRadiusM}
-	coordinate := func(name string, limit float64) (float64, *badRequest) {
-		v, err := strconv.ParseFloat(q.Get(name), 64)
-		if err != nil || math.IsNaN(v) || v < -limit || v > limit {
-			return 0, &badRequest{CodeBadRequest, fmt.Sprintf("%s must be a number from %g to %g", name, -limit, limit)}
-		}
-		return v, nil
-	}
-	var bad *badRequest
-	if n.lat, bad = coordinate("lat", 90); bad != nil {
-		return n, bad
-	}
-	if n.lng, bad = coordinate("lng", 180); bad != nil {
-		return n, bad
-	}
-	if r := q.Get("radius"); r != "" {
-		radius, err := strconv.Atoi(r)
-		if err != nil || radius < 1 || radius > MaxRadiusM {
-			return n, &badRequest{CodeBadRequest, fmt.Sprintf("radius must be whole metres from 1 to %d", MaxRadiusM)}
-		}
-		n.radius = radius
-	}
-	if n.limit, bad = parseLimit(q); bad != nil {
-		return n, bad
-	}
-	n.categories, bad = parseCategories(q)
-	return n, bad
-}
-
-// near: GET /v1/near?lat=&lng=[&radius=m][&categories=a,b][&limit=n]. The live stories
-// with a place within the radius (an area's distance is to its edge) or a segment passing
-// within it, newest first, then nearest; each with its distance in metres.
-func (s *server) near(w http.ResponseWriter, r *http.Request) {
-	n, bad := parseNear(r.URL.Query())
-	if bad != nil {
-		writeError(w, s.log, http.StatusBadRequest, bad.code, bad.message)
-		return
-	}
-	var categories any
-	if n.categories != nil {
-		categories = n.categories
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
-	defer cancel()
-	rows, err := s.db.Query(ctx, `
-WITH here AS (SELECT ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography AS g),
-`+livePlaces+`,
-ls AS MATERIALIZED (SELECT * FROM read.live_stories_v1 WHERE $4::text[] IS NULL OR category = ANY($4)),
-reach AS (
-    SELECT s.story_id, greatest(ST_Distance(l.geom, here.g) - coalesce(l.radius_m, 0), 0) AS d
-      FROM ls s, jsonb_to_recordset(s.places) AS p(place_id text, role text)
-      JOIN lp l ON l.place_id = p.place_id, here
-     WHERE ST_DWithin(l.geom, here.g, $3 + coalesce(l.radius_m, 0))
-    UNION ALL
-    SELECT s.story_id, ST_Distance(s.segment::geography, here.g)
-      FROM ls s, here WHERE s.segment IS NOT NULL AND ST_DWithin(s.segment::geography, here.g, $3)),
-hit AS (SELECT story_id, min(d) AS d FROM reach GROUP BY story_id)
-SELECT `+storyJSON+` || jsonb_build_object('distance_m', round(h.d))
-  FROM hit h JOIN ls s USING (story_id)
- ORDER BY s.last_updated DESC, h.d, s.story_id DESC
- LIMIT $5`, n.lat, n.lng, n.radius, categories, n.limit)
-	if err != nil {
-		s.unavailable(w, r, fmt.Errorf("near query: %w", err))
-		return
-	}
-	list, err := collectJSON(rows)
-	if err != nil {
-		s.unavailable(w, r, fmt.Errorf("near rows: %w", err))
-		return
-	}
-	writeJSON(w, s.log, http.StatusOK, map[string]any{"stories": list})
-}
 
 // placeDetail: GET /v1/places/{id}. A live place and its live stories, newest first (at
 // most MaxPageSize; `live_stories` counts them all), in one query: one moment of the read

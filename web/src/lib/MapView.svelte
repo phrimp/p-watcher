@@ -1,7 +1,7 @@
 <!-- The map (docs/specs/web.md, "Map"): OpenStreetMap tiles; the server's places as pins,
      clusters as counted markers, areas as circles, segments as lines. A pin or a segment
-     opens its stories; a tap anywhere else asks what is near that spot. Popups are Svelte
-     components mounted into a node: no server text is ever set as markup. -->
+     opens its stories. Popups are Svelte components mounted into a node: no server text is
+     ever set as markup. -->
 <script lang="ts">
   import * as maplibregl from 'maplibre-gl';
   import 'maplibre-gl/dist/maplibre-gl.css';
@@ -16,21 +16,18 @@
 
   let {
     categories,
-    spot,
-    onSpot,
+    centre,
   }: {
     /** The categories filter as the server takes it (undefined: all). */
     categories: string | undefined;
-    /** The tapped spot, marked on the map. */
-    spot: { lat: number; lng: number } | null;
-    onSpot: (lat: number, lng: number) => void;
+    /** Where the map opens, close up (from a link); null: the whole city. */
+    centre: { lat: number; lng: number } | null;
   } = $props();
 
   let container: HTMLDivElement;
   let map: maplibregl.Map | undefined;
   let status = $state<'loading' | 'ok' | 'zoomIn' | 'unavailable'>('loading');
   let markers: maplibregl.Marker[] = [];
-  let spotMarker: maplibregl.Marker | undefined;
   let popup: maplibregl.Popup | undefined;
   let popupContent: ReturnType<typeof mount> | undefined;
   let pending: AbortController | undefined;
@@ -156,8 +153,8 @@
     maplibregl.setWorkerUrl(workerUrl);
     map = new maplibregl.Map({
       container,
-      center: spot ? [spot.lng, spot.lat] : CITY,
-      zoom: spot ? 16 : 11, // the city overview: below zoom 12, the server clusters
+      center: centre ? [centre.lng, centre.lat] : CITY,
+      zoom: centre ? 16 : 11, // the city overview: below zoom 12, the server clusters
       attributionControl: false,
       style: {
         version: 8,
@@ -186,18 +183,11 @@
         const story = f.properties as SegmentProperties;
         openPopup([e.lngLat.lng, e.lngLat.lat], (target) => mount(StoryPopup, { target, props: { story } }));
       });
-      map!.on('click', (e) => {
-        if (e.defaultPrevented) return; // a segment took it
-        // A pin or a cluster took it (their own click handlers act).
-        if ((e.originalEvent.target as Element | null)?.closest?.('.maplibregl-marker')) return;
-        closePopup();
-        onSpot(e.lngLat.lat, e.lngLat.lng);
-      });
       map!.on('moveend', reload);
       ready = true;
       void load();
     });
-    // For the browser tests (and the curious): the map, to place a tap where a place is.
+    // For the browser tests (and the curious): the map, to move it and to find a point on it.
     (window as unknown as { observeMap?: maplibregl.Map }).observeMap = map;
   });
 
@@ -216,17 +206,6 @@
     attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: credit });
     map.addControl(attribution);
     if (ready) showFeatures(shown);
-  });
-
-  // The tapped spot, marked; and kept in view when it comes from a link.
-  $effect(() => {
-    spotMarker?.remove();
-    spotMarker = undefined;
-    if (spot && map) {
-      const el = document.createElement('div');
-      el.className = 'spot';
-      spotMarker = new maplibregl.Marker({ element: el }).setLngLat([spot.lng, spot.lat]).addTo(map);
-    }
   });
 
   onDestroy(() => {
@@ -266,9 +245,5 @@
   :global(.pin.weather), :global(.pin.utilities) { background: #d97706; }
   :global(.pin.notice) { background: #7c3aed; }
   :global(.pin.community) { background: #059669; }
-  :global(.spot) {
-    width: 1rem; height: 1rem; border-radius: 50%; background: #f59e0b; border: 3px solid white;
-    box-shadow: 0 0 0 6px #f59e0b55;
-  }
   :global(.popup) { max-height: 18rem; overflow-y: auto; }
 </style>

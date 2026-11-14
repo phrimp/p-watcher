@@ -1,9 +1,6 @@
-// Slice 3.3 (implementation plan, stage 3): near a spot, place detail, story detail, on
-// the real read-model snapshot (corpus/snapshots/read-20261113). Expected stories were read
-// by hand from the snapshot. An Phú's two stories had expired at capture, so that test
-// loads the snapshot as of 2026-11-10 12:00 UTC, when both were live (their rows didn't
-// change after). Hàng Xanh, the plan's other spot, has no story in the soak (no item placed
-// there), so the second spot is the Bến Thành metro station.
+// Slice 3.3 (implementation plan, stage 3): place detail and story detail, on the real
+// read-model snapshot (corpus/snapshots/read-20261113). Expected stories were read by hand
+// from the snapshot.
 package api_test
 
 import (
@@ -71,66 +68,6 @@ func ids(list []map[string]any) string {
 		out = append(out, fmt.Sprint(s["story_id"]))
 	}
 	return strings.Join(out, " ")
-}
-
-func TestNearAnPhuGivesItsStoriesNewestFirst(t *testing.T) {
-	base := serverAt(t, time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC))
-	// Nút giao thông An Phú, with the largest radius: only its two stories within 2 km.
-	list := stories(t, okBody(t, base+"/v1/near?lat=10.79231&lng=106.75201&radius=2000"))
-	// 116: the N1.1 ramp's progress (2026-11-09); 72: two spans left on N1.1 (2026-11-08).
-	if got := ids(list); got != "116 72" {
-		t.Fatalf("stories %s, want 116 72", got)
-	}
-	for _, s := range list {
-		places := objects(t, field[[]any](t, s, "places"))
-		if len(places) != 1 || places[0]["name"] != "Nút giao thông An Phú" || places[0]["role"] != "site" ||
-			s["distance_m"] != float64(0) || s["category"] != "infrastructure" {
-			t.Errorf("story %v: %v", s["story_id"], s)
-		}
-	}
-}
-
-func TestNearTheBenThanhMetroStationGivesThePlacesThatReachIt(t *testing.T) {
-	base := serverAt(t, capture)
-	// Default radius 500 m: the metro exits (223) at the station, Xuân Hòa (182) whose
-	// 1.5 km area covers it, and Thủ Thiêm's roads (248) whose 1.5 km area ends 25 m from
-	// the station. An area's distance is to its edge.
-	near := base + "/v1/near?lat=10.77034&lng=106.69679"
-	list := stories(t, okBody(t, near))
-	if got := ids(list); got != "248 223 182" {
-		t.Fatalf("stories %s, want 248 223 182 (newest first)", got)
-	}
-	if d := fmt.Sprint(list[0]["distance_m"], list[1]["distance_m"], list[2]["distance_m"]); d != "25 0 0" {
-		t.Errorf("distances %s", d)
-	}
-	// Within 20 m: Thủ Thiêm's edge (25 m away) is out.
-	if got := ids(stories(t, okBody(t, near+"&radius=20"))); got != "223 182" {
-		t.Errorf("20 m: %s, want 223 182", got)
-	}
-	// All three are infrastructure: kept by that category, none by notice.
-	if got := ids(stories(t, okBody(t, near+"&categories=notice,infrastructure"))); got != "248 223 182" {
-		t.Errorf("infrastructure: %s", got)
-	}
-	if got := ids(stories(t, okBody(t, near+"&categories=notice"))); got != "" {
-		t.Errorf("notices: %s, want none", got)
-	}
-	if got := ids(stories(t, okBody(t, near+"&limit=1"))); got != "248" {
-		t.Errorf("limit 1: %s", got)
-	}
-}
-
-func TestNearASegmentReachesItsStoryBetweenItsEnds(t *testing.T) {
-	base := serverAt(t, capture)
-	// Halfway along the river bank (story 123, Bến Bạch Đằng → Bến Nhà Rồng, 650 m long):
-	// both ends are about 325 m away, past a 200 m radius; the line itself passes here.
-	// Thủ Thiêm's area (248) reaches here too.
-	list := stories(t, okBody(t, base+"/v1/near?lat=10.77119&lng=106.706745&radius=200"))
-	if got := ids(list); got != "248 123" {
-		t.Fatalf("stories %s, want 248 123", got)
-	}
-	if list[1]["distance_m"] != float64(0) {
-		t.Errorf("the segment's distance %v", list[1]["distance_m"])
-	}
 }
 
 func TestAPlaceGivesAllItsLiveStoriesWithSources(t *testing.T) {
@@ -204,22 +141,21 @@ func TestAStoryGivesItsPlacesSourcesAndHistory(t *testing.T) {
 	}
 }
 
-func TestBadNearQueriesAndOtherMethodsAreRefused(t *testing.T) {
+func TestOtherMethodsAreRefused(t *testing.T) {
 	base := serverAt(t, capture)
-	for _, query := range []string{
-		"", "lat=10.77", "lng=106.69", "lat=x&lng=106.69", "lat=95&lng=106.69", "lat=10.77&lng=190",
-		"lat=10.77&lng=106.69&radius=2001", "lat=10.77&lng=106.69&radius=0", "lat=10.77&lng=106.69&limit=101",
-		"lat=10.77&lng=106.69&limit=0", "lat=10.77&lng=106.69&categories=gossip",
-	} {
-		resp, body := get(t, "GET", base+"/v1/near?"+query, nil)
-		if resp.StatusCode != 400 || code(body) != "bad_request" {
-			t.Errorf("%q: %d %v", query, resp.StatusCode, body)
-		}
-	}
-	for _, path := range []string{"/v1/near", "/v1/map", "/v1/places/area:x", "/v1/stories/1"} {
+	for _, path := range []string{"/v1/map", "/v1/places/area:x", "/v1/stories/1"} {
 		resp, body := get(t, "POST", base+path, nil)
 		if resp.StatusCode != 405 || code(body) != "bad_request" {
 			t.Errorf("POST %s: %d %v", path, resp.StatusCode, body)
 		}
+	}
+}
+
+// "Near a spot" was dropped (the map already shows every story in view): no such path.
+func TestNearASpotIsGone(t *testing.T) {
+	base := serverAt(t, capture)
+	resp, body := get(t, "GET", base+"/v1/near?lat=10.77034&lng=106.69679", nil)
+	if resp.StatusCode != 404 || code(body) != "not_found" {
+		t.Errorf("GET /v1/near: %d %v", resp.StatusCode, body)
 	}
 }

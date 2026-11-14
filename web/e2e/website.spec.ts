@@ -1,8 +1,7 @@
 // Slice 4.1 (implementation plan, stage 4): the website on the Go server, on the real
 // read-model snapshot (corpus/snapshots/read-20261113, loaded as at capture). Expected
-// stories were read by hand from the snapshot (see the server's near_test.go): near the
-// Bến Thành metro station, newest first, Thủ Thiêm's roads (248), the metro exits (223),
-// Xuân Hòa's land (182). Map tiles are answered blank: no test reaches the internet.
+// stories were read by hand from the snapshot (see the server's map_test.go, detail_test.go
+// and feed_test.go). Map tiles are answered blank: no test reaches the internet.
 import { expect, test, type Page } from '@playwright/test';
 
 const STATION = { lat: 10.77034, lng: 106.69679 };
@@ -24,35 +23,29 @@ async function mapReady(page: Page) {
   await expect(page.locator('.map[data-status="ok"]')).toBeVisible();
 }
 
-test('a link to a spot near the Bến Thành metro station lists its stories, newest first', async ({ page }) => {
+test('a link centres the map on a spot: its pins show, the panel stays the city feed', async ({ page }) => {
   await page.goto(`/?at=${STATION.lat},${STATION.lng}`);
-  await expect(page.getByRole('heading', { name: 'Quanh đây' })).toBeVisible();
-  await expect(page.locator('aside article.story')).toHaveCount(3);
-  expect(await storyIds(page)).toEqual(['248', '223', '182']);
-  const panel = page.locator('aside');
-  await expect(panel).toContainText('Bốn tuyến đường huyết mạch ở Thủ Thiêm');
-  await expect(panel).toContainText('Các lối ra ga Bến Thành');
-  await expect(panel).toContainText('ngay đây'); // the metro exits: at the station itself
+  await mapReady(page);
+  await expect(page.getByRole('button', { name: 'Ga Metro Bến Thành', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Toàn thành phố' })).toBeVisible();
 });
 
-test('tapping the map beside the station asks what is near that spot', async ({ page }) => {
-  await page.goto('/');
+test('tapping the map away from a pin or a line only closes the open popup', async ({ page }) => {
+  await page.goto(`/?at=${STATION.lat},${STATION.lng}`);
   await mapReady(page);
-  // A tap 40 px west of the station at zoom 16 (about 95 m): the same three stories reach it.
   const point = await page.evaluate(({ lat, lng }) => {
-    const map = (window as unknown as { observeMap: { jumpTo(o: object): void; project(l: [number, number]): { x: number; y: number } } }).observeMap;
-    map.jumpTo({ center: [lng, lat], zoom: 16 });
+    const map = (window as unknown as { observeMap: { project(l: [number, number]): { x: number; y: number } } }).observeMap;
     return map.project([lng, lat]);
   }, STATION);
-  // The station's own pin, once the new view's data is in.
-  await expect(page.getByRole('button', { name: 'Ga Metro Bến Thành', exact: true })).toBeVisible();
-  await mapReady(page);
+  await page.getByRole('button', { name: 'Ga Metro Bến Thành', exact: true }).click();
+  await expect(page.locator('.maplibregl-popup')).toHaveCount(1);
+  const before = page.url();
+  // 40 px west of the station: no pin, no line.
   const box = (await page.locator('.maplibregl-canvas').boundingBox())!;
   await page.mouse.click(box.x + point.x - 40, box.y + point.y);
-  await expect(page.getByRole('heading', { name: 'Quanh đây' })).toBeVisible();
-  await expect(page.locator('aside article.story')).toHaveCount(3);
-  expect(await storyIds(page)).toEqual(['248', '223', '182']);
-  expect(page.url()).toContain('at=');
+  await expect(page.locator('.maplibregl-popup')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Toàn thành phố' })).toBeVisible();
+  expect(page.url()).toBe(before);
 });
 
 test("the station's pin opens its story with its sources", async ({ page }) => {
@@ -149,7 +142,7 @@ test("a segment's popup gives its story with sources; areas are drawn as circles
       (window as unknown as { observeMap: { queryRenderedFeatures(o: object): unknown[] } }).observeMap
         .queryRenderedFeatures({ layers: ['segments'] }).length))
     .toBeGreaterThan(0);
-  // 15 px down the line (it runs north–south here): the link's spot marker sits on the middle.
+  // 15 px down the line (it runs north–south here), off its very middle.
   const box = (await page.locator('.maplibregl-canvas').boundingBox())!;
   await page.mouse.click(box.x + point.x, box.y + point.y + 15);
   const popup = page.locator('.maplibregl-popup');

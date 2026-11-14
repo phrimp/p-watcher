@@ -36,12 +36,12 @@ describe('messages', () => {
     expect(translate('en', 'feed.more', { count: 1 })).toBe('1 more story');
     expect(translate('en', 'feed.more', { count: 12 })).toBe('12 more stories');
     expect(translate('vi', 'feed.more', { count: 12 })).toBe('Thêm 12 tin');
-    expect(translate('en', 'spot.radius', { metres: 500 })).toBe('Within 500 m');
+    expect(translate('en', 'story.updated', { when: '5 min ago' })).toBe('Updated 5 min ago');
     // A language with more plural forms (Russian here, through the same rules): each form.
     expect(pluralFor('ru-RU', { one: '{count} файл', few: '{count} файла', many: '{count} файлов', other: '{count} файла' }, [1, 3, 5]))
       .toEqual(['1 файл', '3 файла', '5 файлов']);
     // A parameter left out stays visible, never silently empty.
-    expect(translate('en', 'spot.radius')).toBe('Within {metres} m');
+    expect(translate('en', 'story.updated')).toBe('Updated {when}');
   });
 });
 

@@ -12,8 +12,8 @@ server**, which the other two specs leave out.
 ## Problem Statement
 
 We want to collect useful, current information about Ho Chi Minh City from many public
-sources, and serve it to a mobile app and a website. The original use case: **a user
-picks a spot on the map and immediately sees the latest information about it.**
+sources, and serve it to a mobile app and a website. The use case: **a user looks at
+the map and immediately sees the latest information about the places in view.**
 
 The prototypes (v0.1 route watcher, v0.2 event map) proved parts of the idea, but they
 were a single Python program coordinating through files, with no clear ownership of
@@ -54,56 +54,54 @@ its published interface (inbox envelope, read views, HTTP endpoints) stays compa
 
 ### City resident (mobile app or website)
 
-1. As a resident, I want to tap a spot on the map and see the latest stories within a few hundred metres, newest first, so that I know what's happening there right now.
-2. As a resident, I want to see every live story in the part of the map I'm looking at, so that I can scan my area or my route.
-3. As a resident, I want pins grouped into clusters when I zoom out, so that the city view stays readable.
-4. As a resident, I want to filter by category (incidents, traffic, utilities, notices, weather, infrastructure, community), so that I see only what I care about.
-5. As a resident, I want ads and low-value items hidden by default, so that the map is useful without settings.
-6. As a resident, I want each story's state, its number of independent sources, and whether an official source confirmed it, so that I can judge how far to trust it.
-7. As a resident, I want links to the original posts and articles, so that I can check the source.
-8. As a resident, I want a city feed of news without a specific place, so that city-wide warnings and rule changes reach me.
-9. As a resident, I want to see which areas are currently busy, so that I notice developing situations.
-10. As a resident, I want the app to refresh with only what changed since my last view, so that updates are quick and use little mobile data.
-11. As a resident, I want to see how long ago each story was last updated, so that I know how fresh it is.
-12. As a resident, I want no personal data (phone numbers, plates, private names) shown, so that using the app doesn't expose anyone.
-13. As a resident, I want Vietnamese text shown as published, with category labels in Vietnamese, so that it reads naturally.
+1. As a resident, I want to see every live story in the part of the map I'm looking at, so that I can scan my area or my route.
+2. As a resident, I want pins grouped into clusters when I zoom out, so that the city view stays readable.
+3. As a resident, I want to filter by category (incidents, traffic, utilities, notices, weather, infrastructure, community), so that I see only what I care about.
+4. As a resident, I want ads and low-value items hidden by default, so that the map is useful without settings.
+5. As a resident, I want each story's state, its number of independent sources, and whether an official source confirmed it, so that I can judge how far to trust it.
+6. As a resident, I want links to the original posts and articles, so that I can check the source.
+7. As a resident, I want a city feed of news without a specific place, so that city-wide warnings and rule changes reach me.
+8. As a resident, I want to see which areas are currently busy, so that I notice developing situations.
+9. As a resident, I want the app to refresh with only what changed since my last view, so that updates are quick and use little mobile data.
+10. As a resident, I want to see how long ago each story was last updated, so that I know how fresh it is.
+11. As a resident, I want no personal data (phone numbers, plates, private names) shown, so that using the app doesn't expose anyone.
+12. As a resident, I want Vietnamese text shown as published, with category labels in Vietnamese, so that it reads naturally.
 
 ### Client developer (mobile and web)
 
-14. As a client developer, I want a versioned HTTP JSON interface (v1), so that app releases don't break when the backend changes.
-15. As a client developer, I want map results as GeoJSON, so that standard map libraries can render them directly.
-16. As a client developer, I want a bounding-box query with optional categories and a since-time, so that the map loads exactly the visible area.
-17. As a client developer, I want a point-and-radius query, so that "tap a spot" is a single call.
-18. As a client developer, I want place and story detail queries, so that popups and detail screens load on demand.
-19. As a client developer, I want a city feed with cursor paging, so that infinite scroll works.
-20. As a client developer, I want an incremental "changes since" query returning updated, new and removed stories, so that clients sync cheaply.
-21. As a client developer, I want ETag support, so that unchanged responses cost almost nothing.
-22. As a client developer, I want clear error responses with codes (bad bbox, area too large, rate limited, unauthorized), so that the app can handle them.
-23. As a client developer, I want a per-app API key, so that our apps can use the backend and others can't misuse it.
-24. As a client developer, I want CORS allowed for our web origins, so that the website can call the server directly.
-25. As a client developer, I want server-side clustering when the box is large, so that the client never receives thousands of pins.
-26. As a client developer, I want documented limits (maximum area, page sizes, rate limits), so that I design within them.
+13. As a client developer, I want a versioned HTTP JSON interface (v1), so that app releases don't break when the backend changes.
+14. As a client developer, I want map results as GeoJSON, so that standard map libraries can render them directly.
+15. As a client developer, I want a bounding-box query with optional categories and a since-time, so that the map loads exactly the visible area.
+16. As a client developer, I want place and story detail queries, so that popups and detail screens load on demand.
+17. As a client developer, I want a city feed with cursor paging, so that infinite scroll works.
+18. As a client developer, I want an incremental "changes since" query returning updated, new and removed stories, so that clients sync cheaply.
+19. As a client developer, I want ETag support, so that unchanged responses cost almost nothing.
+20. As a client developer, I want clear error responses with codes (bad bbox, area too large, rate limited, unauthorized), so that the app can handle them.
+21. As a client developer, I want a per-app API key, so that our apps can use the backend and others can't misuse it.
+22. As a client developer, I want CORS allowed for our web origins, so that the website can call the server directly.
+23. As a client developer, I want server-side clustering when the box is large, so that the client never receives thousands of pins.
+24. As a client developer, I want documented limits (maximum area, page sizes, rate limits), so that I design within them.
 
 ### Operator
 
-27. As an operator, I want each part to use its own database role, limited to its own schema, so that a bug or compromise in one part can't damage another's data.
-28. As an operator, I want the Go server's role to read only the published views, so that clients can never see pipeline internals or raw posts.
-29. As an operator, I want one ordered set of database migrations for all schemas, applied before deploys, so that the schema is always in a known state.
-30. As an operator, I want the read views versioned, so that the pipeline and the server can be deployed independently.
-31. As an operator, I want health endpoints and status commands for every part, so that I can see at a glance what's working.
-32. As an operator, I want structured logs from every part, so that problems can be searched and correlated.
-33. As an operator, I want every part to run in a container, on one host to start, so that what we test is what we deploy, and the system stays cheap and simple until load requires more.
-34. As an operator, I want secrets (cookies, service account, database passwords, API keys) kept out of the repo and out of tables, so that leaks are limited.
-35. As an operator, I want the server to keep responses fast under load with short-lived caching, so that popular areas don't hammer the database.
-36. As an operator, I want rate limits per API key and per client address, so that one client can't exhaust the server.
-37. As an operator, I want to measure time from a post's publication to its appearance in the read model, so that we know how "fast" the system really is.
-38. As an operator, I want backups of the database with the inbox's 30-day payload retention respected, so that we can recover without keeping raw data forever.
+25. As an operator, I want each part to use its own database role, limited to its own schema, so that a bug or compromise in one part can't damage another's data.
+26. As an operator, I want the Go server's role to read only the published views, so that clients can never see pipeline internals or raw posts.
+27. As an operator, I want one ordered set of database migrations for all schemas, applied before deploys, so that the schema is always in a known state.
+28. As an operator, I want the read views versioned, so that the pipeline and the server can be deployed independently.
+29. As an operator, I want health endpoints and status commands for every part, so that I can see at a glance what's working.
+30. As an operator, I want structured logs from every part, so that problems can be searched and correlated.
+31. As an operator, I want every part to run in a container, on one host to start, so that what we test is what we deploy, and the system stays cheap and simple until load requires more.
+32. As an operator, I want secrets (cookies, service account, database passwords, API keys) kept out of the repo and out of tables, so that leaks are limited.
+33. As an operator, I want the server to keep responses fast under load with short-lived caching, so that popular areas don't hammer the database.
+34. As an operator, I want rate limits per API key and per client address, so that one client can't exhaust the server.
+35. As an operator, I want to measure time from a post's publication to its appearance in the read model, so that we know how "fast" the system really is.
+36. As an operator, I want backups of the database with the inbox's 30-day payload retention respected, so that we can recover without keeping raw data forever.
 
 ### Data owner / compliance
 
-39. As the data owner, I want personal data removed before anything reaches the read model, so that every client gets the same protection.
-40. As the data owner, I want raw posts kept for 30 days only and derived data kept as long as needed, so that we meet data-minimisation duties.
-41. As the data owner, I want map display and place data handled in line with Google's terms before any public launch, so that the service isn't at risk.
+37. As the data owner, I want personal data removed before anything reaches the read model, so that every client gets the same protection.
+38. As the data owner, I want raw posts kept for 30 days only and derived data kept as long as needed, so that we meet data-minimisation duties.
+39. As the data owner, I want map display and place data handled in line with Google's terms before any public launch, so that the service isn't at risk.
 
 ## Implementation Decisions
 
@@ -152,7 +150,6 @@ inside these views. The server repeats none of those rules.
 | Query | Inputs | Returns |
 |---|---|---|
 | Map area | bbox, categories (optional), since (optional), zoom (optional) | GeoJSON FeatureCollection: place points/areas with a short story list, segment lines. When the box is large or the zoom low, grid clusters with counts per category |
-| Near a spot | lat, lng, radius (max 2 km), categories | stories near the point, ordered by recency then distance, with their places |
 | Place detail | place id | place and all its live stories with source links |
 | Story detail | story id | story with places (roles), state history, sources |
 | City feed | categories, cursor, limit | stories without places, newest first, cursor paging |
@@ -163,7 +160,6 @@ inside these views. The server repeats none of those rules.
 **Limits:**
 - maximum bbox area (e.g. about 400 km²; larger areas return clusters only)
 - maximum page size 100
-- radius up to 2 km
 - documented rate limits per API key and per client address
 
 **Auth:** an API key per client app in a request header, kept hashed in server
@@ -175,8 +171,8 @@ query, because the read model changes at pipeline speed, not request speed.
 **Errors:** JSON with a stable code: `bad_request`, `area_too_large`, `not_found`,
 `unauthorized`, `rate_limited`, `unavailable`. No database details ever reach clients.
 
-**Spatial work:** done by PostGIS in the views and queries (bbox intersection, distance
-ordering, grid clustering). The server only builds parameterized queries and shapes
+**Spatial work:** done by PostGIS in the views and queries (bbox intersection, grid
+clustering). The server only builds parameterized queries and shapes
 responses.
 
 **Statelessness:** the server keeps no state beyond its short cache, so several
@@ -230,13 +226,13 @@ stacks, networks, volumes and the cron container are specified in
   1. **Go data-access server (main seam for this spec):**
      - HTTP requests against a real Postgres + PostGIS in the test stack, whose `read` schema is
        filled with fixture rows.
-     - Covers every query, clustering on large boxes, radius ordering, paging,
+     - Covers every query, clustering on large boxes, paging,
        changes-since cursors, ETags, auth, CORS, limits and error codes.
      - Also checks that the server role can't read outside the `read` schema.
   2. **One end-to-end smoke path:**
      - A saved scraper output for one RSS source goes through the ingestion job →
        pipeline (with scripted fallback answers and recorded Places candidates) →
-       server HTTP query near the story's place.
+       server HTTP map query over the story's place.
      - Proves the parts connect through their schemas and roles. It's one path, not
        a matrix.
 - **The ingestion and pipeline seams** are defined in their own specs and aren't
@@ -271,8 +267,11 @@ stacks, networks, volumes and the cron container are specified in
   scrubbing, lifetimes) lives in the pipeline and its views. The server can't drift
   from those rules, and a second client-facing server (another region, another app)
   would reuse them unchanged.
-- **Original use case:** "pick a spot → latest information" is the "near a spot"
-  query: one call returns stories around the point, newest first.
+- **Use case:** "look at the map → latest information" is the "map area" query: one
+  call returns the places in view with their newest stories. A "near a spot" query
+  (tap a spot, see the stories within a few hundred metres) was built in slice 3.3 and
+  dropped on 2026-11-14: the map already shows every story in view, so a tap added
+  nothing.
 - **Open decisions:**
   - the hosting provider
   - Google Maps vs OSM tiles for public display

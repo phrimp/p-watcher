@@ -1,16 +1,14 @@
-<!-- The website (docs/specs/web.md): the map, and beside it the city feed or the stories
-     near a tapped spot. A link can open a spot (`?at=lat,lng`) and pick the language
-     (`?lang=en`). -->
+<!-- The website (docs/specs/web.md): the map, and beside it the city feed. A link can
+     centre the map on a spot (`?at=lat,lng`) and pick the language (`?lang=en`). -->
 <script lang="ts">
   import { categoriesParam } from './lib/api';
   import FeedPanel from './lib/FeedPanel.svelte';
   import MapView from './lib/MapView.svelte';
-  import SpotPanel from './lib/SpotPanel.svelte';
   import { CATEGORIES, type Category, locale, locales, setLocale, t, type Locale } from './lib/i18n';
 
   const languageNames: Record<Locale, string> = { vi: 'Tiếng Việt', en: 'English' };
 
-  function spotFromLink(): { lat: number; lng: number } | null {
+  function centreFromLink(): { lat: number; lng: number } | null {
     const at = new URLSearchParams(window.location.search).get('at');
     const [lat, lng] = (at ?? '').split(',').map(Number);
     if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -18,7 +16,7 @@
     return { lat, lng };
   }
 
-  let spot = $state(spotFromLink());
+  const centre = centreFromLink();
   let selected = $state(new Set<Category>(CATEGORIES));
   const categories = $derived(categoriesParam(selected, CATEGORIES));
 
@@ -35,20 +33,6 @@
       next.add(c);
     }
     selected = next;
-  }
-
-  function showSpot(lat: number, lng: number) {
-    spot = { lat, lng };
-    const url = new URL(window.location.href);
-    url.searchParams.set('at', `${lat.toFixed(5)},${lng.toFixed(5)}`);
-    history.replaceState(null, '', url);
-  }
-
-  function closeSpot() {
-    spot = null;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('at');
-    history.replaceState(null, '', url);
   }
 </script>
 
@@ -77,24 +61,13 @@
 
   <main class="body">
     <div class="map-area">
-      <MapView {categories} {spot} onSpot={showSpot} />
+      <MapView {categories} {centre} />
     </div>
     <aside class="panel" aria-labelledby="panel-title">
-      {#if spot}
-        <div class="panel-head">
-          <h2 id="panel-title">{$t('panel.spot')}</h2>
-          <button type="button" onclick={closeSpot}>{$t('panel.close')}</button>
-        </div>
-        {#key `${spot.lat},${spot.lng}`}
-          <SpotPanel lat={spot.lat} lng={spot.lng} {categories} />
-        {/key}
-      {:else}
-        <div class="panel-head">
-          <h2 id="panel-title">{$t('panel.feed')}</h2>
-        </div>
-        <p class="hint">{$t('map.tapHint')}</p>
-        <FeedPanel {categories} />
-      {/if}
+      <div class="panel-head">
+        <h2 id="panel-title">{$t('panel.feed')}</h2>
+      </div>
+      <FeedPanel {categories} />
     </aside>
   </main>
 </div>
@@ -111,9 +84,8 @@
   .body { flex: 1; display: grid; grid-template-columns: 1fr 24rem; min-height: 0; }
   .map-area { min-height: 0; }
   .panel { overflow-y: auto; padding: 0 1rem 1rem; border-left: 1px solid #e5e7eb; }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: white; padding: 0.6rem 0; z-index: 1; }
+  .panel-head { display: flex; align-items: center; position: sticky; top: 0; background: white; padding: 0.6rem 0; z-index: 1; }
   .panel-head h2 { margin: 0; font-size: 1.05rem; }
-  .hint { color: #6b7280; font-size: 0.85rem; margin: 0; }
   @media (max-width: 760px) {
     .body { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
     .panel { border-left: none; border-top: 1px solid #e5e7eb; }

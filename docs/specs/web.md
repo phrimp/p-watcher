@@ -1,7 +1,6 @@
 # Spec: Website (stage 4)
 
-The website shows the city's live stories on a map, tells what is near a tapped spot,
-and lists the citywide stories. It reads only the Go data-access server
+The website shows the city's live stories on a map and lists the citywide stories. It reads only the Go data-access server
 (`docs/specs/server-go.md`). Slices are in `docs/specs/implementation-plan.md` (stage 4).
 
 **Decided 2026-11-13:**
@@ -16,8 +15,7 @@ and lists the citywide stories. It reads only the Go data-access server
 
 People in Ho Chi Minh City need to see what is happening around them, from the stories
 the pipeline publishes, without an app install. The page must show places, areas and
-road segments on a map, answer "what is near here" in a tap, and read in the visitor's
-language. It must never let a post's text act as markup.
+road segments on a map, and read in the visitor's language. It must never let a post's text act as markup.
 
 ## Solution
 
@@ -26,7 +24,6 @@ nginx. nginx also forwards `/v1` to the Go server and adds the API key there, so
 never reaches browsers and the site needs no CORS. The site:
 - draws the map's places as pins and clusters, areas as circles and segments as lines;
 - opens a place's stories with their sources;
-- answers a tap with the stories near that spot;
 - lists the citywide stories, with category filters;
 - reads in Vietnamese or English.
 
@@ -36,17 +33,16 @@ never reaches browsers and the site needs no CORS. The site:
 2. As a resident, I want a zoomed-out city to show counted clusters, so that the map stays readable.
 3. As a resident, I want areas drawn as circles and road works as lines, so that I see what they cover.
 4. As a resident, I want to tap a pin and read its stories with their sources, so that I can judge and follow them.
-5. As a resident, I want to tap any spot and see the stories near it, newest first with distances, so that I know what affects me there.
-6. As a resident, I want a link to a spot (`?at=lat,lng`), so that I can share or bookmark it.
-7. As a resident, I want the citywide stories in a list, newest first, with more on request, so that I see what affects everyone.
-8. As a resident, I want to filter by category, so that I see only what I care about.
-9. As a resident, I want the interface in Vietnamese or English, remembered, so that I can read it. Stories stay as written.
-10. As a resident, I want times relative ("5 phút trước") and in the city's time zone, so that I read them at a glance.
-11. As an operator, I want the API key kept in nginx, so that it never ships to browsers.
-12. As an operator, I want the server to count limits per visitor behind nginx, so that one heavy visitor doesn't use up everyone's allowance.
-13. As the data owner, I want a post's text never treated as markup, so that a post can't run code in readers' browsers.
-14. As a developer, I want browser tests against the real server on the real snapshot, so that what readers see is checked end to end.
-15. As a developer, I want adding a language to be a file and a line, with gaps caught by the type checker and the tests, so that translations stay complete.
+5. As a resident, I want a link that opens the map close up on a spot (`?at=lat,lng`), so that I can share or bookmark a part of the city.
+6. As a resident, I want the citywide stories in a list, newest first, with more on request, so that I see what affects everyone.
+7. As a resident, I want to filter by category, so that I see only what I care about.
+8. As a resident, I want the interface in Vietnamese or English, remembered, so that I can read it. Stories stay as written.
+9. As a resident, I want times relative ("5 phút trước") and in the city's time zone, so that I read them at a glance.
+10. As an operator, I want the API key kept in nginx, so that it never ships to browsers.
+11. As an operator, I want the server to count limits per visitor behind nginx, so that one heavy visitor doesn't use up everyone's allowance.
+12. As the data owner, I want a post's text never treated as markup, so that a post can't run code in readers' browsers.
+13. As a developer, I want browser tests against the real server on the real snapshot, so that what readers see is checked end to end.
+14. As a developer, I want adding a language to be a file and a line, with gaps caught by the type checker and the tests, so that translations stay complete.
 
 ## Implementation Decisions
 
@@ -65,7 +61,9 @@ never reaches browsers and the site needs no CORS. The site:
     are red lines in GL layers.
   - **Clicks:** a pin opens its popup (`PlacePopup`), and a segment its story
     (`StoryPopup`: at once from the map, then with sources from `/v1/stories/{id}`). A
-    cluster zooms in, and any other tap is a spot.
+    cluster zooms in. Any other tap does nothing but close an open popup: the map
+    already shows every story in view. (A tap used to list the stories near that spot;
+    dropped on 2026-11-14.)
   - **MapLibre's worker** is emitted as its own file (`?url`, `setWorkerUrl`). Bundled,
     MapLibre would look for it beside its own module, and no GL data would draw.
   - **Language changes:** markers and the map's credit follow the language at once.
@@ -77,7 +75,6 @@ never reaches browsers and the site needs no CORS. The site:
   map's answer, then in full with sources from `/v1/places/{id}`.
 - `src/lib/FeedPanel.svelte`: `/v1/feed`, newest first, "load more" while
   `next_cursor`.
-- `src/lib/SpotPanel.svelte`: `/v1/near` for the tapped spot (500 m), with distances.
 - `src/lib/StoryCard.svelte`: one story:
   - category, state, summary, and when it was updated;
   - the sources count and official confirmation;
@@ -85,8 +82,8 @@ never reaches browsers and the site needs no CORS. The site:
     `http(s)` only, opening in a new tab with `noopener noreferrer`.
 - `src/App.svelte`: the header, the language switch, the category chips, and the map
   beside the panel (stacked on narrow screens).
-  - **The panel:** the feed, or the spot.
-  - **Links:** a spot shows as `?at=` in the address.
+  - **The panel:** the city feed.
+  - **Links:** `?at=lat,lng` opens the map at zoom 16 on that spot; nothing marks it.
   - **Category chips:** with everything shown, a chip shows only its category; after
     that, chips toggle, never down to none.
 
@@ -182,9 +179,11 @@ never reaches browsers and the site needs no CORS. The site:
 - **Real data:** `corpus/snapshots/read-20261113`. The expected stories were read by hand
   and are the same as the server's tests.
 - **Scenarios:**
-  - a spot link near the Bến Thành metro station lists 248, 223, 182, newest first
-    ("ngay đây" for the station itself);
-  - a tap 40 px beside the station gives the same;
+  - a link to the Bến Thành metro station opens the map there with the station's pin,
+    and the panel stays the city feed;
+  - with the station's popup open, a tap 40 px beside the station (no pin, no line)
+    only closes it (MapLibre's `closeOnClick`): the panel stays the feed, the address
+    stays the same;
   - the station's pin opens its story with `https` sources that open in a new tab;
   - the city view shows clusters (at most the snapshot's 31 places);
   - halfway along the river bank, the area circles are drawn, and a click on the
