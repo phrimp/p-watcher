@@ -82,7 +82,7 @@ def program(tmp_path, monkeypatch):
     monkeypatch.delenv("OBSERVE_REQUEST_BUDGET", raising=False)
     monkeypatch.setattr(scraper, "REQUEST_DELAY_SECONDS", 0)
 
-    def run(*answers, cursor=None, budget=None, ref="zuck", capsys=None):
+    def run(*answers, cursor=None, budget=None, ref="zuck", credentials=None):
         session = Threads(answers)
         monkeypatch.setattr(fetch, "_session", lambda: session)
         if budget is not None:
@@ -91,6 +91,8 @@ def program(tmp_path, monkeypatch):
         argv = ["--mode", "user", "--ref", ref, "--output", str(output)]
         if cursor is not None:
             argv += ["--cursor", cursor if isinstance(cursor, str) else json.dumps(cursor)]
+        if credentials is not None:
+            argv += ["--credentials", str(credentials)]
         code = scraper.main(argv)
         lines = [json.loads(l) for l in output.read_text("utf-8").splitlines()] if output.exists() else []
         cursors = [l["cursor"] for l in lines if "cursor" in l]
@@ -328,9 +330,35 @@ def test_an_unwritable_requests_file_is_reported(program, monkeypatch, tmp_path,
     assert "cannot write requests used" in capsys.readouterr().err
 
 
+# ---- the egress identity (the leased "account") ----------------------------------------
+
+def test_the_leased_egress_file_is_read_and_a_direct_egress_reads_as_usual(program, tmp_path):
+    egress = tmp_path / "egress-default.json"
+    egress.write_text('{"egress": "direct"}')
+    result = program(tab(), cursor=stored(TIMES[1]), credentials=egress)
+    assert result.code == 0 and len(result.items) == 4
+
+
+@pytest.mark.parametrize("content, message", [
+    (None, "cannot read"),
+    (b'{"egress": "http://user:pass@proxy:8080"}', 'egress must be "direct"'),
+    (b"[]", "is not an egress description"),
+], ids=["missing", "a proxy (not supported yet)", "not an object"])
+def test_an_egress_file_it_cannot_use_exits_1_before_any_request(program, tmp_path, capsys, content, message):
+    egress = tmp_path / "egress-default.json"
+    if content is not None:
+        egress.write_bytes(content)
+    result = program(tab(), cursor=stored(TIMES[1]), credentials=egress)
+    assert result.code == 1 and result.sent == [] and result.requests == "0"
+    err = capsys.readouterr().err
+    assert message in err and "user:pass" not in err
+
+
 # ---- wiring ------------------------------------------------------------------------------
 
-def test_the_job_runs_this_program_for_threads_user_sources():
+def test_the_job_runs_this_program_for_threads_user_sources_on_the_shared_egress():
     spec = job.scraper_for("threads_user")
     assert spec.command[-4:] == ("-m", "observe.ingest.scrapers.threads", "--mode", "user")
     assert spec.timeout_seconds <= 120
+    # Every Threads source leases the one egress identity: one budget for the address.
+    assert spec.needs_account and spec.account_pool == "threads"

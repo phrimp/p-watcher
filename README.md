@@ -23,7 +23,7 @@ host apart from Docker, Compose and `make`.
 You need Docker with Compose, `make`, and this repo. Then:
 
 ```sh
-mkdir -p secrets/facebook   # needed by `make cron` and `make ops`, even if it stays empty
+mkdir -p secrets/facebook secrets/threads   # needed by `make cron` and `make ops`, even if empty
 make test                   # the whole suite, in a throwaway stack
 make up                     # the dev stack: database, migrations, login users, backups
 make ops CMD=observe-status
@@ -64,6 +64,7 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 | `make ops CMD="observe-job -v --force rss.vnexpress.thoi-su"` | run one source's job now, with its details |
 | `make ops CMD="observe-replay --source ID --since 2026-11-01"` | re-parse stored payloads; refused while that source's job runs |
 | `make ops CMD="observe-register-account --label NAME --credentials /secrets/facebook/NAME.json --hourly-budget 40"` | add an account from a cookie file in `secrets/facebook/`; run it again after replacing expired cookies to revive a dead account |
+| `make ops CMD="observe-register-account --platform threads --label egress-default --credentials /secrets/threads/egress-default.json --hourly-budget 60 --fallback-budget 30"` | the Threads egress identity, needed before any Threads source runs: `secrets/threads/egress-default.json` holds `{"egress": "direct"}`; every Threads source shares its hourly budget, and a block pauses them all |
 | `make ops-check` | check the ops commands and a backup restore in a throwaway stack (about 3 minutes, recorded feeds) |
 | `make backup-list`, `make backup-now` | list the dumps in the `backups` volume; take one now |
 | `make restore DUMP=observe-20261106T190000Z.dump [DB=name]` | restore a dump into an empty or missing database |

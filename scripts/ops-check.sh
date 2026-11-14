@@ -15,15 +15,17 @@ workdir=$(mktemp -d)
 log="$workdir/compose.log"
 config="$workdir/config"
 facebook="$workdir/facebook"
+threads="$workdir/threads"
 db_secrets="$workdir/db-secrets"
-mkdir "$config" "$facebook" "$db_secrets"
+mkdir "$config" "$facebook" "$threads" "$db_secrets"
 # The dev passwords, the ingest one saved by a Windows editor: init-users.sh and the Python
 # connection must read it the same way (trailing CR and LF stripped), or no job can log in.
 cp db/dev-secrets/* "$db_secrets/"
 printf '%s\r\n' "$(cat db/dev-secrets/observe_ingest_password)" >"$db_secrets/observe_ingest_password"
 
 export OBSERVE_UID="${OBSERVE_UID:-$(id -u)}" OBSERVE_GID="${OBSERVE_GID:-$(id -g)}"
-export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$facebook" OBSERVE_CHECK_SECRETS_DIR="$db_secrets"
+export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$facebook" OBSERVE_THREADS_SECRETS_DIR="$threads"
+export OBSERVE_CHECK_SECRETS_DIR="$db_secrets"
 # Its own image tag: a build in another worktree can't change what this run tests.
 export OBSERVE_PYTHON_IMAGE="observe-python:ops-check-$suffix"
 compose=(docker compose -p "$project" -f compose.yaml -f compose.smoke.yaml)
@@ -206,6 +208,16 @@ contains "status shows it dead" "dead" "$("${ops[@]}" observe-status 2>>"$log")"
 output=$("${ops[@]}" "${register[@]}" --credentials /secrets/facebook/burner-1.json 2>>"$log") || fail "re-register: $output"
 expect "re-registering revives it" "active|" "$(sql 'SELECT state, last_error FROM ingest.accounts')"
 expect "and adds no second account" 1 "$(sql 'SELECT count(*) FROM ingest.accounts')"
+
+# The Threads egress identity: its own folder, mounted into both containers.
+printf '{"egress": "direct"}\n' >"$threads/egress-default.json"
+output=$("${ops[@]}" observe-register-account --platform threads --label egress-default --hourly-budget 60 \
+  --credentials /secrets/threads/egress-default.json 2>>"$log") || fail "register the egress: $output"
+expect "the egress account" "threads|egress-default|active|60" \
+  "$(sql "SELECT platform, label, state, hourly_budget FROM ingest.accounts WHERE platform = 'threads'")"
+"${compose[@]}" exec -T ingest-cron test -r /secrets/threads/egress-default.json \
+  || fail "ingest-cron can't read the egress file"
+ok "ingest-cron reads the egress file"
 
 say "6. the nightly dump fires at its time; retention"
 until [ "$("${compose[@]}" exec -T backup find "$BACKUPS" -maxdepth 1 -name 'observe-*.dump' </dev/null | wc -l)" -ge 2 ]; do

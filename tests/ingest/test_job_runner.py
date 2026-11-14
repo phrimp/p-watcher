@@ -82,11 +82,13 @@ def recorded(tmp_path):
     return build
 
 
-def fake(*args: object, needs_account: bool = False, timeout: float = 20) -> ScraperSpec:
+def fake(*args: object, needs_account: bool = False, timeout: float = 20,
+         account_pool: str | None = None) -> ScraperSpec:
     return ScraperSpec(
         command=(sys.executable, str(FAKE_SCRAPER), *map(str, args)),
         needs_account=needs_account,
         timeout_seconds=timeout,
+        account_pool=account_pool,
     )
 
 
@@ -421,6 +423,33 @@ def test_rate_limited_account_cools_down_then_is_leased_again(ingest, account, c
     )
     assert result.outcome == "ok"
     assert account_row(ingest, account_id)["state"] == "active"
+
+
+def test_sources_whose_scraper_names_an_account_pool_share_its_budget_and_its_cooling(
+    ingest, clock, recorded, tmp_path
+):
+    # The Threads egress identity (docs/research/threads-integration.md B.4): every Threads
+    # source leases the one "threads" account, whatever its own platform.
+    egress = tmp_path / "egress.json"
+    egress.write_text('{"egress": "direct"}')
+    account_id = accounts.register(ingest, "threads", "egress-default", str(egress), hourly_budget=4)
+    record = tmp_path / "args.json"
+
+    first = job(ingest, VNE, clock, fake("--replay", recorded("rss-vnexpress-20261106"), "--requests", 3,
+                                         needs_account=True, account_pool="threads"), tmp_path)
+    second = job(ingest, TUOITRE, clock, fake("--record", record, "--exit", 3, "--requests", 1,
+                                              needs_account=True, account_pool="threads"), tmp_path)
+
+    assert first.outcome == "ok"
+    seen = json.loads(record.read_text())
+    assert (seen["credentials"], seen["request_budget"]) == (str(egress), "1")  # what the first left
+    assert second.outcome == "failed"
+    row = account_row(ingest, account_id)
+    assert (row["state"], row["cooling_until"], row["requests_this_hour"]) == ("cooling", T0 + timedelta(hours=1), 4)
+    # A block on one source pauses the others.
+    clock.advance(minutes=30)
+    paused = job(ingest, VNE, clock, fake(needs_account=True, account_pool="threads"), tmp_path)
+    assert paused.outcome == "skipped_no_account" and "no threads account" in paused.error
 
 
 @pytest.fixture

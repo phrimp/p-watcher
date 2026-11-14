@@ -100,6 +100,13 @@ class ScraperSpec:
     command: tuple[str, ...]
     needs_account: bool = False
     timeout_seconds: float = 300.0
+    # With needs_account: the pool (accounts' platform) it leases from; None: the source's own
+    # platform. Several platforms can share one pool (every Threads platform leases the one
+    # egress identity, "threads"). Resolvers name theirs as account_platform, None meaning none.
+    account_pool: str | None = None
+
+    def pool(self, source: Source) -> str:
+        return self.account_pool or source.platform
 
 
 # Scraper program per platform. facebook_group and web come with ticket 1.7.
@@ -114,12 +121,15 @@ SCRAPERS: dict[str, ScraperSpec] = {
         needs_account=True,
         timeout_seconds=300.0,
     ),
-    # Logged out, no account (yet: the egress budget is slice T.3). One request has a 30 s
-    # timeout and none is retried; a run makes 1 to 3.
+    # Read logged out. The "account" is the egress identity (docs/research/threads-integration.md
+    # B.4): one pool account every Threads source leases, so they share one hourly budget for
+    # the address and a block pauses all of them. One request has a 30 s timeout and none is
+    # retried; a run makes 1 or 2.
     "threads_user": ScraperSpec(
         command=(sys.executable, "-m", "observe.ingest.scrapers.threads", "--mode", "user"),
-        needs_account=False,
+        needs_account=True,
         timeout_seconds=120.0,
+        account_pool="threads",
     ),
 }
 
@@ -202,7 +212,7 @@ def _run_locked(
             result.alerts = alerts.check(conn, now=now)
             return result
         if held is None:
-            error = f"no {source.platform} account available within budget"
+            error = f"no {spec.pool(source)} account available within budget"
             _finish_run(conn, run_id, now, "skipped_no_account", None, None, error, None)
             # Not a source failure: try again after the normal interval.
             conn.execute(
@@ -374,10 +384,10 @@ def _lease_waiting(
     deadline = now + lease_wait
     while True:
         held = accounts.lease(
-            conn, source.platform, source.id, now=now,
+            conn, spec.pool(source), source.id, now=now,
             duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
         )
-        if held is not None or now >= deadline or not accounts.worth_waiting_for(conn, source.platform, now=now):
+        if held is not None or now >= deadline or not accounts.worth_waiting_for(conn, spec.pool(source), now=now):
             return held
         sleep(LEASE_POLL_SECONDS)
         now = _aware(clock())

@@ -91,6 +91,16 @@ x-facebook-secrets-mount: &facebook-secrets-mount
   bind:
     create_host_path: false
 
+# The Threads egress identity's file (docs/research/threads-integration.md B.4): no secret while
+# it says "direct", but a proxy's address and password would live here.
+x-threads-secrets-mount: &threads-secrets-mount
+  type: bind
+  source: ${OBSERVE_THREADS_SECRETS_DIR:-./secrets/threads}
+  target: /secrets/threads
+  read_only: true
+  bind:
+    create_host_path: false
+
 services:
   postgres:
     image: postgis/postgis:17-3.5
@@ -187,6 +197,7 @@ services:
     volumes:
       - *config-mount
       - *facebook-secrets-mount
+      - *threads-secrets-mount
       - cron-state:/var/lib/observe/cron-state
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
@@ -222,6 +233,7 @@ services:
     volumes:
       - *config-mount
       - *facebook-secrets-mount
+      - *threads-secrets-mount
       - cron-state:/var/lib/observe/cron-state:ro
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state

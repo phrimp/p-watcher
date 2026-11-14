@@ -221,6 +221,7 @@ scraping and has no route to `edge`.
 - **Secrets:** a host folder mounted read-only at a fixed container path, separately per
   service:
   - Facebook cookies: `ingest-cron` and `ops` only
+  - Threads egress identity (`secrets/threads/`, `{"egress": "direct"}`; a proxy's address and password later): `ingest-cron` and `ops` only
   - Google service account: `pipeline` and `pipeline-ops` only
   - Claude API key (Console): `ANTHROPIC_API_KEY` in the repo's `.env`, passed by Compose to `pipeline` and `pipeline-ops` only (decided 2026-11-11)
   - Google service account for Places: the key file `.env`'s `GOOGLE_SERVICE_ACCOUNT_FILE` names on the host, mounted as the `google_service_account` secret into `pipeline` and `pipeline-ops` only (slice 2.8); unset, an empty file is mounted and Places is off (or uses `GOOGLE_MAPS_API_KEY` from `.env`)

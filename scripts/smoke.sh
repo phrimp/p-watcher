@@ -14,10 +14,10 @@ project="observe-smoke-$suffix"
 workdir=$(mktemp -d)
 log="$workdir/compose.log"
 config="$workdir/config"
-mkdir "$config" "$workdir/facebook"
+mkdir "$config" "$workdir/facebook" "$workdir/threads"
 
 export OBSERVE_UID="${OBSERVE_UID:-$(id -u)}" OBSERVE_GID="${OBSERVE_GID:-$(id -g)}"
-export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$workdir/facebook"
+export OBSERVE_CONFIG_DIR="$config" OBSERVE_FACEBOOK_SECRETS_DIR="$workdir/facebook" OBSERVE_THREADS_SECRETS_DIR="$workdir/threads"
 # Its own image tag: a build in another worktree can't change what this run tests.
 export OBSERVE_PYTHON_IMAGE="observe-python:smoke-$suffix"
 compose=(docker compose -p "$project" -f compose.yaml -f compose.smoke.yaml)

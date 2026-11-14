@@ -3,6 +3,10 @@
 ``observe-register-account --label LABEL --credentials /secrets/facebook/FILE.json
 --hourly-budget N [--platform facebook_page]``
 
+``--platform threads`` registers the Threads egress identity
+(docs/research/threads-integration.md B.4): the one "account" every Threads source leases,
+its credential file ``/secrets/threads/FILE.json`` holding ``{"egress": "direct"}``.
+
 Adds an account to the pool, or refreshes an existing one (same platform + label): new
 credential path and budget, state back to ``active``. So after replacing an expired
 account's cookies, running the same command again revives it.
@@ -24,10 +28,12 @@ from pathlib import Path, PurePosixPath
 import psycopg
 
 from observe.ingest import accounts
+from observe.ingest.egress import load_egress
 
 SECRETS_ROOT = Path("/secrets")
-# A platform's account pool → its folder under the secrets root.
-CREDENTIAL_FOLDERS = {"facebook_page": "facebook"}
+# A platform's account pool → its folder under the secrets root (see CHECKS below for each
+# pool's file check).
+CREDENTIAL_FOLDERS = {"facebook_page": "facebook", "threads": "threads"}
 
 
 class CredentialFileError(ValueError):
@@ -42,6 +48,11 @@ def check_credential_file(platform: str, credentials: str, *, secrets_root: Path
         raise CredentialFileError(
             f"{credentials!r} is not inside {folder}/, the folder mounted into the jobs"
         )
+    CHECKS[platform](credentials)
+
+
+def check_cookie_file(credentials: str) -> None:
+    """A Facebook cookie file the library can load. Raises CredentialFileError."""
     try:
         cookies = json.loads(Path(credentials).read_text("utf-8"))
     except OSError as exc:
@@ -70,6 +81,18 @@ def check_credential_file(platform: str, credentials: str, *, secrets_root: Path
         )
 
 
+
+def check_egress_file(credentials: str) -> None:
+    """An egress identity's file (observe.ingest.egress). Raises CredentialFileError."""
+    try:
+        load_egress(Path(credentials))
+    except ValueError as exc:
+        raise CredentialFileError(str(exc)) from exc
+
+
+# Each pool's credential check, by the pool's platform (CREDENTIAL_FOLDERS has the same keys).
+CHECKS = {"facebook_page": check_cookie_file, "threads": check_egress_file}
+
 def _positive(text: str) -> int:
     try:
         value = int(text)
@@ -87,14 +110,16 @@ def main(argv: Sequence[str] | None = None, *, secrets_root: Path = SECRETS_ROOT
     )
     parser.add_argument("--label", required=True, help="the account's name, unique per platform")
     parser.add_argument("--credentials", required=True,
-                        help="the cookie file's path in this container, under /secrets/facebook/")
+                        help="the credential file's path in this container: a cookie file under"
+                             " /secrets/facebook/, or an egress file under /secrets/threads/")
     parser.add_argument("--hourly-budget", required=True, type=_positive,
                         help="requests per hour all jobs together may make with this account")
     parser.add_argument("--fallback-budget", type=_positive,
                         help="a lower budget (typically the old one) the account drops to for an"
-                             " hour after Facebook warns it, instead of stopping")
+                             " hour after the platform warns or blocks it, instead of stopping")
     parser.add_argument("--platform", default="facebook_page", choices=sorted(CREDENTIAL_FOLDERS),
-                        help="the platform of the sources it serves (default: %(default)s)")
+                        help="the account pool: facebook_page (cookies), or threads (the egress"
+                             " identity every Threads source shares) (default: %(default)s)")
     args = parser.parse_args(argv)
 
     from observe.db import MissingDsnError, connect

@@ -137,3 +137,48 @@ def test_a_fallback_budget_not_below_the_budget_is_refused(ingest, secrets_root,
 
     assert "below" in capsys.readouterr().err
     assert ingest.execute("SELECT count(*) FROM ingest.accounts").fetchone() == (0,)
+
+
+# --- the Threads egress identity (docs/research/threads-integration.md B.4) -----------------
+
+
+def egress_file(secrets_root, content=b'{"egress": "direct"}', name="egress-default.json"):
+    (secrets_root / "threads").mkdir(exist_ok=True)
+    path = secrets_root / "threads" / name
+    path.write_bytes(content)
+    return path
+
+
+def test_the_threads_egress_becomes_one_account_all_threads_sources_lease(ingest, secrets_root, capsys):
+    path = egress_file(secrets_root)
+
+    assert register(secrets_root, path, "--platform", "threads", label="egress-default", budget="60") == 0
+
+    held = accounts.lease(ingest, "threads", "threads.vnexpress", now=NOW, duration=timedelta(minutes=3))
+    assert held.credential_path == path and held.request_budget == 60
+    assert "threads/egress-default" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("content, message", [
+    (b"[]", "is not an egress description"),
+    (b'{"proxy": "http://user:pass@host:1"}', "is not an egress description"),
+    (b'{"egress": "http://user:pass@host:1"}', 'egress must be "direct"'),
+    (b"not json", "is not valid JSON"),
+])
+def test_an_egress_file_a_job_could_not_use_is_refused_without_quoting_it(ingest, secrets_root, capsys, content, message):
+    path = egress_file(secrets_root, content)
+
+    assert register(secrets_root, path, "--platform", "threads", label="egress-default") == 1
+
+    err = capsys.readouterr().err
+    assert message in err and "user:pass" not in err
+    assert ingest.execute("SELECT count(*) FROM ingest.accounts").fetchone() == (0,)
+
+
+def test_an_egress_file_outside_the_threads_folder_is_refused(ingest, secrets_root, capsys):
+    path = secrets_root / "facebook" / "egress.json"
+    path.write_text('{"egress": "direct"}')
+
+    assert register(secrets_root, path, "--platform", "threads", label="egress-default") == 1
+
+    assert "is not inside" in capsys.readouterr().err

@@ -437,10 +437,10 @@ is the precedent (`observe/ingest/job.py:107-111`). But what Threads limits is p
 
 **Recommendation:** use the pool, with an account that stands for the egress identity.
 - `needs_account=True` for the three Threads platforms.
-- Register one account with `observe-register-account --platform threads_user --label egress-default --credentials /secrets/threads/egress-default.json --hourly-budget 60 --fallback-budget 30`.
+- Register one account with `observe-register-account --platform threads --label egress-default --credentials /secrets/threads/egress-default.json --hourly-budget 60 --fallback-budget 30`.
   - The credential file is a small JSON `{"egress": "direct"}`. Later it can name a proxy
     (§B.5): the "account" is then the exit.
-  - Needs `CREDENTIAL_FOLDERS["threads_user"] = "threads"`
+  - Needs `CREDENTIAL_FOLDERS["threads"] = "threads"`
     (`observe/ingest/register_account.py:30`) and a `/secrets/threads/` mount for `ingest-cron`
     and `ops`.
 - How the pool then behaves:
@@ -455,7 +455,7 @@ is the precedent (`observe/ingest/job.py:107-111`). But what Threads limits is p
   - register the same account under all three platforms, which gives three rows and three
     separate budgets: wrong;
   - or add a small `account_platform` to `ScraperSpec` (default: the source's platform) so all
-    three lease from the `threads_user` pool. Resolvers already have exactly this field
+    three lease from the `threads` pool (built as `ScraperSpec.account_pool`). Resolvers already have exactly this field
     (`observe/ingest/resolvers/__init__.py:49`). **Recommended.**
 - The scraper ignores the credential file's content until proxies exist. It must still read and
   check it, failing with exit 1 on a bad file, not silently.
@@ -602,7 +602,7 @@ All of these start `enabled: false` until the trial passes. The handles are plac
   - produces `comments` (via `get_replies`; context items without authors,
     `observe/ingest/resolvers/__init__.py:23-25`) and `post` (via `get_details`, 1 GraphQL
     request);
-  - `account_platform="threads_user"`, sharing the egress budget;
+  - `account_platform="threads"` (the egress pool, as built in T.3), sharing the egress budget;
   - a `context` entry in `sources.yaml` and a policy line in `config/context.yaml`, e.g.
     `min_comments: 3`, `daily_cap: 50`.
 - `post` by URL is cheap and useful: an outlet's Facebook post often links its Threads post, and
@@ -741,7 +741,7 @@ The trial from the 2026-11-09 note (§5 there), made concrete:
 |---|---|---|
 | T.1 | Vendor `threads/` at `190edf73f5` with LICENSE, `VENDORED.md` and the five patches; hashed `requirements-threads.lock` with `curl_cffi==0.17.0`; Dockerfile install step; ported parser tests on the upstream public fixtures | the image builds from a clean checkout with `--require-hashes --only-binary :all:` for the Threads lock, and `pip check` passes; ported parser tests pass; a test proves one blocked request raises at once with no sleep and no second request |
 | T.2 | `scrapers/threads.py` (`user` mode), `platforms/threads_post.py`, the `threads_user` platform in registry / job / platforms; URL normalisation for `l.threads.com` and `threads.net` in Python and Rust; Threads hosts in `_SOCIAL` | contract tests against recorded-shaped stand-ins (§B.10, cases 2) give the right exit codes, cursor and requests file; ingest-seam tests on the upstream public fixtures give the expected rows (self-thread joined, image-only skipped, edit → version) |
-| T.3 | Egress account: `account_platform` on `ScraperSpec`, `CREDENTIAL_FOLDERS["threads_user"]`, `/secrets/threads` mount | job-runner test: two Threads sources share one budget; exit 3 cools both |
+| T.3 | Egress account: `account_pool` on `ScraperSpec`, `CREDENTIAL_FOLDERS["threads"]`, `/secrets/threads` mount | job-runner test: two Threads sources share one budget; exit 3 cools both |
 | T.4 | **24 h trial** (§B.11) with `--record`; write-up; fixtures from 3–5 outlets committed, trimmed, in the manifest | write-up in `docs/research/`; the ingest-seam tests re-pointed at real Vietnamese recordings pass; go/no-go recorded |
 | T.5 | `search` and `feed` modes, `threads_search` / `threads_feed` platforms (if chosen) | recorded search and feed output (local corpus) ingests with no author kept anywhere in the payload |
 | T.6 | `threads` resolver, `post` by URL first, then `comments` if T.4 shows replies with places; pipeline `context.rs` link kind and policy lines | recorded post pages and replies (local corpus) answer requests; a threads.com link in a Facebook post becomes a `post` target |
@@ -783,3 +783,25 @@ of search and feed:
 - one `threads_search` source holds a list of queries (`recent:`, `top:`, `tag:`);
 - `threads_trending` reads the Vietnam feed, searches the topic tags trending in it plus the
   operator's always-search tags, and stores no author.
+
+**Built:** T.3 (2026-11-14), the egress identity as §B.4 recommends, with one change: the pool is
+named `threads`, not `threads_user`, since the search and trending platforms lease it too.
+- `ScraperSpec.account_pool` (the pool a scraper leases from); `threads_user` leases `threads`.
+- `observe-register-account --platform threads` checks the egress file (`{"egress": "direct"}`;
+  anything else, a proxy included, is refused until §B.5), and the scraper checks it again
+  before sending, with exit 1 on a bad file.
+- The `/secrets/threads` mount for `ingest-cron` and `ops` (missing folder: Compose refuses to
+  start, as for Facebook's); the ops check registers an egress and reads it from `ingest-cron`.
+- Before a Threads source runs: create `secrets/threads/egress-default.json` and register it
+  (README). Until then, Threads jobs end `skipped_no_account`.
+- Known, left as they are (review of T.3):
+  - an exit 1 reports `error` on the shared egress, so 3 in a row cool every Threads source for
+    30 minutes, which fits a shared cause (a 5xx, a stale query) and rarely trips on one source's
+    bad cursor, since any ok run resets the count;
+  - an exit 4 (unknown handle, empty first page) reports `ok`, so one bad handle never pauses the
+    others; the empty-page signal shows in the source's own failures and alerts instead;
+  - jobs due on the same tick queue for the one lease (3-minute wait). A run takes seconds, so
+    about 20 sources fit, but a run hanging to its 120 s timeout can push the last ones to
+    `skipped_no_account` until their next interval: stagger intervals as the list grows;
+  - `skipped_no_account` raises no alert, so a Threads source added before the egress is
+    registered is silent apart from `observe-status`. Register the egress first (README).

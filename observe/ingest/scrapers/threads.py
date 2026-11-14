@@ -22,6 +22,12 @@ Cursor: JSON text ``{"user_id": "<numeric id>", "newest": "<UTC ISO>" | null}``.
 - A run that fails writes no cursor line. A spent budget keeps a stored cursor (the next run
   retries), but a first run keeps the id it looked up, with ``newest`` null.
 
+Egress: the job leases the egress identity (an account of the ``threads`` pool) and passes its
+credential file, ``{"egress": "direct"}``: Threads read straight from this host's address. It is
+checked before anything is sent (``load_egress``); anything else, a proxy included, is refused
+with exit 1 until proxies are built (docs/research/threads-integration.md B.5). Error messages
+never quote the file, which may one day hold a proxy's password.
+
 Requests: every request goes through the vendored transport's hook
 (``fetch.before_request``), which counts it, spaces it from the previous one by a jittered
 delay, and stops the read before going past ``$OBSERVE_REQUEST_BUDGET`` (default
@@ -52,6 +58,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from observe.ingest.egress import load_egress
 from observe.ingest.platforms.threads_post import raw_item
 from observe.ingest.vendor.threads_scraper.threads import fetch, parsers, refs, users
 
@@ -110,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ref", required=True, help="the account's Threads handle, without @")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--cursor", help='{"user_id": ..., "newest": ...} from the last run')
-    parser.add_argument("--credentials", type=Path, help="unused: Threads is read logged out")
+    parser.add_argument("--credentials", type=Path, help="the leased egress identity's file")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:  # usage errors (exit 1) and --help (exit 0)
@@ -121,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             cursor = _cursor(args.cursor)
             budget = _budget(os.environ.get("OBSERVE_REQUEST_BUDGET"))
+            if args.credentials is not None:
+                load_egress(args.credentials)  # direct: the vendored session's default
         except ValueError as exc:
             return _fail(str(exc))
         counter = RequestCounter(budget, REQUEST_DELAY_SECONDS)
