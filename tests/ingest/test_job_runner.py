@@ -185,6 +185,24 @@ def test_scraper_gets_the_contract_arguments_and_no_database_credentials(
     }
 
 
+def test_a_list_reference_reaches_the_scraper_as_one_ref_each_and_options_as_json(ingest, clock, tmp_path):
+    # docs/specs/threads.md: a search source's queries, a trending source's options.
+    search = registry.parse_sources(
+        "sources:\n  - {id: threads.search, platform: threads_search, ref: ['recent:kẹt xe', 'tag:saigon'],"
+        " interval_minutes: 30, enabled: true, trust: unknown}\n"
+        "  - {id: threads.trending, platform: threads_trending, ref: VN,"
+        " options: {always_tags: [saigon], trending_tags: 2}, interval_minutes: 60, enabled: true, trust: unknown}\n"
+    )
+    seen = []
+    for source in search:
+        record = tmp_path / f"{source.id}.json"
+        job(ingest, source, clock, fake("--record", record), tmp_path)
+        seen.append(json.loads(record.read_text()))
+
+    assert (seen[0]["ref"], "options" in seen[0]) == (["recent:kẹt xe", "tag:saigon"], False)
+    assert (seen[1]["ref"], seen[1]["options"]) == ("VN", {"always_tags": ["saigon"], "trending_tags": 2})
+
+
 def test_cursor_from_the_output_is_stored_and_passed_to_the_next_run(ingest, clock, recorded, tmp_path):
     # A cursor is opaque to the job; use a real value from the recording (its newest item's link).
     cursor = VNE_FIRST_URL

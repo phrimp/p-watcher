@@ -18,10 +18,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from observe import corpus
 from observe.ingest import job
 from observe.ingest.scrapers import threads as scraper
 from observe.ingest.vendor.threads_scraper.threads import fetch
+
+from threads_answers import Threads, answer, tab_data
 
 ZUCK_ID = "63055343223"
 NO_HOOK = fetch.before_request  # the vendored default: the program installs its own per run
@@ -29,15 +30,6 @@ HOVERCARD = "BarcelonaUsernameHovercardImplDirectQuery"
 TAB = "BarcelonaProfileThreadsTabRefetchableDirectQuery"
 TIMES = ["2026-09-17T22:27:44Z", "2026-09-15T23:01:39Z", "2026-09-08T18:56:24Z",
          "2026-09-02T19:26:23Z", "2026-09-01T17:18:12Z", "2026-08-31T19:06:16Z"]
-
-
-def tab_data() -> dict:
-    path = corpus.committed().fixture("threads-upstream-tab_posts").path
-    return json.loads(path.read_text("utf-8"))
-
-
-def answer(data=None, status=200, text=None):
-    return SimpleNamespace(status_code=status, text=text if text is not None else json.dumps({"data": data}), url="")
 
 
 HOVER = answer({"user": {"pk": ZUCK_ID, "username": "zuck"}})
@@ -48,30 +40,6 @@ def tab(data=None, more=True):
     if not more:
         data["mediaData"]["page_info"] = {"has_next_page": False, "end_cursor": None}
     return answer(data)
-
-
-class Threads:
-    """Stands in for the curl session: answers in order, records (query, variables) sent."""
-
-    def __init__(self, answers):
-        self.answers = list(answers)
-        self.sent = []
-        self._th_csrf, self._th_lsd = "c" * 32, "AVlsd"
-
-    def post(self, url, data=None, **_kwargs):
-        self.sent.append((data["fb_api_req_friendly_name"], json.loads(data["variables"])))
-        if not self.answers:
-            raise AssertionError(f"unexpected request {data['fb_api_req_friendly_name']}")
-        reply = self.answers.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-    def get(self, url, **_kwargs):
-        raise AssertionError(f"user mode fetches no pages ({url})")
-
-    def close(self):
-        pass
 
 
 @pytest.fixture

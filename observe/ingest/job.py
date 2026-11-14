@@ -41,6 +41,7 @@ Times come from the injected clock (tests use a fake one), never the database's 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import subprocess
@@ -129,6 +130,20 @@ SCRAPERS: dict[str, ScraperSpec] = {
         command=(sys.executable, "-m", "observe.ingest.scrapers.threads", "--mode", "user"),
         needs_account=True,
         timeout_seconds=120.0,
+        account_pool="threads",
+    ),
+    # Discovery (docs/specs/threads.md): one request per query or tag, at most the lease's
+    # budget; 30 s each, spaced.
+    "threads_search": ScraperSpec(
+        command=(sys.executable, "-m", "observe.ingest.scrapers.threads", "--mode", "search"),
+        needs_account=True,
+        timeout_seconds=600.0,
+        account_pool="threads",
+    ),
+    "threads_trending": ScraperSpec(
+        command=(sys.executable, "-m", "observe.ingest.scrapers.threads", "--mode", "trending"),
+        needs_account=True,
+        timeout_seconds=600.0,
         account_pool="threads",
     ),
 }
@@ -444,9 +459,14 @@ def _run_scraper(
     out_path: Path,
     requests_path: Path,
 ) -> _ScraperRun:
-    argv = [*spec.command, "--ref", source.ref, "--output", str(out_path)]
+    argv = list(spec.command)
+    for ref in source.refs:  # a list reference: one --ref per query (docs/specs/threads.md)
+        argv += ["--ref", ref]
+    argv += ["--output", str(out_path)]
     if cursor is not None:
         argv += ["--cursor", cursor]
+    if source.options:
+        argv += ["--options", json.dumps(dict(source.options), ensure_ascii=False)]
     return run_program(argv, held, spec.timeout_seconds, out_path, requests_path)
 
 

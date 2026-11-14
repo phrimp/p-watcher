@@ -272,3 +272,58 @@ stale.
     enabled: false
     trust: unknown
   ```
+
+## Built (2026-11-14)
+
+All four slices of this spec.
+- **Registry:**
+  - a `threads_search` source's `ref` is a list of up to 20 queries (`recent:`, `top:`, `tag:`;
+    the kind in any case, words whitespace-collapsed, a tag's `#` dropped, duplicates refused
+    case-insensitively);
+  - a `threads_trending` source's `ref` is a country code;
+  - `options` (only `threads_trending`): `always_tags` (up to 10), `trending_tags` (0–10,
+    default 3);
+  - the Rust pipeline's reader ignores both fields.
+- **Job:**
+  - one `--ref` per query;
+  - the options as one `--options` JSON argument rather than `--option name=value` pairs: tag
+    names can hold spaces and commas, and JSON needs no escaping rules of its own;
+  - both discovery platforms lease the `threads` egress pool;
+  - a 600 s timeout: up to 20 requests of 30 s plus spacing, though the budget usually stops a
+    run much sooner.
+- **Scraper:**
+  - `search` and `trending` modes, with the rotation cursor `{"next": i}`;
+  - the second feed page is read only when the first has fewer new topics than the run will
+    search;
+  - a thread found twice is written once, with the query that found it **first** (it is written
+    as soon as it is read, so later finds aren't added);
+  - `$OBSERVE_THREADS_RECORD_DIR` saves every answer for the trial.
+- **Platform module:**
+  - discovered threads carry `found_by`;
+  - every post carries its topic tag (`id`, `name`);
+  - no author on any discovery platform.
+- **Tests:**
+  - the registry's rules;
+  - the job's arguments;
+  - both modes at the scraper's boundary, on synthetic search and feed answers built from the
+    public-account recording;
+  - discovered items through ingest.
+- **After review:**
+  - a query that fails (other than by a block) still moves the rotation past it, so one
+    broken query can't starve the rest;
+  - a topic already in the always-search list doesn't use a trending slot;
+  - the second feed page comes after the always-search and first-page trending tags, so a
+    short budget keeps the city's tags;
+  - the scraper checks queries and options with the registry's own rules;
+  - a tag has at most 100 characters (the vendored parser's limit).
+- **Known limits:**
+  - **Story 11:** a successful run keeps only its warning lines, so the trending topics' counts
+    are printed but not stored. Which tags were trending is kept in every thread they found
+    (`found_by.why = "trending"`).
+  - **Story 18:** each thread records the first query that found it, not every one.
+  - **Budget order:** with the default budget of 3, the always-search tags take precedence:
+    1 feed page and 2 always tags leave no trending search. Give discovery sources a
+    budget that fits (the egress account's hourly budget is shared).
+  - **Recording:** `$OBSERVE_THREADS_RECORD_DIR` saves whole answers, authors included. That
+    is trial-only, against story 15: switch it off after the trial, and keep what it saved in
+    the git-ignored local corpus only.

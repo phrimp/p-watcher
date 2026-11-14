@@ -1,6 +1,7 @@
 """Fake scraper program for the job-runner tests (ingestion spec, Testing Decisions, seam 2).
 
-It speaks the scraper contract (``--ref``, ``--output``, ``--cursor``, ``--credentials``)
+It speaks the scraper contract (``--ref``, repeated for a list reference, ``--output``,
+``--cursor``, ``--credentials``, ``--options``)
 and replays a scraper output file recorded from real data (built from the corpus by the
 test) instead of talking to a source. Test-only knobs:
 
@@ -26,7 +27,8 @@ from pathlib import Path
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--ref", required=True)
+    p.add_argument("--ref", required=True, action="append")
+    p.add_argument("--options")
     p.add_argument("--output", required=True)
     p.add_argument("--cursor")
     p.add_argument("--credentials")
@@ -45,11 +47,12 @@ def main() -> int:
 
     if args.record:
         Path(args.record).write_text(json.dumps({
-            "ref": args.ref,
+            "ref": args.ref[0] if len(args.ref) == 1 else args.ref,
             "cursor": args.cursor,
             "credentials": args.credentials,
             "database_env": sorted(k for k in os.environ if k.startswith("DATABASE_")),
             "request_budget": os.environ.get("OBSERVE_REQUEST_BUDGET"),
+            **({"options": json.loads(args.options)} if args.options else {}),
         }))
 
     with open(args.output, "w", encoding="utf-8") as out:

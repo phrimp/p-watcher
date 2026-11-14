@@ -805,3 +805,11 @@ named `threads`, not `threads_user`, since the search and trending platforms lea
     `skipped_no_account` until their next interval: stagger intervals as the list grows;
   - `skipped_no_account` raises no alert, so a Threads source added before the egress is
     registered is silent apart from `observe-status`. Register the egress first (README).
+
+**Built:** T.5 (2026-11-14), per `docs/specs/threads.md` (its "Built" section), ahead of the
+trial. The handles for `threads_user` couldn't be confirmed: none of 15 major Vietnamese outlets'
+homepages (VnExpress, Tuổi Trẻ, Thanh Niên, SGGP, VTV, VOV, PLO, HTV, Dân Trí, Znews, NLĐ, VOH,
+Lao Động, VietNamNet, Kênh 14) links a Threads account, while several link TikTok; Tuổi Trẻ has
+reported a `baotuoitre` Threads account impersonating it (tuoitre.vn, 2026). So the trial
+(T.4) starts with the discovery sources, and `threads_user` waits for handles an outlet itself
+links to.

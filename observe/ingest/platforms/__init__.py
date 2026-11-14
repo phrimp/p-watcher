@@ -36,6 +36,8 @@ _MODULES = {
     "rss": "observe.ingest.platforms.rss",
     "facebook_page": "observe.ingest.platforms.facebook_page",
     "threads_user": "observe.ingest.platforms.threads_post",
+    "threads_search": "observe.ingest.platforms.threads_post",
+    "threads_trending": "observe.ingest.platforms.threads_post",
 }
 
 

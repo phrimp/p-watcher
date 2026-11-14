@@ -259,7 +259,7 @@ def test_raw_item_for_a_search_or_feed_platform_keeps_no_author_anywhere():
 def test_raw_item_drops_people_and_extras_the_inbox_does_not_need():
     [thread] = tab_threads()[1:2]
     post = threads_post.raw_item(thread, "threads_user")["posts"][0]
-    for gone in ("mentions", "replied_to_user", "thread_author", "stickers", "music", "gif", "topic"):
+    for gone in ("mentions", "replied_to_user", "thread_author", "stickers", "music", "gif"):
         assert gone not in post
     assert post["links"] == ["http://meta.com/thefutureisforeveryone"]
 
@@ -291,3 +291,41 @@ def test_a_thread_with_no_replies_and_no_links_offers_nothing(ingest, tmp_path):
     run(ingest, items([thread]), tmp_path)
     [offers] = ingest.execute("SELECT context_offers FROM ingest.raw_items").fetchone()
     assert offers == []
+
+
+# ---- discovery platforms (docs/specs/threads.md) -------------------------------------------
+
+SEARCH = Source(id="threads.search.city", platform="threads_search", ref=("recent:muse", "tag:saigon"),
+                interval_minutes=30, hot_interval_minutes=None, enabled=True, trust="unknown")
+
+
+def test_a_discovered_thread_is_stored_with_no_author_anywhere(ingest, tmp_path):
+    [thread] = copy.deepcopy(tab_threads()[:1])
+    thread["posts"][0]["topic"] = {"id": "11", "name": "Saigon", "link": "https://www.threads.com/tag/Saigon",
+                                   "is_community": False, "emoji": None}
+    raw = threads_post.raw_item(thread, "threads_search", found_by={"query": "tag:saigon", "why": "trending"})
+    run(ingest, [raw], tmp_path, source=SEARCH)
+
+    [row] = rows(ingest, SEARCH.id)
+    assert row["url"] == "https://www.threads.com/t/DdZ7sQvkTFn"
+    assert row["author_label"] is None
+    [payload] = ingest.execute("SELECT payload FROM ingest.raw_items").fetchone()
+    assert "zuck" not in json.dumps(row, default=str) + json.dumps(payload)
+    assert payload["found_by"] == {"query": "tag:saigon", "why": "trending"}
+    assert payload["posts"][0]["topic"] == {"id": "11", "name": "Saigon"}
+
+
+def test_a_thread_two_queries_found_across_runs_is_one_row_with_its_counts_updated(ingest, tmp_path):
+    threads = tab_threads()[:2]
+    first = [threads_post.raw_item(t, "threads_search", found_by={"query": "recent:muse"}) for t in threads]
+    run(ingest, first, tmp_path, source=SEARCH, name="a")
+    later = copy.deepcopy(threads)
+    later[0]["posts"][0]["stats"]["like_count"] = 9999
+    again = [threads_post.raw_item(t, "threads_search", found_by={"query": "tag:saigon"}) for t in later]
+
+    result = run(ingest, again, tmp_path, source=SEARCH, name="b",
+                 fetched_at=datetime(2026, 9, 21, 10, 0, tzinfo=timezone.utc))
+
+    assert (result.new, result.versioned, result.unchanged) == (0, 0, 2)
+    got = rows(ingest, SEARCH.id)
+    assert len(got) == 2 and got[0]["engagement"]["reactions"] == 9999

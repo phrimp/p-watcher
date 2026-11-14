@@ -141,7 +141,7 @@ in `sources.yaml`. Nothing downstream changes.
     | other | error |
 
   - It receives no database access (the job strips `DATABASE_*` from its environment).
-  - Invocation (`observe/ingest/job.py`): `<command> --ref REF --output PATH [--cursor CURSOR] [--credentials PATH]`.
+  - Invocation (`observe/ingest/job.py`): `<command> --ref REF --output PATH [--cursor CURSOR] [--credentials PATH] [--options JSON]`. A source whose reference is a list (`threads_search`) gets one `--ref` per entry; a source with `options` (`threads_trending`) gets them as one JSON argument.
   - With a leased account it also gets `OBSERVE_REQUEST_BUDGET` (requests left in the account's hour window) and should write the number of requests it made to the file named by `OBSERVE_REQUESTS_FILE`. A scraper that doesn't is charged its whole budget.
   - A stderr line starting with `observe-warning:` is printed by the job even when the run is `ok`.
   - Timeout: the scraper runs in its own process group; past its limit the group gets SIGTERM, then SIGKILL after 5 s.
@@ -162,7 +162,7 @@ in `sources.yaml`. Nothing downstream changes.
   - One per platform, selected by the source's platform.
   - `parse(raw item)` returns platform records. `adapt(record, source, fetched_at)` returns an envelope (without `payload`, which ingest sets to the raw item) or a skip with a reason. A skip is recorded as an ingest error. A skip marked `nothing_to_read` (a photo-only post) is about an item with nothing for the pipeline, not a broken one.
   - The author label comes from the source's optional `label` in `sources.yaml` (page or outlet name), never from the item.
-  - The first two platforms are `rss` and `facebook_page`, which gives the seam two adapters. `threads_user` is the third. `facebook_group` and `web` (Scrapling) follow.
+  - The first two platforms are `rss` and `facebook_page`, which gives the seam two adapters. `threads_user`, `threads_search` and `threads_trending` share one more (`docs/specs/threads.md` for the discovery two). `facebook_group` and `web` (Scrapling) follow.
 - **Ingest**:
   - Validates envelopes against the JSON schema.
   - Writes valid ones to the inbox (dedupe, versioning, in-place engagement updates).

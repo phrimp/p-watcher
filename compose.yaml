@@ -43,6 +43,9 @@ x-ingest: &ingest
     DATABASE_INGEST_PASSWORD_FILE: /run/secrets/observe_ingest_password
     OBSERVE_LOCK_DIR: /var/lib/observe/job-locks
     OBSERVE_SCRAPER_STATE_DIR: /var/lib/observe/scraper-state
+    # The Threads trial (docs/specs/threads.md): set in .env to a folder on the scraper-state
+    # volume to save every Threads answer; empty is off. Answers hold private people's posts.
+    OBSERVE_THREADS_RECORD_DIR: ${OBSERVE_THREADS_RECORD_DIR:-}
 
 x-config-mount: &config-mount
   type: bind

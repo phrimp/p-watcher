@@ -24,9 +24,11 @@ parser's ``parsers.thread``. A thread is a root post and its author's own contin
           "link_preview": {"link": "...", "title": "..."},  # or null
           "links": ["https://..."],
           "quoted_post": null, "reposted_post": {"id", "code", "link", "text", "published_at"},
+          "topic": {"id": "18399895213044171", "name": "AI Threads"},  # the post's topic tag, or null
           "author": {"id": "63055343223", "username": "zuck"}   # threads_user only
         }, ...
-      ]
+      ],
+      "found_by": {"query": "tag:saigon", "why": "trending"}   # discovery platforms only
     }
 
 Privacy: for ``threads_user`` the author is the followed account, kept as id and username to
@@ -87,17 +89,21 @@ class ThreadItem:
 
 # ---- raw items (the scraper side) -----------------------------------------------------------
 
-def raw_item(thread: dict, platform: str) -> dict:
+def raw_item(thread: dict, platform: str, found_by: dict | None = None) -> dict:
     """The raw item the scraper writes for one thread of the vendored parser
     (``{"id", "posts": [post…]}``): the root and its author's own continuations, each reduced
-    to what the inbox needs. Only ``threads_user`` keeps an author (id and username)."""
+    to what the inbox needs. Only ``threads_user`` keeps an author (id and username). A
+    discovered thread also carries ``found_by``: the query that found it (docs/specs/threads.md)."""
     posts = [p for p in thread.get("posts") or [] if isinstance(p, dict)]
     keep_author = platform == AUTHORED_PLATFORM
     if posts:
         root_author = _author_id(posts[0])
         # A continuation by anyone else (a reply shown inline) isn't part of the author's thread.
         posts = [posts[0], *(p for p in posts[1:] if root_author is not None and _author_id(p) == root_author)]
-    return {"id": thread.get("id"), "posts": [_raw_post(p, keep_author) for p in posts]}
+    item = {"id": thread.get("id"), "posts": [_raw_post(p, keep_author) for p in posts]}
+    if found_by is not None:
+        item["found_by"] = dict(found_by)
+    return item
 
 
 def _author_id(post: dict) -> str | None:
@@ -114,6 +120,9 @@ def _raw_post(post: dict, keep_author: bool) -> dict:
     preview = post.get("link_preview")
     out["link_preview"] = {"link": preview.get("link"), "title": preview.get("title")} if isinstance(preview, dict) else None
     out["links"] = [l.get("link") for l in post.get("links") or [] if isinstance(l, dict) and l.get("link")]
+    topic = post.get("topic")
+    # The post's topic tag: a subject, not a person (its link, emoji and flags dropped).
+    out["topic"] = {"id": topic.get("id"), "name": topic.get("name")} if isinstance(topic, dict) else None
     for nested in ("quoted_post", "reposted_post"):
         inner = post.get(nested)
         out[nested] = (
