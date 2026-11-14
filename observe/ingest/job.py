@@ -114,6 +114,13 @@ SCRAPERS: dict[str, ScraperSpec] = {
         needs_account=True,
         timeout_seconds=300.0,
     ),
+    # Logged out, no account (yet: the egress budget is slice T.3). One request has a 30 s
+    # timeout and none is retried; a run makes 1 to 3.
+    "threads_user": ScraperSpec(
+        command=(sys.executable, "-m", "observe.ingest.scrapers.threads", "--mode", "user"),
+        needs_account=False,
+        timeout_seconds=120.0,
+    ),
 }
 
 

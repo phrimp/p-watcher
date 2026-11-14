@@ -154,3 +154,12 @@ def test_a_content_length_that_doesnt_read_is_not_trusted():
     assert article._declared_length("123, 123") is None
     assert article._declared_length("") is None
     assert article._declared_length("456") == 456
+
+
+def test_the_article_resolver_leaves_threads_pages_alone():
+    # Logged out, a Threads page is a login wall, not an article (the Threads platform reads
+    # posts itself): the catalog row the pipeline matches hosts against excludes them.
+    from observe.ingest.resolvers import RESOLVERS
+
+    [accept] = RESOLVERS["article"].catalog_row(enabled=True)["accepts"]
+    assert {"threads.com", "*.threads.com", "threads.net", "*.threads.net"} <= set(accept["url"]["except"])

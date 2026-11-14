@@ -11,6 +11,7 @@ _TRACKING_PREFIXES = ("utm_",)
 _TRACKING_PARAMS = {
     "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "mc_cid", "mc_eid",
     "zarsrc", "_ga", "igshid",
+    "xmt",  # Threads' share link
 }
 
 

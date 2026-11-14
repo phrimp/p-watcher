@@ -7,7 +7,9 @@ platform offers and the same link found in a text are one target. The pipeline's
 - scheme and host in lower case, default ports dropped, fragments and tracking parameters
   removed (``observe.ingest.normalize.canonical_url``);
 - Facebook's outbound redirect (``l.facebook.com/l.php?u=``) unwrapped;
-- Facebook's hosts (web., m., bare) as https://www.facebook.com.
+- Facebook's hosts (web., m., bare) as https://www.facebook.com;
+- Threads' outbound redirect (``l.threads.com/?u=``, also on threads.net) unwrapped;
+- Threads' hosts (threads.net, bare) as https://www.threads.com.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from observe.ingest.normalize import canonical_url
 
 _FACEBOOK_HOSTS = {"facebook.com", "www.facebook.com", "web.facebook.com", "m.facebook.com", "mbasic.facebook.com"}
 _REDIRECT_HOSTS = {"l.facebook.com", "lm.facebook.com"}
+_THREADS_HOSTS = {"threads.com", "www.threads.com", "threads.net", "www.threads.net"}
+_THREADS_REDIRECT_HOSTS = {"l.threads.com", "l.threads.net"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -33,11 +37,16 @@ def normalize(url: str | None, _depth: int = 0) -> str | None:
     host = (parts.hostname or "").lower()
     if scheme not in _DEFAULT_PORTS or not host:
         return None
-    if host in _REDIRECT_HOSTS and parts.path == "/l.php" and _depth == 0:
+    redirect = (host in _REDIRECT_HOSTS and parts.path == "/l.php") or (
+        host in _THREADS_REDIRECT_HOSTS and parts.path in ("", "/")
+    )
+    if redirect and _depth == 0:
         target = parse_qs(parts.query).get("u")
         return normalize(target[0], 1) if target else None
     if host in _FACEBOOK_HOSTS:
         scheme, host = "https", "www.facebook.com"
+    elif host in _THREADS_HOSTS:
+        scheme, host = "https", "www.threads.com"
     elif port is not None and port != _DEFAULT_PORTS[scheme]:
         host = f"{host}:{port}"
     # A site with no path is its root page: "/" (as the pipeline's URL parser writes it).

@@ -35,6 +35,7 @@ class UnknownPlatform(LookupError):
 _MODULES = {
     "rss": "observe.ingest.platforms.rss",
     "facebook_page": "observe.ingest.platforms.facebook_page",
+    "threads_user": "observe.ingest.platforms.threads_post",
 }
 
 

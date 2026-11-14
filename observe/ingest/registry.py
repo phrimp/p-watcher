@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-PLATFORMS = ("rss", "facebook_page", "facebook_group", "web")
+PLATFORMS = ("rss", "facebook_page", "facebook_group", "web", "threads_user")
 TRUST_LEVELS = ("official", "outlet", "community", "unknown")
 SCOPES = ("city", "national")
 # A source without a scope covers anywhere; the pipeline reads the same default.

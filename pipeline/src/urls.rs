@@ -5,7 +5,9 @@
 //! - scheme and host in lower case, default ports dropped, a root path as `/`, fragments and
 //!   tracking parameters removed;
 //! - Facebook's outbound redirect (`l.facebook.com/l.php?u=`) unwrapped;
-//! - Facebook's hosts (web., m., mbasic., bare) as `https://www.facebook.com`.
+//! - Facebook's hosts (web., m., mbasic., bare) as `https://www.facebook.com`;
+//! - Threads' outbound redirect (`l.threads.com/?u=`, also on threads.net) unwrapped;
+//! - Threads' hosts (threads.net, bare) as `https://www.threads.com`.
 
 use std::sync::LazyLock;
 
@@ -20,8 +22,11 @@ const FACEBOOK_HOSTS: [&str; 5] = [
     "mbasic.facebook.com",
 ];
 const REDIRECT_HOSTS: [&str; 2] = ["l.facebook.com", "lm.facebook.com"];
-const TRACKING: [&str; 11] = [
+const THREADS_HOSTS: [&str; 4] = ["threads.com", "www.threads.com", "threads.net", "www.threads.net"];
+const THREADS_REDIRECT_HOSTS: [&str; 2] = ["l.threads.com", "l.threads.net"];
+const TRACKING: [&str; 12] = [
     "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "mc_cid", "mc_eid", "zarsrc", "_ga", "igshid",
+    "xmt", // Threads' share link
 ];
 
 /// The normalized form of a link, or `None` when it isn't a fetchable page.
@@ -38,16 +43,25 @@ fn normalize_at(link: &str, depth: u8) -> Option<String> {
     if host.is_empty() {
         return None;
     }
-    if REDIRECT_HOSTS.contains(&host.as_str()) && url.path() == "/l.php" && depth == 0 {
+    let redirect = (REDIRECT_HOSTS.contains(&host.as_str()) && url.path() == "/l.php")
+        || (THREADS_REDIRECT_HOSTS.contains(&host.as_str()) && url.path() == "/");
+    if redirect && depth == 0 {
         let target = url
             .query_pairs()
             .find(|(k, _)| k == "u")
             .map(|(_, v)| v.into_owned())?;
         return normalize_at(&target, 1);
     }
-    if FACEBOOK_HOSTS.contains(&host.as_str()) {
+    let canonical_host = if FACEBOOK_HOSTS.contains(&host.as_str()) {
+        Some("www.facebook.com")
+    } else if THREADS_HOSTS.contains(&host.as_str()) {
+        Some("www.threads.com")
+    } else {
+        None
+    };
+    if let Some(canonical) = canonical_host {
         url.set_scheme("https").ok()?;
-        url.set_host(Some("www.facebook.com")).ok()?;
+        url.set_host(Some(canonical)).ok()?;
         url.set_port(None).ok()?;
     }
     url.set_fragment(None);

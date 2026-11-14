@@ -26,3 +26,15 @@
   out: null
 - in: "https://Tuoitre.vn"
   out: "https://tuoitre.vn/"
+# Threads (docs/research/threads-integration.md, B.6): the outbound redirect unwrapped,
+# threads.net and the bare host as https://www.threads.com, the share parameter xmt dropped.
+- in: "https://l.threads.com/?u=https%3A%2F%2Fvnexpress.net%2Ftp-hcm-5140178.html%3Futm_source%3Dthreads&e=AT0abc"
+  out: "https://vnexpress.net/tp-hcm-5140178.html"
+- in: "https://l.threads.net/?u=https%3A%2F%2Ftuoitre.vn%2Fabc-100261105182331875.htm"
+  out: "https://tuoitre.vn/abc-100261105182331875.htm"
+- in: "https://www.threads.net/@zuck/post/DdZ7sQvkTFn"
+  out: "https://www.threads.com/@zuck/post/DdZ7sQvkTFn"
+- in: "http://threads.com/t/DdZ7sQvkTFn?xmt=AQF0abc"
+  out: "https://www.threads.com/t/DdZ7sQvkTFn"
+- in: "https://www.threads.com/@zuck/post/DdZ7sQvkTFn?xmt=AQGz&slof=1"
+  out: "https://www.threads.com/@zuck/post/DdZ7sQvkTFn?slof=1"

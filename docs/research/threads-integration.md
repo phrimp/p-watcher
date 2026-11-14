@@ -760,3 +760,20 @@ on the public fixtures in `corpus/threads/upstream-190edf73f5/`. Differences fro
 - the video and carousel fixtures belong to private people, so they are not copied and the
   `media` mapping is untested. T.4's recordings of outlets should cover it, which T.2's
   "image-only skipped" depends on.
+
+**Built:** T.2 (2026-11-14), with the user's choices: the cursor holds the user id (§B.13 item 3),
+and a self-thread is one item (item 6).
+- `observe/ingest/scrapers/threads.py` (`--mode user`), `observe/ingest/platforms/threads_post.py`,
+  the `threads_user` platform in the registry, the job's scraper table and the platform table.
+- Threads URLs in `observe/ingest/urls.py` and `pipeline/src/urls.rs` (shared cases in
+  `tests/cases/urls.yaml`), with `xmt` a tracking parameter; Threads hosts left out of the article
+  resolver.
+- Differences from §B.3 and §B.6: the job's timeout is 120 s (a run sends at most 2 requests of
+  30 s each, plus spacing); an unavailable root is skipped as nothing to read (a deleted post isn't
+  broken data, and a run of them must not fail the source); the
+  hovercard lookup is called directly, not through `users.lookup`, whose in-process cache would
+  make a run's request count depend on what ran before. Text is joined, then whitespace-collapsed
+  like every other platform's, so the `\n\n` between posts reads as a space.
+- The recorded tab has an image post and a video post, so the media mapping is tested after all.
+- Not in T.2: the context offers' Threads post targets have no resolver yet (T.6), and the
+  pipeline still calls a threads.com link found in text an `article` (T.6).

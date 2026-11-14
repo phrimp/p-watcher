@@ -66,7 +66,9 @@ def python_module(name: str) -> tuple[str, ...]:
 
 # Hosts whose pages aren't articles: social platforms, video and chat (their own resolvers).
 _SOCIAL = ["*.facebook.com", "fb.watch", "*.tiktok.com", "*.youtube.com", "youtu.be", "*.instagram.com",
-           "t.me", "*.zalo.me", "zalo.me", "*.x.com", "x.com", "*.twitter.com"]
+           "t.me", "*.zalo.me", "zalo.me", "*.x.com", "x.com", "*.twitter.com",
+           # Logged out, a Threads page is a login wall; the Threads platform reads posts itself.
+           "threads.com", "*.threads.com", "threads.net", "*.threads.net"]
 
 # The declared resolvers.
 RESOLVERS: dict[str, Resolver] = {
