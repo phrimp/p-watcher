@@ -845,3 +845,25 @@ links to.
     `hochiminhcity`) gave 18–19 threads each.
   - The search source's tag queries moved back to the trending source's always-search list,
     leaving search 4 keyword queries. About 15 requests an hour together.
+
+**Built:** T.6, the `post` part (2026-11-14).
+- `observe/ingest/resolvers/threads.py`: a Threads post link (`/@user/post/<code>`, `/t/<code>`,
+  threads.net) becomes a context of kind `post`. It costs one GraphQL request
+  (`BarcelonaPostPageTargetQuery`), on the egress identity's budget (`account_platform` threads),
+  through the scraper's request counter.
+  - A repost reads as the reposted text, and no author comes in (links in the `/t/` form).
+  - Results: `gone` for a missing post, `failed` for other errors. A block stops the run
+    (exit 3), as does a stale query (exit 1), deferring the rest.
+- The pipeline (`pipeline/src/context.rs`) calls a threads.com link found in a text a `post`,
+  like a Facebook one.
+- `config/context.yaml` has a policy line (`produces: [post]`, `daily_cap: 100`), and
+  `sources.yaml` a `context` entry (every 15 minutes, 5 requests a run), off until the trial ends
+  so the trial measures its own traffic.
+- Only Threads **post** links (`/t/<code>`, `/@user/post/<code>`) are `post` targets, in the
+  pipeline (`context::link_produces`) and in both platforms' offers (`urls.produces`). That
+  includes a Threads post an outlet attaches to its Facebook post. A profile or tag link is an
+  article that no resolver takes.
+- A stale query fails each target with a warning instead of stopping the run. A stop defers
+  without counting an attempt, and exit 1 would count against the shared egress account.
+- Replies (`comments` of a Threads post) are not built. They wait for the trial write-up to show
+  whether replies say where things are (§B.8); a post target is `unsupported` until then.

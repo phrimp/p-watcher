@@ -104,7 +104,7 @@ Domain terms for project_observe. Code, specs and discussions use these names.
 
 **Context offer**: a target an item's platform module declares when the item is stored, with what it would produce and a hint (the comment count). A web page read in full offers nothing.
 
-**Resolver**: an ingestion fetcher that turns targets into contexts (`article`: any web page's main text; `facebook`: a post's comments, or a post by URL). Each new way to get context is a new resolver.
+**Resolver**: an ingestion fetcher that turns targets into contexts (`article`: any web page's main text; `facebook`: a post's comments, or a post by URL; `threads`: a Threads post by URL). Each new way to get context is a new resolver.
 
 **Resolver catalog**: the resolvers ingestion can run, with the targets each accepts, what it produces and whether it needs an account; published by ingestion, read by the pipeline to match targets.
 

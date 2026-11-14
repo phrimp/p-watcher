@@ -225,7 +225,7 @@ def adapt(record: ThreadItem, source: Source, fetched_at: datetime) -> dict | Sk
 def offers(record: ThreadItem, source: Source) -> list[dict]:
     """Context offers (docs/specs/context-requests.md): the thread's replies when it has any
     (their count as the hint), and each link in it: a Threads or Facebook post to read, any
-    other page an article."""
+    other page an article (``urls.produces``)."""
     found: list[dict] = []
     comments = record.engagement.get("comments", 0)
     if comments >= 1:
@@ -234,8 +234,7 @@ def offers(record: ThreadItem, source: Source) -> list[dict]:
     for link in record.links:
         url = urls.normalize(link)
         if url:
-            produces = "post" if url.startswith((f"{SITE}/", "https://www.facebook.com/")) else "article"
-            found.append({"target": {"url": url}, "produces": produces})
+            found.append({"target": {"url": url}, "produces": urls.produces(url)})
     return found
 
 

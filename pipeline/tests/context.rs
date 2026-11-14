@@ -10,7 +10,7 @@ mod common;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use common::{Canned, FakeClaude, FakeClock, TestDb, config_with_llm, message};
 use observe_pipeline::Pipeline;
-use observe_pipeline::context::{ContextSettings, tick};
+use observe_pipeline::context::{ContextSettings, targets, tick};
 use serde_json::{Value, json};
 
 const KARAOKE: &str = "h-phuoc-185261108212236897.htm"; // Thanh Niên, 2026-11-08 15:05
@@ -524,4 +524,40 @@ async fn contexts_that_place_nothing_and_have_no_link_settle_the_item_unplaced()
             .await
             .unwrap();
     assert_eq!(outcome, "unplaced");
+}
+
+/// Links found in a text: a Facebook or Threads post is a post to read (its resolver's), any
+/// other page an article (docs/research/threads-integration.md, T.6). threads.net and the
+/// outbound redirect are normalized first.
+#[test]
+fn a_threads_or_facebook_post_link_in_a_text_is_a_post_and_other_links_are_articles() {
+    let text = "Xem https://www.threads.net/@vnexpress.net/post/DdZ7sQvkTFn?xmt=a và \
+                https://www.facebook.com/tintucvtv24/posts/1 hoặc https://vnexpress.net/a-5140178.html \
+                (trang https://www.threads.com/@vnexpress.net).";
+    let found: Vec<(String, String)> = targets(&Value::Null, text, "https://example.vn/own")
+        .into_iter()
+        .map(|t| (t.target["url"].as_str().unwrap().to_string(), t.produces))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (
+                "https://www.threads.com/@vnexpress.net/post/DdZ7sQvkTFn".to_string(),
+                "post".to_string()
+            ),
+            (
+                "https://www.facebook.com/tintucvtv24/posts/1".to_string(),
+                "post".to_string()
+            ),
+            (
+                "https://vnexpress.net/a-5140178.html".to_string(),
+                "article".to_string()
+            ),
+            // A Threads profile isn't a post (no resolver reads it: article skips Threads).
+            (
+                "https://www.threads.com/@vnexpress.net".to_string(),
+                "article".to_string()
+            ),
+        ]
+    );
 }

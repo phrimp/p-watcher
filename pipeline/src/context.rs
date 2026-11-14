@@ -28,6 +28,9 @@
 //! `not_in_policy`, `cap`, `below_hint`) are considered again an hour later, while the item
 //! is young enough (then `too_old`).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -200,6 +203,22 @@ impl Fate {
     }
 }
 
+#[allow(clippy::expect_used)]
+static THREADS_POST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^https://www\.threads\.com/(t/[^/?#]+|@[^/?#]+/post/[^/?#]+)").expect("built-in pattern")
+});
+
+/// What a normalized link is a target for: a post for a Facebook page or a Threads post (their
+/// resolvers read them), an article for any other page; `observe.ingest.urls.produces` follows
+/// the same rule. A Threads profile or tag link is an article no resolver takes.
+pub fn link_produces(link: &str) -> &'static str {
+    if link.starts_with("https://www.facebook.com/") || THREADS_POST.is_match(link) {
+        "post"
+    } else {
+        "article"
+    }
+}
+
 /// An item's targets: its offers, then the links in its text (not its own page), without
 /// repeats. A link to a Facebook post produces a post; any other link an article.
 pub fn targets(offers: &Value, text: &str, own_url: &str) -> Vec<Target> {
@@ -228,11 +247,7 @@ pub fn targets(offers: &Value, text: &str, own_url: &str) -> Vec<Target> {
         if Some(&link) == own.as_ref() {
             continue;
         }
-        let produces = if link.starts_with("https://www.facebook.com/") {
-            "post"
-        } else {
-            "article"
-        };
+        let produces = link_produces(&link);
         push(Target {
             target: serde_json::json!({"url": link}),
             produces: produces.to_string(),

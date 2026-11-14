@@ -126,9 +126,8 @@ def offers(record: PagePost, source: Source) -> list[dict]:
     for link in record.links:
         url = urls.normalize(link)
         if url:
-            # A shared Facebook post is a post to read; any other link an article.
-            produces = "post" if url.startswith("https://www.facebook.com/") else "article"
-            found.append({"target": {"url": url}, "produces": produces})
+            # A shared Facebook or Threads post is a post to read; any other link an article.
+            found.append({"target": {"url": url}, "produces": urls.produces(url)})
     return found
 
 

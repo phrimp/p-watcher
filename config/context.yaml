@@ -29,3 +29,8 @@ policy:
   - resolver: facebook
     produces: [post]
     daily_cap: 100
+  # Threads post links found in posts, articles or contexts (one request each, on the shared
+  # Threads egress budget).
+  - resolver: threads
+    produces: [post]
+    daily_cap: 100

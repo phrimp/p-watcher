@@ -279,6 +279,7 @@ def test_a_post_offers_its_comments_and_shared_articles_and_the_offers_follow_it
             {"type": "genericMediaExtLink", "id": "1",
              "web_link": "https://l.facebook.com/l.php?u=https%3A%2F%2Fvtv.vn%2Fa.htm%3Ffbclid%3Dx"},
             {"type": "genericMediaExtLink", "id": "2", "web_link": "https://www.facebook.com/tintucvtv24/videos/1"},
+            {"type": "genericMediaExtLink", "id": "3", "web_link": "https://www.threads.net/@tintucvtv24/post/DdZ7sQvkTFn"},
         ],
     }
     run(ingest, VTV24, write_output(tmp_path / "a.jsonl", [post, plain]))
@@ -295,6 +296,8 @@ def test_a_post_offers_its_comments_and_shared_articles_and_the_offers_follow_it
          "produces": "comments", "hint": {"comments": 2}},
         {"target": {"url": "https://vtv.vn/a.htm"}, "produces": "article"},
         {"target": {"url": "https://www.facebook.com/tintucvtv24/videos/1"}, "produces": "post"},
+        # An outlet's own Threads post, linked from Facebook: a post the threads resolver reads.
+        {"target": {"url": "https://www.threads.com/@tintucvtv24/post/DdZ7sQvkTFn"}, "produces": "post"},
     ]
     assert offers(plain["id"]) == []
 

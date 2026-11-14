@@ -168,3 +168,11 @@ context:
     interval_minutes: 15
     batch: 3
     timeout_seconds: 600
+  # Threads post links (docs/research/threads-integration.md, T.6): one request a post, on the
+  # Threads egress identity's budget (threads/egress-default). Off until the trial ends
+  # (2026-11-15 09:00 UTC), so the trial measures its sources' traffic alone.
+  - resolver: threads
+    enabled: false
+    interval_minutes: 15
+    batch: 5
+    timeout_seconds: 300

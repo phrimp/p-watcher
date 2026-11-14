@@ -270,6 +270,8 @@ def test_a_thread_offers_its_replies_and_its_links(ingest, tmp_path):
     [first, *_] = copy.deepcopy(tab_threads())
     first["posts"][0]["links"].append({"link": "https://www.threads.net/@vnexpress.net/post/DdZ7sQvkTFn?xmt=a",
                                        "display_text": "threads.net/…"})
+    # A profile isn't a post: nothing reads it (the article resolver skips Threads pages).
+    first["posts"][0]["links"].append({"link": "https://www.threads.com/@vnexpress.net", "display_text": "@vnexpress.net"})
     first["posts"][0]["link_preview"] = {"link": "https://l.threads.com/?u=https%3A%2F%2Fvnexpress.net%2Fa-5140178.html",
                                          "title": "TP HCM", "domain": "vnexpress.net"}
     run(ingest, items([first]), tmp_path)
@@ -281,6 +283,7 @@ def test_a_thread_offers_its_replies_and_its_links(ingest, tmp_path):
          "produces": "comments", "hint": {"comments": 278}},
         {"target": {"url": "http://ai.meta.com/muse/download"}, "produces": "article"},
         {"target": {"url": "https://www.threads.com/@vnexpress.net/post/DdZ7sQvkTFn"}, "produces": "post"},
+        {"target": {"url": "https://www.threads.com/@vnexpress.net"}, "produces": "article"},
         {"target": {"url": "https://vnexpress.net/a-5140178.html"}, "produces": "article"},
     ]
 

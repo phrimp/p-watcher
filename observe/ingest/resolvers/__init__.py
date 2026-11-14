@@ -80,6 +80,16 @@ RESOLVERS: dict[str, Resolver] = {
         account_platform="facebook_page",
         command=python_module("facebook"),
     ),
+    # Threads post links, logged out, on the egress identity every Threads job shares
+    # (docs/research/threads-integration.md, T.6). Replies (a post target) come later, if the
+    # trial shows they say where things are.
+    "threads": Resolver(
+        id="threads",
+        accepts=({"url": {"hosts": ["www.threads.com", "threads.com", "threads.net", "*.threads.net"], "except": []}},),
+        produces=("post",),
+        account_platform="threads",
+        command=python_module("threads"),
+    ),
     "article": Resolver(
         id="article",
         accepts=({"url": {"hosts": ["*"], "except": _SOCIAL}},),

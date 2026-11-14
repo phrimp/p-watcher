@@ -10,9 +10,14 @@ platform offers and the same link found in a text are one target. The pipeline's
 - Facebook's hosts (web., m., bare) as https://www.facebook.com;
 - Threads' outbound redirect (``l.threads.com/?u=``, also on threads.net) unwrapped;
 - Threads' hosts (threads.net, bare) as https://www.threads.com.
+
+``produces(url)`` says what a normalized link is a target for: a post (Facebook, or a Threads
+post link) or an article; the pipeline's ``context::link_produces`` follows the same rule.
 """
 
 from __future__ import annotations
+
+import re
 
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
@@ -23,6 +28,18 @@ _REDIRECT_HOSTS = {"l.facebook.com", "lm.facebook.com"}
 _THREADS_HOSTS = {"threads.com", "www.threads.com", "threads.net", "www.threads.net"}
 _THREADS_REDIRECT_HOSTS = {"l.threads.com", "l.threads.net"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+_THREADS_POST = re.compile(r"^https://www\.threads\.com/(t/[^/?#]+|@[^/?#]+/post/[^/?#]+)")
+
+
+def produces(url: str) -> str:
+    """What a normalized link is a target for: ``post`` for a Facebook page or a Threads post
+    (their resolvers read them), ``article`` for any other page. A Threads profile or tag link is
+    an ``article`` no resolver takes (the article resolver skips Threads pages)."""
+    if url.startswith("https://www.facebook.com/") or _THREADS_POST.match(url):
+        return "post"
+    return "article"
 
 
 def normalize(url: str | None, _depth: int = 0) -> str | None:
