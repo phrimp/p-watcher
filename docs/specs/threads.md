@@ -327,8 +327,7 @@ All four slices of this spec.
   - **Recording:** `$OBSERVE_THREADS_RECORD_DIR` saves whole answers, authors included. That
     is trial-only, against story 15: switch it off after the trial, and keep what it saved in
     the git-ignored local corpus only.
-- **Live, 2026-11-14:** search works logged out. The trending mode's feed query fails with an
-  "execution error", and the home page no longer preloads a feed (see
-  `docs/research/threads-integration.md`, "Trial"), so trending is off until a feed query is found.
-  Without the feed, trending can't discover topics; the always-search tags then live in a search
-  source as `tag:` queries.
+- **Live, 2026-11-14:** search works logged out. The feed's container query answers "execution
+  error" from any country, but the pagination query with no cursor returns the first page, so the
+  scraper reads the feed with it (`docs/research/threads-integration.md`, "Trial"). Trending works:
+  its first run searched 3 trending tags, all entertainment, and the 3 city tags.

@@ -834,3 +834,14 @@ links to.
 - The trial goes on with the search source every 30 minutes (7 queries, 14 requests an hour),
   recording every answer to the scraper-state volume (`threads-record/`). The write-up and
   fixtures follow after 24 hours.
+- **Feed found (same day):** only the container query is broken, and it fails for `US` as well
+  as `VN`. `BarcelonaLoggedOutFeedPaginationQuery` (doc_id 27415737871435264) with no cursor
+  returns the first page: 7 threads for VN, with topic tags, and no further page. The scraper
+  now reads the feed with it (commit `d295cb6`), and trending is back on.
+  - First live trending run: ok in 33 s, with 7 requests (1 feed page, 3 always-search tags,
+    3 trending tags), 121 threads seen and 120 new (one already found by search).
+  - The trending tags were "MB x Golden Disc Awards 2027", "Ngân Butter × Shizuka" and "Nomad
+    Sculpt": entertainment, as the spec expected. The city tags (`saigon`, `tphcm`,
+    `hochiminhcity`) gave 18–19 threads each.
+  - The search source's tag queries moved back to the trending source's always-search list,
+    leaving search 4 keyword queries. About 15 requests an hour together.
