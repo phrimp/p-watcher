@@ -19,8 +19,9 @@ from observe.ingest.vendor.threads_scraper.threads import fetch
 from threads_answers import BLOCKED, STALE, Threads, feed, search, tab_nodes
 
 SEARCH = "BarcelonaSearchResultsRefetchableQuery"
-FEED = "BarcelonaLoggedOutFeedContainerQuery"
-FEED_PAGE = "BarcelonaLoggedOutFeedPaginationQuery"
+# The feed's first page is read with the pagination query and no cursor: the container query
+# answers "execution error" since 2026-11-14 (docs/research/threads-integration.md, "Trial").
+FEED = FEED_PAGE = "BarcelonaLoggedOutFeedPaginationQuery"
 
 
 @pytest.fixture
@@ -149,7 +150,8 @@ def test_trending_reads_the_feed_then_searches_its_most_common_topic_tags(progra
                      options={"trending_tags": 2})
 
     assert result.code == 0 and result.requests == "3"
-    assert result.sent[0] == (FEED, result.sent[0][1]) and result.sent[0][1]["specified_country"] == "VN"
+    assert result.sent[0][0] == FEED and result.sent[0][1]["specified_country"] == "VN"
+    assert result.sent[0][1]["after"] is None
     assert [(s, q) for s, q, _ in queries(result.sent)] == [("tags", "Saigon"), ("tags", "Bóng đá")]
     assert [v["tagID"] for name, v in result.sent if name == SEARCH] == ["11", "22"]
     # The feed's six threads, then nothing new from the tags (the same threads).

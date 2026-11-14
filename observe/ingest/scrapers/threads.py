@@ -31,7 +31,8 @@ was searched (``always`` or ``trending``). Search and the feed are ranked by pop
 so there is no time cursor: the inbox dedupes repeats and updates their engagement.
 - ``search``: one ``--ref`` per query, each read with one request (keyword search for ``recent:``
   and ``top:``, the tag surface for ``tag:``). An empty result is normal.
-- ``trending``: ``--ref`` is the country. It reads the country's logged-out "For you" feed,
+- ``trending``: ``--ref`` is the country. It reads the country's logged-out "For you" feed (with
+  the pagination query: the container query stopped answering, see ``_feed_page``),
   counts the topic tags on its threads' root posts (a second page only when the first has fewer
   topics than it will search), then searches the ``always_tags`` option's tags, then the
   ``trending_tags`` most common topics not already searched. An empty feed exits 4. The trending
@@ -399,7 +400,7 @@ def _read_trending(country: str, options: dict, cursor: dict | None, platform: s
     searched: list[str] = []
     planned: list[_TagSearch] = []
     try:
-        page = discovery.get_feed(country)
+        page = _feed_page(country, None)
         if not page["threads"]:
             return _fail(f"{country}: empty response: the feed has no threads", EXIT_SOURCE_UNAVAILABLE)
         written.threads(page["threads"], {"query": f"feed:{country}"})
@@ -412,7 +413,7 @@ def _read_trending(country: str, options: dict, cursor: dict | None, platform: s
             searched.append(f"tag:{search.tag['name']}")
         trending_done = sum(1 for p in planned if p.why == "trending")
         if trending_done < wanted and page["next_cursor"]:
-            more = discovery.get_feed(country, page["next_cursor"])
+            more = _feed_page(country, page["next_cursor"])
             written.threads(more["threads"], {"query": f"feed:{country}"})
             _count_topics(more["threads"], topics)
             taken |= {p.tag["name"].casefold() for p in planned}
@@ -441,6 +442,28 @@ def _read_trending(country: str, options: dict, cursor: dict | None, platform: s
     print(f"threads scraper: {country}: {len(written.ids)} threads; searched {', '.join(searched) or 'no tags'}",
           file=sys.stderr)
     return EXIT_OK
+
+
+FEED_QUERY = "BarcelonaLoggedOutFeedPaginationQuery"
+
+
+def _feed_page(country: str, cursor: str | None) -> dict:
+    """One page of the country's logged-out feed: {"threads", "next_cursor"}.
+
+    The vendored ``discovery.get_feed`` sends the container query for the first page. Since
+    2026-11-14 that query answers "execution error" from any country, while the pagination query
+    with no cursor returns the first page (docs/research/threads-integration.md, "Trial"). So
+    both pages go through the pagination query. A cursor the server rejects is a bad request."""
+    try:
+        data = fetch.graphql(FEED_QUERY, retry_execution_errors=False, after=cursor, before=None, first=25,
+                             last=None, injected_media_ids=None, specified_country=country)
+    except fetch.ThreadsExecutionError as exc:
+        if cursor:
+            raise fetch.ThreadsBadRequest(f"{users.INVALID_CURSOR} ({exc})") from exc
+        raise
+    connection = data.get("feedData") or {}
+    next_cursor, _more = parsers.page_info(connection)
+    return {"threads": parsers.threads_list(connection.get("edges")), "next_cursor": next_cursor}
 
 
 def _search_tag(search: _TagSearch, written: _Written) -> None:
