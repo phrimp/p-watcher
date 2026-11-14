@@ -813,3 +813,24 @@ Lao Động, VietNamNet, Kênh 14) links a Threads account, while several link T
 reported a `baotuoitre` Threads account impersonating it (tuoitre.vn, 2026). So the trial
 (T.4) starts with the discovery sources, and `threads_user` waits for handles an outlet itself
 links to.
+
+**Trial (T.4), first runs 2026-11-14, from the development host's address:**
+- **`threads_search`, 5 queries:** ok in 21 s, with 5 requests (one per query), 52 new threads,
+  no block, no author kept.
+  - Per query: `recent:kẹt xe` 10, `recent:ngập` 12, `recent:tphcm` 11, `tag:saigon` 19,
+    `top:TP.HCM` none new (its results were already found first).
+  - Content: the recent searches are within the last day. A good share is ads (property, jobs,
+    sales), which the quality gate is for. `tag:saigon` reaches back to 2024: popular, not recent.
+- **`threads_trending`:** the first request failed with an "execution error". The logged-out feed
+  query `BarcelonaLoggedOutFeedContainerQuery` (doc_id 28061533613519029) no longer answers.
+  - A re-harvest attempt (the logged-out home page and its 340 script bundles, from
+    `static.cdninstagram.com`) found no feed query: the bundles define 133 operations, none of
+    them the logged-out feed (nor search, which still works with its old id, so modules load
+    lazily).
+  - The page preloads no feed either. So either Threads no longer serves a logged-out feed, or it
+    loads the feed in a way the upstream notes don't cover. Unresolved.
+  - The trending source is off, and its city tags (`tphcm`, `hochiminhcity`) moved to the search
+    source.
+- The trial goes on with the search source every 30 minutes (7 queries, 14 requests an hour),
+  recording every answer to the scraper-state volume (`threads-record/`). The write-up and
+  fixtures follow after 24 hours.
