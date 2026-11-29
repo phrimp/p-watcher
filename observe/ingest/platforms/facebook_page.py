@@ -16,7 +16,8 @@ from the source's registry label, never from the item)::
       "feedback_id": "...", "type": "post"                                     # optional
     }
 
-Since library commit afe9492 (2026-11-11) the post is the library's pydantic model dumped:
+Since library commit afe9492 (2026-11-11) the post is the library's pydantic model dumped
+(aee8650, pinned 2026-11-25, only drops videos' play_count, which isn't read):
 photos and videos moved from ``attachments`` to ``media_posts`` (each with its ``media``),
 reactions are one ``reaction_count``, and a timeline entry may be a ``media_post`` (its own
 ``media``). Payloads stored before carry ``reactions: {"total", "breakdown"}`` and photos in

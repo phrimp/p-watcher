@@ -6,6 +6,9 @@ Terms: see `GLOSSARY.md`. Implements:
 - `docs/specs/ingestion.md`
 - `docs/specs/pipeline.md`
 - `docs/specs/containers.md`: everything below runs in containers
+- `docs/specs/categories.md`: groups and categories (block "Categories", 2026-11-24)
+- `docs/specs/facebook-anonymous.md`: addendum to the ingestion spec, Facebook read logged out
+  first (block "Facebook anonymous mode (addendum)", 2026-11-25)
 
 ## Problem Statement
 
@@ -236,6 +239,86 @@ starts without it.
 - ~~the map tiles~~ decided 2026-11-13: OSM for internal testing and the field test, Google Maps (required by Google's terms for Places results shown publicly) before any public launch
 - the mobile framework (before 4.4)
 
+### Categories (pipeline, server and web together)
+
+**Goal:** every item gets a group (`news`, `whats_on`, `classified`, `flagged`) and a
+category in it, chosen by understanding from a list in configuration that the AI can
+propose additions to. Listings and events stop being thrown away or mixed into news;
+residents choose what they see; people and contacts from listings are kept in a private
+schema for the future people tables (`docs/specs/categories.md`).
+
+**Why a block of its own:** it changes the pipeline (gate, masking, understanding, stories,
+publisher, a private schema), the server's filters and the web's chips, and each slice
+must leave all three working.
+
+**Order:** after stage 4 slice 4.1. K.1 changes no behaviour (every item stays `news`), so
+it can land at once; the gate change (K.2) waits for `understand/5` (K.3), so that ads
+are never let through to a prompt that can't classify them. The backfill (K.5) runs once
+K.3's eval passes, and its output is the snapshot K.7 and K.8 test on.
+
+**Slices:**
+
+| # | Slice | Done when |
+|---|---|---|
+| K.1 | Groups in code, `config/categories.yaml` (reloadable, hash in the `understand` stage version, lifetimes moved from `stories.yaml`), the one-time migration of the 8 ids to `news/*` (decisions, examples, rule templates, stories, golden set, read model), the published `categories` view | the whole-pipeline test on the soak gives the same stories as before with `news/*` ids; an edit removing a used category is refused at reload with the last copy kept; the server's hard-coded list is still in place and answers bare ids (built 2026-11-24; bare ids are still read as `news/*` in answers until K.3, since `understand/4` gives them; see the categories spec's "Built so far (slice K.1)") |
+| K.2 | Numbered masking tokens and the token map; the `private` schema, `item_people` / `item_contacts`, roles `admin_reader` / `observe_admin`, pipeline INSERT/DELETE only; spam patterns with `flagged/*` categories and regex contacts (`gate_regex`); flagged items skip understand and every later stage | the LLM request for a real listing carries `[số điện thoại 1]`, never a number; a real spam item (local corpus) is accepted as `flagged/*` with its contacts in `private` as +84 values, read as `observe_admin`; the pipeline and server roles can't SELECT `private`; flagged items appear in no view (built 2026-11-25, on public items with reserved numbers: no local corpus here, so the real-listing and real-spam checks are format items until `corpus-local` cases are added; pipeline writes `private` only through a `SECURITY DEFINER` function; see the categories spec's "Built so far (slice K.2)") |
+| K.3 | `understand/5`: group, category, `proposed_category`, `people`, the ad-signal hint, the summary rule for contacts; validation (category in group, people per group, known tokens); review form with the same fields; `docs/understand-guide.md`; about 60 hand-labelled classified, what's-on and flagged items in the golden set; then `ad` stops being a quarantine reason | recorded real `understand/5` answers for the Threads and Facebook-search items give the expected group, category and people rows; an unknown token sends the answer to review; `pipeline llm eval` meets the spec's gates (news agreement not below `understand/4`; group ≥ 90%, category ≥ 80%, contacts recall ≥ 90%) and is written up in `docs/evals/`; only after that is the gate's `ad` quarantine switched off (partly built 2026-11-28: the prompt, schema, hint, validation, people rows, flagged answers, proposals stored, review form, guide and the eval's new measures, tested with written answers on format items; an unknown token goes to review. Open: no real `understand/5` answer recorded and no eval run (paid, operator-run), no hand-labelled items (blocking decision), `ad` still quarantines; see the categories spec's "Built so far (slice K.3)") |
+| K.4 | Story assembly by group (one-item stories for `whats_on` and `classified`, a duplicate refreshes its story, a story moved to `flagged` withdrawn), group lifetimes, heat counting `news` only, context policy per group, group in `live_stories` / `live_places`, per-source group shares in the metrics | in the whole-pipeline test, two reposts of a real room listing give one story that lives 72 h after the second; a real exhibition expires 24 h after its start; a classified never joins a news story nor makes an area hot; metrics show the group shares for the Threads sources (built 2026-11-28; tests written on format items on a Threads source, **not run**: Docker was down, so only the pure tests, fmt and clippy ran. Decision: the answer has no start, so an event's start is its first report; migration `20261128200000_story_groups.sql` adds `group` to the live views as last columns; after review: a replay that makes an item a copy withdraws it, a listing's dedupe window runs from its latest repost (`dedupe-2`), story changes take the assembler's lock; see the categories spec's "Built so far (slice K.4)") |
+| K.5 | Backfill: gate replay of the last 14 days' `ad`-only quarantines, understand replay of the last 14 days' `news/other`, both as batches under the cap, with a dry-run count and cost | the dry run reports counts and estimated cost; the batches finish within the cap; a new scrubbed read-model snapshot is taken from the result (command built 2026-11-28, **not run**: `observe-pipeline backfill dry-run / run [--part] [--source] [--since]`, three parts as batch replays of only their items (`ad_only` from the gate, asked with the signals the gate gives now; `news_other` from understand, without items `understand/5` or a person already answered or with an open question; and `regroup` from the duplicate detector for listings assembled by `assemble-1`); the run is refused until `llm.yaml` asks `understand/5` with a batch section and the new `quality.yaml` switch `ad.quarantine` is `false`, and also with no cost basis (the estimate goes by `understand/5`'s live calls, or `understand/4`'s × 1.5 until there are 20) or past the cap. The database tests are written, not run (Docker was down); only the pure tests (preconditions, the plan's refusals, the gate switch and its warning), fmt and clippy ran. Open: the real run, its batches within the cap, and the snapshot, all operator steps after K.3's eval; see the categories spec's "Built so far (slice K.5)", which has the runbook) |
+| K.6 | `pipeline categories proposals / approve / reject / flagged`; approve writes `categories.yaml` and replays the proposers; learned templates for the three people groups must extract `people`, and the golden-set check compares it | on replayed real items, a slug proposed ≥ 5 times in 7 days is listed with samples; approving it moves those items into it; `--into` moves them into an existing category and the slug isn't listed again; a template without people extraction for `classified` fails validation (built 2026-11-28: `observe-pipeline categories proposals / approve [--into] / reject / flagged`; approve writes one line into `categories.yaml` atomically and replays the proposers through the replay machinery (`proposers:<group>/<slug>`), live or as a batch above 50, under an advisory lock; a worker whose list lags an approval makes the item wait (transient) instead of filing it under `other`; `--into` is settled by the understand stage with no new LLM call; templates for the people groups must extract `people`, no rule answer can carry a real phone or email, and the validator, shadow trials, audits and golden check compare people and proposals; `pipeline-ops` alone mounts `config/` writable. Only the pure tests ran: the template refusal and the file write passed; the database tests (`tests/category_proposals.rs`, `tests/learning.rs`) are written, **not run** (Docker was down), on format items with written answers. Open: the real-items check (after K.3's eval and K.5's backfill); see the categories spec's "Built so far (slice K.6)") |
+| K.7 | Server: `groups` (default `news`), full ids, bare ids for one release with `Deprecation`, `/v1/categories` from the read model, 400 on unknown ids | on the K.5 snapshot: no-filter calls return only news, as before; `groups=classified` returns the real listings; cluster counts include new categories; an unknown id is a 400 (built 2026-11-28 on the 2026-11-13 snapshot with a groups fixture on top, `corpus/snapshots/read-20261113-groups`, standing in for K.5's; the group is read from the category id, so it needs no K.4 column; the HTTP tests are written but not yet run: Docker was down, only the selection rule's unit test and `go vet` ran; see the categories spec's "Built so far (slice K.7)") |
+| K.8 | Website: group toggles (news on), chips from `/v1/categories`, classified popups and feed rows with source link | browser scenarios on the K.5 snapshot: listings hidden by default, shown with the toggle, filtered by chip; no phone number appears in any rendered popup (built 2026-11-28 on the same groups fixture; type check, unit tests and build pass, the browser scenarios are written but not yet run: Docker was down; see the categories spec's "Built so far (slice K.8)") |
+
+**Exit criteria (7-day run on the live inbox after K.8):**
+- items quarantined as `ad`: 0; items settled by spam patterns reported per source
+- on the golden set: group agreement ≥ 90%, category agreement ≥ 80%, news category
+  agreement no lower than before
+- 0 contacts (phone, email, handle) in an audit of 200 published classified and what's-on
+  stories
+- the server and pipeline roles verified unable to read `private`
+- LLM spend within the daily cap every day, with the share of understand calls per group
+  reported
+- at least one proposal reviewed (approved, merged or rejected) through the commands
+
+**Blocking decisions:**
+- who holds `observe_admin` (before K.2 runs on the live inbox); ~~retention of `private`~~ decided 2026-11-24: kept forever
+- the hand-labelling of the new golden-set items (before K.3's eval)
+
+### Facebook anonymous mode (addendum)
+
+**Goal:** Facebook pages, and the `facebook` resolver, are read logged out first, through the
+library's anonymous mode, and fall back to an account only when Facebook refuses
+(`docs/specs/facebook-anonymous.md`; research in
+`docs/research/facebook-logged-out-scrapers.md`).
+
+**Why an addendum:** it changes ingestion only (pool, job, scraper, resolver, status) and
+adds no stage. It builds on stage 1 and context requests C.3, which are already built.
+
+**Order:** independent of the Categories block; it can land at any time. F.1 first: the pin
+change touches the logged-in path, which must stay working before anything is built on it.
+
+**Slices:**
+
+| # | Slice | Done when |
+|---|---|---|
+| F.1 | Library pin `afe9492` → `aee8650` (`pyproject.toml`, both lock files) | the existing `facebook_page` and `facebook` resolver tests and recorded samples pass; if the post shape changed, the parser reads both shapes and stored payloads still replay (built 2026-11-25: the timeline post shape is unchanged apart from videos' `play_count`, which isn't read; the library's new `RateLimitExceededError` exits 3 in the scraper and resolver; the private-corpus samples were not present to run) |
+| F.2 | Anonymous scraper: mode from the leased credential file, anonymous state file, the refusal kinds → exit 3 with a warning line, partial output kept; `facebook_anon` pool in `observe-register-account`; one live anonymous read of `tintucvtv24` saved as a sample | the live sample parses to the same raw item shape; each refusal kind (recorded responses) exits 3 with its warning and keeps the posts already read; the cursor moves only when a read reaches stored posts (built 2026-11-28: an egress file reads logged out with `anonymous-<file stem>.state.json`; the request counter detects, logged out only, a GraphQL "Unauthorized logged out query" or "Rate limit exceeded" (1675004 stays exit 3), a redirect to `/login`, the "blocked by our security systems" page, a page carrying only the login form's query, and HTML where GraphQL answers JSON; each exits 3 with `observe-warning: <ref>: anonymous read refused (<kind>): <Facebook's text and code>`, keeping the posts already written and no cursor line. Decision: logged out with a stored cursor, a timeline that ends before reaching a stored post also exits 3 (kind `timeline_ended`), since what Facebook serves logged out may stop at the newest post; a first run still sets the cursor. `observe-register-account --platform facebook_anon` takes an egress file under `/secrets/facebook_anon/` (new compose mount; `mkdir secrets/facebook_anon`). The refusal responses are reconstructed from the library's error parsing and tamnd/facebook-cli, not recorded (`tests/ingest/facebook_anon_responses.py`). After review (2026-11-28): logged out, "Your request couldn't be processed" exits 3 (`request_refused`) instead of being retried until the budget is spent, and so does a read writing no post (`empty`, or `budget_spent`); the login check no longer matches usernames like `/loginvn`, and the interstitial check reads HTML only. **Pending:** the live anonymous read of `tintucvtv24` and its saved sample, then replacing the reconstructed responses with recorded ones. **Open for the trial:** `EmptyNodeError`, `DocIdStillInvalidError` and `SchemaChangedError` exit 1 logged out and never fall back) |
+| F.3 | Job fallback: `ScraperSpec.fallback_pool`, attempts 1 and 2, `ingest.fetch_attempts`, status split by pool and the anonymous success rate line | through the Job seam with fake scrapers and pools: exit 3 falls back and both attempts are recorded; a cooling `facebook_anon` goes straight to an account; exit 0, 1, 2, 4 never fall back; neither pool gives `skipped_no_account` and the alert (built 2026-11-28: `facebook_page` leases `facebook_anon` then `facebook_page`; migration `20261128000000_fetch_attempts.sql`; every source and context job writes one row per attempt, a skipped one with `skipped_reason` from `accounts.unavailable_reason`; a timeout never falls back; the skip path now runs the alert check, so a dead account's alert fires on that run; status prints requests per source split by pool and a `FALLBACK POOLS` line per platform (and per resolver) with a fallback, the refusal kinds read from the warning kept in attempt 1's error. The database tests (`tests/ingest/test_job_fallback.py`) were written but not run: no Docker daemon on the build machine; run `make test-python` before relying on them. After review (2026-11-28): page-specific refusals (`timeline_ended`, `empty`, `budget_spent`, the resolver's `post_login_required`) fall back but report `ok` to the egress, address-level ones cool it (`observe/ingest/refusals.py`; a coordinator decision pending the user's confirmation, in the spec); `make up`/`cron`/`ops` and the smoke and ops-check scripts create `secrets/facebook_anon`, and the README has an upgrade note; status labels refusals by kind and counts fallbacks that had an account, and shows a resolver's line only while it is enabled. **Open for the trial:** `EmptyNodeError`, `DocIdStillInvalidError` and `SchemaChangedError` exit 1 logged out and never fall back) |
+| F.4 | The `facebook` resolver on the same pair of pools | recorded anonymous comment output answers its requests; a refusal falls back to an account; a short comment list doesn't (built 2026-11-28: `Resolver.fallback_platform`; the `facebook` resolver reads logged out with an egress file, maps `LoginRequiredError` to exit 3 logged out (still `private` logged in) with the same warning line, and defers the requests left; the context job runs attempt 2 on the deferred requests only, and with no fallback account lets them go uncounted. The "recorded" anonymous comment output is reconstructed (20 comments a post), not recorded. Context-job tests (`tests/ingest/test_context_job_fallback.py`) not run, as for F.3. Still `enabled: false` until the 24-hour trial; the 1675004 mapping and the `facebook_anon` budget remain open. After review (2026-11-28): a login-required post is `post_login_required` (no cooling), a budget spent before any answer exits 3, a skipped attempt 1 no longer shows in a refused attempt 2's error, and each retried request keeps the reason of the attempt that left it. **Open for the trial:** as F.3, the exit-1 library errors logged out) |
+
+**Exit criteria (24 hours on the 5 pages at their intervals after deploy):**
+- every due run ends `ok`, except runs where both pools were unavailable
+- no `observe-warning` lines about a gap in a page's timeline
+- the anonymous success rate, fallbacks by refusal kind, and `facebook_page` account requests
+  per hour against the week before, written up in
+  `docs/research/facebook-logged-out-scrapers.md`
+- the 1675004 mapping decided (exit 3 or 4)
+- then the operator decides whether to turn the `facebook` resolver on
+
+**Blocking decisions:**
+- the 1675004 mapping (by the end of the trial)
+- the `facebook_anon` hourly budget (30 to start; set again after the trial)
+
 ## Testing Decisions
 
 - **A good test feeds a module through its agreed seam and checks only what a caller
@@ -306,3 +389,5 @@ starts without it.
   - the hosting provider
   - map tiles
   - the mobile framework
+  - who holds `observe_admin` (categories K.2)
+  - the 1675004 mapping and the `facebook_anon` budget (Facebook anonymous mode trial)

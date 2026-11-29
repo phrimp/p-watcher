@@ -50,7 +50,7 @@ async fn every_soak_item_is_normalized_once_with_the_stage_version_recorded() {
             .await
     );
     let version = pipeline.stage("normalize").unwrap().version().to_string();
-    assert!(version.starts_with("normalize-1+config-"), "{version}");
+    assert!(version.starts_with("normalize-2+config-"), "{version}");
     let recorded = db
         .count(&format!(
             "SELECT count(*) FROM pipeline.item_states s JOIN pipeline.normalized_items n USING (raw_item_id)
@@ -90,6 +90,7 @@ async fn a_replay_from_normalize_overwrites_the_output_instead_of_adding_to_it()
         since: soak_now() - Duration::days(30),
         until: None,
         reason: "normalizer settings changed",
+        selection: None,
     };
     let reset = replay(&pipeline, &db.pipeline, &range, &clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();

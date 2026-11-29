@@ -36,3 +36,5 @@ secrets:
     file: ./db/dev-secrets/observe_pipeline_password
   observe_server_password:
     file: ./db/dev-secrets/observe_server_password
+  observe_admin_password:
+    file: ./db/dev-secrets/observe_admin_password

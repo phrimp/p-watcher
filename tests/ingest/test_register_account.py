@@ -182,3 +182,39 @@ def test_an_egress_file_outside_the_threads_folder_is_refused(ingest, secrets_ro
     assert register(secrets_root, path, "--platform", "threads", label="egress-default") == 1
 
     assert "is not inside" in capsys.readouterr().err
+
+
+# --- the Facebook egress identity (docs/specs/facebook-anonymous.md) -----------------------
+
+
+def test_the_facebook_egress_becomes_the_one_anonymous_account(ingest, secrets_root, capsys):
+    (secrets_root / "facebook_anon").mkdir()
+    path = secrets_root / "facebook_anon" / "egress-default.json"
+    path.write_text('{"egress": "direct"}')
+
+    assert register(secrets_root, path, "--platform", "facebook_anon", label="egress-default", budget="30") == 0
+
+    held = accounts.lease(ingest, "facebook_anon", "fb.tintucvtv24", now=NOW, duration=timedelta(minutes=7))
+    assert held.credential_path == path and held.request_budget == 30
+    assert "facebook_anon/egress-default" in capsys.readouterr().out
+    # Not an account of the logged-in pool.
+    assert lease(ingest) is None
+
+
+def test_a_cookie_file_is_not_a_facebook_egress(ingest, secrets_root, capsys):
+    (secrets_root / "facebook_anon").mkdir()
+    path = secrets_root / "facebook_anon" / "burner.json"
+    path.write_text(json.dumps([{"name": "c_user", "value": SECRET_VALUE}]))
+
+    assert register(secrets_root, path, "--platform", "facebook_anon", label="burner") == 1
+
+    err = capsys.readouterr().err
+    assert "is not an egress description" in err and SECRET_VALUE not in err
+
+
+def test_a_facebook_egress_outside_its_folder_is_refused(ingest, secrets_root, capsys):
+    path = egress_file(secrets_root)  # in the threads folder
+
+    assert register(secrets_root, path, "--platform", "facebook_anon", label="egress-default") == 1
+
+    assert "is not inside" in capsys.readouterr().err

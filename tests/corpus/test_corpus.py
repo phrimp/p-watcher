@@ -126,7 +126,7 @@ def test_golden_item_reads_as_labelled():
     item = next(i for i in items if i.item["link"].endswith("post880242.html"))
     assert item.labelled_by == "claude" and item.human_checked is False
     assert item.in_hcmc is True
-    assert item.label.category == "incident"
+    assert item.label.category == "news/incident"
     assert item.label.status == "resolved"
     assert item.label.needs_location is True
     assert item.label.mentions == [corpus.Mention(place="xã Nhà Bè", role="area", district="Nhà Bè")]

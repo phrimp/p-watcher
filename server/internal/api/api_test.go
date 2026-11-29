@@ -25,7 +25,14 @@ import (
 	"observe/server/internal/testdb"
 )
 
-const snapshot = "read-20261113"
+// snapshot is the real read-model snapshot captured 2026-11-13, with the groups fixture
+// on top (corpus/snapshots/read-20261113-groups: the published category list and four
+// listing and what's-on stories, standing in for the backfill's snapshot, slice K.5).
+// baseSnapshot is the capture alone.
+const (
+	snapshot     = "read-20261113-groups"
+	baseSnapshot = "read-20261113"
+)
 
 // serverOn starts the handler on a test HTTP server, as the server's login role.
 func serverOn(t *testing.T, databaseURL string) (*httptest.Server, *pgxpool.Pool) {
@@ -127,7 +134,7 @@ func TestHealthReportsTheDatabase(t *testing.T) {
 
 func TestTheServerRoleReadsTheReadSchemaOnly(t *testing.T) {
 	d := testdb.New(t)
-	manifest := d.LoadSnapshot(t, snapshot)
+	manifest := d.LoadSnapshot(t, baseSnapshot)
 	_, pool := serverOn(t, d.ServerURL(t))
 	ctx := context.Background()
 
@@ -153,6 +160,7 @@ func TestTheServerRoleReadsTheReadSchemaOnly(t *testing.T) {
 	for _, sql := range []string{
 		"SELECT count(*) FROM pipeline.stories",
 		"SELECT count(*) FROM pipeline.published_items",
+		"SELECT count(*) FROM pipeline.categories", // read through read.categories_v1 only
 		"SELECT count(*) FROM ingest.raw_items",
 		"SELECT count(*) FROM ingest.source_state",
 	} {

@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Cựu Thứ trưởng Nguyễn Bá Hoan hầu tòa phúc thẩm vụ nhận hối lộ
     mentions: []
     status: info
@@ -20,7 +20,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Người dân chặn đoàn xe chở đất thi công cao tốc Quy Nhơn - Pleiku
     mentions:
     - place: cao tốc Quy Nhơn - Pleiku
@@ -35,7 +35,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Chủ tịch Quảng Ngãi chỉ đạo tháo gỡ vướng mắc đất đai
     mentions: []
     status: info
@@ -47,7 +47,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Giáo hội Phật giáo Việt Nam kỷ niệm 45 năm thành lập
     mentions: []
     status: info
@@ -59,7 +59,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: weather
+    category: news/weather
     summary: El Nino rất mạnh kéo dài đến giữa 2027, nắng nóng đến sớm
     mentions: []
     status: planned
@@ -71,7 +71,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Vụ lừa đảo dự án Anh Dũng 4 ở Hải Phòng: 40 sổ đỏ bị thế chấp'
     mentions: []
     status: info
@@ -83,7 +83,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: utilities
+    category: news/utilities
     summary: Hồ thủy điện ở Đà Nẵng, Quảng Ngãi cạn nước giữa mùa mưa
     mentions: []
     status: ongoing
@@ -95,7 +95,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Khánh Hòa ban hành quy định mới về tách thửa đất
     mentions: []
     status: info
@@ -107,7 +107,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bàn về phát triển du lịch sông Hương ở Huế
     mentions: []
     status: info
@@ -119,7 +119,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Loạt bài về cải tiến xe tăng T-54B
     mentions: []
     status: info
@@ -131,7 +131,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: traffic
+    category: news/traffic
     summary: Cục trưởng Cục CSGT chỉ đạo xử lý xe tải chạy trên vỉa hè ở TP.HCM
     mentions: []
     status: resolved
@@ -143,7 +143,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: 246 căn hộ ở Kim Văn - Kim Lũ thuộc diện di dân, phá dỡ
     mentions:
     - place: khu đô thị Kim Văn - Kim Lũ
@@ -158,7 +158,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Hai chung cư 5 tầng ở Ninh Bình xuống cấp nghiêm trọng
     mentions: []
     status: ongoing
@@ -170,7 +170,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: weather
+    category: news/weather
     summary: Không khí lạnh, Hà Nội mưa lớn giờ đi làm sáng 6/11
     mentions:
     - place: Hà Nội
@@ -185,7 +185,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Hơn 600 cơ sở ăn uống ở Gia Lai chưa có chứng nhận an toàn thực phẩm
     mentions: []
     status: info
@@ -197,7 +197,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Ông Đinh Văn Nơi tặng 70 triệu đồng xây nhà cho người bán vé số
     mentions: []
     status: resolved
@@ -209,7 +209,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Công điện yêu cầu khắc phục, điều tra vụ cháy trường THCS Kim Liên
     mentions:
     - place: trường THCS Kim Liên
@@ -224,7 +224,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thứ trưởng Bộ Y tế Trần Văn Thuấn bị buộc thôi việc
     mentions: []
     status: info
@@ -236,7 +236,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: utilities
+    category: news/utilities
     summary: Đà Nẵng đề nghị giữ nước 5 hồ thủy điện trước nguy cơ El Nino
     mentions: []
     status: planned
@@ -248,7 +248,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Chủ tịch TP.HCM yêu cầu điều chuyển vốn dự án giải ngân kém
     mentions: []
     status: info
@@ -260,7 +260,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đà Nẵng cấp sổ đỏ cho doanh nghiệp sau 24 giờ chỉ đạo
     mentions:
     - place: Khu công nghiệp Tam Thăng
@@ -275,7 +275,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đà Nẵng đặt tên tuyến ĐT605 theo cố Bí thư Nguyễn Bá Thanh
     mentions:
     - place: đường ĐT605
@@ -290,7 +290,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Khởi tố nữ tài xế VF3 chèn ép, tông thai phụ đi xe máy điện
     mentions: []
     status: resolved
@@ -302,7 +302,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Bắt 2 nghi phạm vụ giết người tại xã Nhà Bè
     mentions:
     - place: xã Nhà Bè
@@ -317,7 +317,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Luật sư xin mức án nhẹ cho Shark Bình
     mentions: []
     status: info
@@ -329,7 +329,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ trưởng Tài chính yêu cầu thuế, hải quan không giấu nguồn thu
     mentions: []
     status: info
@@ -341,7 +341,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 20 khu đất công ở xã Trần Văn Thời, Cà Mau bị lấn chiếm, tranh chấp
     mentions: []
     status: info
@@ -353,7 +353,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khu kinh tế Dung Quất cần thêm hơn 8.800 lô đất tái định cư
     mentions: []
     status: planned
@@ -365,7 +365,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bà Chu Thị Thành bị tuyên án 18 năm tù vì tham ô
     mentions: []
     status: info
@@ -377,7 +377,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: CSGT Khánh Hòa tịch thu mô tô của người bốc đầu xe
     mentions: []
     status: resolved
@@ -389,7 +389,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Công an Huế xử lý người đăng clip nhạy cảm
     mentions: []
     status: info
@@ -401,7 +401,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: BV Chấn thương Chỉnh hình Trung ương Cần Thơ phải hoạt động trong tháng 11
     mentions: []
     status: planned
@@ -413,7 +413,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Ngoại giao về khuyến cáo trữ đồ sinh tồn
     mentions: []
     status: info
@@ -425,7 +425,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: TP.HCM sáp nhập Trung tâm y tế khu vực Phú Mỹ vào BV Nhân dân Gia Định
     mentions:
     - place: Trung tâm y tế khu vực Phú Mỹ
@@ -443,7 +443,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Một người tử vong trong vụ cháy trường THCS Kim Liên
     mentions:
     - place: trường THCS Kim Liên
@@ -458,7 +458,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khánh Hòa chấn chỉnh xử lý 5 dự án BT
     mentions: []
     status: info
@@ -470,7 +470,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: TP.HCM tăng tốc đấu giá đất để thu ngân sách
     mentions: []
     status: info
@@ -482,7 +482,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Chủ bánh mì Bà Được ở Quảng Ngãi bị phạt, đình chỉ 4 tháng sau vụ ngộ độc
     mentions: []
     status: resolved
@@ -494,7 +494,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Trao Huy hiệu 80 năm tuổi Đảng cho đảng viên ở Cà Mau
     mentions: []
     status: resolved
@@ -506,7 +506,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: Hồ đá làng đại học, núi Châu Thới thuộc vùng cấm bay flycam tại phường Đông Hòa
     mentions:
     - place: phường Đông Hòa
@@ -530,7 +530,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Nội vụ hướng dẫn về vị trí việc làm
     mentions: []
     status: info
@@ -542,7 +542,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Phương án gọt hạ núi Một ở Quy Nhơn
     mentions:
     - place: núi Một
@@ -557,7 +557,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Bé gái 1 tuổi tử vong sau khi bị thương ở cơ sở giữ trẻ tại Gia Lai
     mentions:
     - place: xã Đak Đoa
@@ -572,7 +572,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Quân khu 7 quy tập 1.795 hài cốt liệt sĩ
     mentions: []
     status: info
@@ -584,7 +584,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Triệt xóa đường dây livestream khiêu dâm
     mentions: []
     status: info
@@ -596,7 +596,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: TP.HCM mở 2 cổng trực tuyến ưu đãi mua sắm cuối năm
     mentions: []
     status: ongoing
@@ -608,7 +608,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Xác minh clip nữ sinh đánh nhau ở bãi đất trống trên đường Bộ Đội An Điền
     mentions:
     - place: đường Bộ Đội An Điền
@@ -623,7 +623,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Sẽ tăng mức phạt vi phạm về nghiệm thu PCCC
     mentions: []
     status: planned
@@ -635,7 +635,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Hà Tĩnh đấu giá thành công 15 lô đất
     mentions: []
     status: info
@@ -647,7 +647,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Vườn quốc gia Cát Tiên về Đồng Nai quản lý
     mentions: []
     status: info

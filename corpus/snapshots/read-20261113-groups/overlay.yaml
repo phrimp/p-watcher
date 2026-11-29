@@ -1,0 +1,13 @@
+# Groups fixture (docs/specs/categories.md, slices K.7 and K.8): rows loaded on top of the
+# base snapshot, in the same transaction and shifted with it, so their times read as at the
+# base's capture. It stands in for the read-model snapshot the backfill (slice K.5) is to
+# give, until that is captured:
+# - categories.jsonl: the list K.1's publisher writes from config/categories.yaml (the
+#   published groups, in the file's order);
+# - four invented listing and what's-on stories, scrubbed as the publisher leaves them
+#   (community sources: no title, no label; a phone only as `[số điện thoại]`):
+#   9001 classified/rental at Chợ Bà Chiểu, 9002 classified/job city-wide, 9003
+#   whats_on/event at Bảo tàng Mỹ thuật, 9004 classified/for_sale at Ga Metro Bến Thành
+#   (a place story 223, news, also has).
+# No story changes: tests add their own.
+base: read-20261113

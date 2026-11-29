@@ -1,5 +1,6 @@
 //! The quality gate (pipeline spec, "Quality gate"): a normalized item is accepted with a
-//! score, or quarantined with reason codes.
+//! score, accepted as flagged (a spam pattern matched: the item is filed under the pattern's
+//! `flagged/*` category, and goes no further), or quarantined with reason codes.
 //!
 //! Reasons:
 //! - `empty`: no words at all (emoji or hashtags only); `too_short`: fewer than
@@ -7,15 +8,22 @@
 //! - `stale`, `future_time`: the normalizer's time flags.
 //! - `ad`: at least `ad.min_signals` different ad signals (a phone number, sale words,
 //!   shorthand prices, contact words, listing details, sales pitch, hiring).
-//! - `spam`: any spam pattern.
 //! - `out_of_scope`: the source's scope is national (sources.yaml) and the item shows no
 //!   hint of the city: no scope-hint pattern, and no ward, commune or old district of the
 //!   city among the normalizer's administrative names (which count only when the text
 //!   names no other province or city: the same names exist elsewhere).
 //!
+//! Flagged: an item that matches a spam pattern and has none of the reasons above but `ad`
+//! (a spam item often shows ad signals; the pattern settles it). The first matching
+//! pattern, in the file's order, gives the category. An item that fails another check stays
+//! quarantined for it, and nothing of it is kept beyond its verdict.
+//!
 //! An accepted item's score is 1 minus 0.25 per ad signal it shows (at most one, or it
-//! would be an ad). Settings come from `config/quality.yaml`; the version carries a hash of
-//! the parsed settings.
+//! would be an ad; a flagged one may show more). With `ad.quarantine: false` (once
+//! `understand/5` passes its eval) `ad` is no reason and signals lower no score: they are
+//! kept in the verdict and go to understanding as a hint. Settings come from `config/quality.yaml`,
+//! whose spam categories are checked against the category list (`categories.yaml` next to
+//! it) when it loads; the version carries a hash of the parsed settings.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -27,7 +35,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 
-pub const CODE_VERSION: &str = "gate-1";
+/// 2: spam patterns flag instead of quarantining (categories slice K.2).
+pub const CODE_VERSION: &str = "gate-2";
 const SIGNAL_PENALTY: f64 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,7 +46,6 @@ pub enum Reason {
     Empty,
     FutureTime,
     OutOfScope,
-    Spam,
     Stale,
     TooShort,
 }
@@ -49,7 +57,6 @@ impl Reason {
             Reason::Empty => "empty",
             Reason::FutureTime => "future_time",
             Reason::OutOfScope => "out_of_scope",
-            Reason::Spam => "spam",
             Reason::Stale => "stale",
             Reason::TooShort => "too_short",
         }
@@ -82,7 +89,12 @@ pub struct GateInput<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
+    /// Accepted, as an ordinary item or (with a `category`) as flagged.
     pub accepted: bool,
+    /// Flagged: the `flagged/*` category of the first spam pattern matched…
+    pub category: Option<String>,
+    /// …and that pattern's name.
+    pub spam_pattern: Option<String>,
     /// 0–1, accepted items only.
     pub score: Option<f64>,
     pub reasons: BTreeSet<Reason>,
@@ -104,7 +116,7 @@ struct ConfigFile {
     version: u32,
     min_words: usize,
     ad: AdConfig,
-    spam: Vec<Named>,
+    spam: Vec<SpamEntry>,
     scope_hints: Vec<String>,
     elsewhere_hints: Vec<String>,
 }
@@ -114,7 +126,23 @@ struct ConfigFile {
 struct AdConfig {
     min_signals: usize,
     phone_is_signal: bool,
+    /// Whether `min_signals` signals quarantine the item as `ad` (left out: yes). Switched
+    /// off once `understand/5` passes its eval (categories spec, "Quality gate"); then the
+    /// signals only go to understanding as a hint and lower no score. Not hashed while it
+    /// is left at its default, so the gate's version is unchanged by its arrival.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    quarantine: bool,
     signals: Vec<Named>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+// serde's skip_serializing_if takes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_yes(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -122,6 +150,15 @@ struct AdConfig {
 struct Named {
     name: String,
     pattern: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SpamEntry {
+    name: String,
+    pattern: String,
+    /// A `flagged/*` category of the list.
+    category: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -147,8 +184,10 @@ pub struct Gate {
     min_words: usize,
     min_signals: usize,
     phone_is_signal: bool,
+    ad_quarantines: bool,
     signals: Vec<(String, Regex)>,
-    spam: Vec<(String, Regex)>,
+    /// (name, pattern, category), in the file's order.
+    spam: Vec<(String, Regex, String)>,
     scope_hints: Vec<Regex>,
     elsewhere_hints: Vec<Regex>,
     version: String,
@@ -184,15 +223,39 @@ impl Gate {
             });
         }
         let mut names = BTreeSet::new();
-        for named in file.ad.signals.iter().chain(&file.spam) {
-            if named.name.trim().is_empty() || named.name == "phone" || !names.insert(named.name.clone()) {
+        let all_names = file
+            .ad
+            .signals
+            .iter()
+            .map(|n| &n.name)
+            .chain(file.spam.iter().map(|s| &s.name));
+        for name in all_names {
+            if name.trim().is_empty() || name == "phone" || !names.insert(name.clone()) {
                 return Err(ConfigError::Invalid {
                     path,
                     problem: format!(
-                        "signal and spam names must be unique, non-empty and not 'phone': {:?}",
-                        named.name
+                        "signal and spam names must be unique, non-empty and not 'phone': {name:?}"
                     ),
                 });
+            }
+        }
+        if !file.spam.is_empty() {
+            let list = spam_categories(&path)?;
+            for entry in &file.spam {
+                let problem = match crate::categories::check_id(&entry.category) {
+                    Err(problem) => Some(problem),
+                    Ok(crate::categories::Group::Flagged) if !list.contains(&entry.category) => {
+                        Some(format!("{:?} is not in the category list", entry.category))
+                    }
+                    Ok(crate::categories::Group::Flagged) => None,
+                    Ok(_) => Some(format!("{:?} is not a flagged/* category", entry.category)),
+                };
+                if let Some(problem) = problem {
+                    return Err(ConfigError::Invalid {
+                        path,
+                        problem: format!("spam pattern {:?}: category {problem}", entry.name),
+                    });
+                }
             }
         }
         let compile = |pattern: &str| {
@@ -211,7 +274,7 @@ impl Gate {
         let spam = file
             .spam
             .iter()
-            .map(|n| Ok((n.name.clone(), compile(&n.pattern)?)))
+            .map(|s| Ok((s.name.clone(), compile(&s.pattern)?, s.category.clone())))
             .collect::<Result<Vec<_>, ConfigError>>()?;
         let scope_hints = file
             .scope_hints
@@ -228,6 +291,7 @@ impl Gate {
             min_words: file.min_words,
             min_signals: file.ad.min_signals,
             phone_is_signal: file.ad.phone_is_signal,
+            ad_quarantines: file.ad.quarantine,
             signals,
             spam,
             scope_hints,
@@ -238,6 +302,28 @@ impl Gate {
 
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The ad signals of an item's folded text and normalizer flags, sorted (as
+    /// [`Gate::assess`] finds them).
+    pub fn ad_signals(&self, folded_text: &str, flags: &[String]) -> Vec<String> {
+        let mut ad_signals: Vec<String> = self
+            .signals
+            .iter()
+            .filter(|(_, p)| p.is_match(folded_text))
+            .map(|(n, _)| n.clone())
+            .collect();
+        if self.phone_is_signal && flags.iter().any(|f| f == "phone_number") {
+            ad_signals.push("phone".to_string());
+        }
+        ad_signals.sort();
+        ad_signals
+    }
+
+    /// Whether ad signals quarantine an item (`ad.quarantine`): the categories backfill
+    /// (K.5) runs only once they don't.
+    pub fn quarantines_ads(&self) -> bool {
+        self.ad_quarantines
     }
 
     pub fn assess(&self, input: &GateInput<'_>) -> Verdict {
@@ -259,30 +345,15 @@ impl Gate {
             reasons.insert(Reason::FutureTime);
         }
 
-        let mut ad_signals: Vec<String> = self
-            .signals
-            .iter()
-            .filter(|(_, p)| p.is_match(folded))
-            .map(|(n, _)| n.clone())
-            .collect();
-        if self.phone_is_signal && has_flag("phone_number") {
-            ad_signals.push("phone".to_string());
-        }
-        ad_signals.sort();
-        if ad_signals.len() >= self.min_signals {
+        let ad_signals = self.ad_signals(folded, input.flags);
+        if self.ad_quarantines && ad_signals.len() >= self.min_signals {
             reasons.insert(Reason::Ad);
         }
 
-        let mut spam: Vec<String> = self
-            .spam
-            .iter()
-            .filter(|(_, p)| p.is_match(folded))
-            .map(|(n, _)| n.clone())
-            .collect();
+        let matched: Vec<&(String, Regex, String)> =
+            self.spam.iter().filter(|(_, p, _)| p.is_match(folded)).collect();
+        let mut spam: Vec<String> = matched.iter().map(|(n, _, _)| n.clone()).collect();
         spam.sort();
-        if !spam.is_empty() {
-            reasons.insert(Reason::Spam);
-        }
 
         // A ward or commune name counts as a city hint only when the text names no other
         // province or city: the same names exist elsewhere (phường Phú Lợi in Cần Thơ).
@@ -294,14 +365,55 @@ impl Gate {
             reasons.insert(Reason::OutOfScope);
         }
 
+        // A spam pattern settles an item that fails no other check: ad signals don't count.
+        let (category, spam_pattern) = match matched.first() {
+            Some((name, _, category)) if reasons.iter().all(|r| *r == Reason::Ad) => {
+                reasons.clear();
+                (Some(category.clone()), Some(name.clone()))
+            }
+            _ => (None, None),
+        };
         let accepted = reasons.is_empty();
-        let score = accepted.then(|| (1.0 - SIGNAL_PENALTY * ad_signals.len() as f64).clamp(0.0, 1.0));
+        // With ad no longer a quarantine reason, a signal no longer lowers the score either.
+        let penalty = if self.ad_quarantines { SIGNAL_PENALTY } else { 0.0 };
+        let score = accepted.then(|| (1.0 - penalty * ad_signals.len() as f64).clamp(0.0, 1.0));
         Verdict {
             accepted,
+            category,
+            spam_pattern,
             score,
             reasons,
             ad_signals,
             spam,
         }
     }
+}
+
+/// A warning when the gate lets ads through (`ad.quarantine: false`) to an understand
+/// prompt that can't file them (one that doesn't list the categories: `understand/4` or
+/// older), so they land in news. `None` when the pair is sound, or the LLM is off (ads then
+/// go to a person). The order is: `prompt: '5'` in llm.yaml first, then the gate's switch.
+pub fn ad_switch_warning(gate: &Gate, llm: Option<&crate::llm::LlmState>) -> Option<String> {
+    match llm {
+        Some(crate::llm::LlmState::On(settings))
+            if !gate.quarantines_ads() && !settings.lists_categories() =>
+        {
+            Some(format!(
+                "quality.yaml lets ads through (ad.quarantine: false) but llm.yaml asks {}, which can't file them outside news: set tasks.understand.prompt: '5' (or put ad.quarantine back to true)",
+                settings.understand_version()
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The category ids of `categories.yaml` next to the gate's file, which spam categories must
+/// be among.
+fn spam_categories(path: &Path) -> Result<Vec<String>, ConfigError> {
+    let list_path = path.parent().unwrap_or(Path::new(".")).join("categories.yaml");
+    let list = crate::categories::Categories::from_file(&list_path).map_err(|err| ConfigError::Invalid {
+        path: path.to_path_buf(),
+        problem: format!("spam categories can't be checked: {err}"),
+    })?;
+    Ok(list.all().iter().map(|c| c.id.clone()).collect())
 }

@@ -11,6 +11,7 @@
 # - mentions that place a story (outcome place, not a reference): item, role, place
 # - places those mentions name: kind, point, radius, name, address
 # - hot areas and story changes, whole (cells, heat, times; story ids and kinds)
+# - the published category list (pipeline.categories, behind read.categories_v1), whole
 # Raw posts never leave: the loader stands in minimal inbox rows for the foreign keys, and
 # fills the columns left out with neutral values. Everything is read in one repeatable-read
 # transaction, so the counts in snapshot.yaml match the rows.
@@ -58,6 +59,8 @@ SELECT row_to_json(t)::text FROM (
 SELECT row_to_json(t)::text FROM (SELECT * FROM pipeline.hot_areas ORDER BY cell_lat, cell_lon) t;
 \echo @@story_changes
 SELECT row_to_json(t)::text FROM (SELECT * FROM pipeline.story_changes ORDER BY id) t;
+\echo @@categories
+SELECT row_to_json(t)::text FROM (SELECT * FROM pipeline.categories ORDER BY position, id) t;
 COMMIT;
 SQL
 

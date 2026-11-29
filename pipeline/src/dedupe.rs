@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 
-pub const CODE_VERSION: &str = "dedupe-1";
+/// `dedupe-2` (slice K.4): a listing's or event's window runs from its latest repost; a
+/// replayed item that becomes a copy leaves its story; its original's story counts reposts.
+pub const CODE_VERSION: &str = "dedupe-2";
 pub const MINHASHES: usize = 64;
 pub const BANDS: usize = 16;
 const ROWS_PER_BAND: usize = MINHASHES / BANDS;

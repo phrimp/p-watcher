@@ -174,6 +174,7 @@ async fn each_republished_article_is_linked_to_its_first_copy_and_goes_no_furthe
         since: clock.now_minus(Duration::days(30)),
         until: None,
         reason: "dedupe settings check",
+        selection: None,
     };
     replay(&pipeline, &db.pipeline, &all, &clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();

@@ -9,6 +9,7 @@ mod common;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use common::given::*;
 use common::{TestDb, scratch_config};
+use observe_pipeline::clock::Clock;
 use regex::Regex;
 
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
@@ -60,6 +61,10 @@ async fn scene(db: &TestDb) -> Vec<i64> {
         },
         Given {
             status: "info",
+            // An LLM summary that echoes the contact tokens it was shown.
+            summary: Some(
+                "Sáp nhập Trung tâm Y tế khu vực Phú Mỹ, hỏi đáp qua [số điện thoại 1] hoặc [email 2]",
+            ),
             ..Given::public(GOLDEN, PHU_MY_TT, "notice", NO_PLACE)
         },
     ];
@@ -82,7 +87,7 @@ async fn live_stories_show_scrubbed_summaries_places_links_and_the_city_feed() {
 
     assert_eq!(
         (an_phu.category.as_str(), an_phu.state.as_str()),
-        ("infrastructure", "emerging")
+        ("news/infrastructure", "emerging")
     );
     assert_eq!(
         an_phu.places,
@@ -106,6 +111,19 @@ async fn live_stories_show_scrubbed_summaries_places_links_and_the_city_feed() {
         "Sáp nhập Trung tâm Y tế khu vực Phú Mỹ, liên hệ [số điện thoại], [email] hoặc xe [biển số]"
     );
     assert_eq!(phu_my.links[1]["title"], PHU_MY_TITLE);
+    // A summary's numbered tokens are published as plain placeholders.
+    let echoed: String = sqlx::query_scalar(
+        "SELECT summary FROM pipeline.published_items p JOIN ingest.raw_items r ON r.id = p.raw_item_id
+          WHERE r.url LIKE '%' || $1",
+    )
+    .bind(PHU_MY_TT)
+    .fetch_one(&db.admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        echoed,
+        "Sáp nhập Trung tâm Y tế khu vực Phú Mỹ, hỏi đáp qua [số điện thoại] hoặc [email]"
+    );
     assert_eq!(phu_my.links[1]["label"], "Thanh Niên");
     assert_eq!(phu_my.links[0]["label"], "Tuổi Trẻ");
     let feed: Vec<i64> =
@@ -127,8 +145,12 @@ async fn live_stories_show_scrubbed_summaries_places_links_and_the_city_feed() {
     assert_eq!(
         places,
         [
-            ("places:an-phu".to_string(), 1, "infrastructure".to_string()),
-            ("places:kha-van-can".to_string(), 1, "infrastructure".to_string()),
+            ("places:an-phu".to_string(), 1, "news/infrastructure".to_string()),
+            (
+                "places:kha-van-can".to_string(),
+                1,
+                "news/infrastructure".to_string()
+            ),
         ]
     );
 
@@ -178,6 +200,7 @@ async fn story_changes_record_new_updated_and_expired_stories() {
         since: common::soak_now() - Duration::days(30),
         until: None,
         reason: "test",
+        selection: None,
     };
     let clock = soak_clock();
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
@@ -267,6 +290,7 @@ async fn the_server_role_reads_the_views_and_nothing_else() {
         "read.live_places_v1",
         "read.hot_areas_v1",
         "read.story_changes_v1",
+        "read.categories_v1",
     ] {
         sqlx::query(&format!("SELECT * FROM {view}"))
             .fetch_all(&db.reader)
@@ -276,7 +300,10 @@ async fn the_server_role_reads_the_views_and_nothing_else() {
     for table in [
         "pipeline.published_items",
         "pipeline.items_published_v0",
+        "pipeline.categories",
         "ingest.raw_items",
+        "private.item_people",
+        "private.item_contacts",
     ] {
         let denied = sqlx::query(&format!("SELECT * FROM {table}"))
             .fetch_all(&db.reader)
@@ -401,4 +428,471 @@ async fn phones_and_plates_from_real_ads_and_posts_never_reach_the_views() {
     for row in &everything {
         assert!(!personal().is_match(row), "personal data published: {row}");
     }
+}
+
+/// The category list as the server reads it, in the list's order: id, group, labels,
+/// colour, shown by default.
+async fn published_categories(db: &TestDb) -> Vec<(String, String, String, String, String, bool)> {
+    sqlx::query_as(
+        r#"SELECT id, "group", label_vi, label_en, colour, shown_by_default FROM read.categories_v1
+            ORDER BY position"#,
+    )
+    .fetch_all(&db.reader)
+    .await
+    .unwrap()
+}
+
+fn category_row(
+    id: &str,
+    group: &str,
+    vi: &str,
+    en: &str,
+    colour: &str,
+    shown: bool,
+) -> (String, String, String, String, String, bool) {
+    (
+        id.into(),
+        group.into(),
+        vi.into(),
+        en.into(),
+        colour.into(),
+        shown,
+    )
+}
+
+/// The spec's starting categories (docs/specs/categories.md), but `flagged`'s, which are
+/// never published.
+const PUBLISHED: [&str; 15] = [
+    "news/traffic",
+    "news/weather",
+    "news/utilities",
+    "news/incident",
+    "news/notice",
+    "news/infrastructure",
+    "news/community",
+    "news/other",
+    "whats_on/event",
+    "whats_on/other",
+    "classified/rental",
+    "classified/job",
+    "classified/for_sale",
+    "classified/service",
+    "classified/other",
+];
+
+#[tokio::test]
+async fn the_category_list_is_published_with_labels_colours_and_groups() {
+    let db = TestDb::new().await;
+    scene(&db).await;
+
+    let published = published_categories(&db).await;
+    let ids: Vec<&str> = published.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(ids, PUBLISHED);
+    // News: the website's labels and pin colours of before the groups; shown by default.
+    assert_eq!(
+        published[0],
+        category_row("news/traffic", "news", "Giao thông", "Traffic", "#dc2626", true)
+    );
+    assert_eq!(
+        published[2],
+        category_row(
+            "news/utilities",
+            "news",
+            "Điện nước",
+            "Power & water",
+            "#d97706",
+            true
+        )
+    );
+    // Listings: hidden until a user turns their group on.
+    assert_eq!(
+        published[10],
+        category_row(
+            "classified/rental",
+            "classified",
+            "Cho thuê",
+            "For rent",
+            "#0891b2",
+            false
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_edit_removing_a_category_in_use_is_refused_and_the_last_list_stays_published() {
+    let db = TestDb::new().await;
+    let config = scratch_config("categories");
+    let clock = soak_clock();
+    let pipeline = pipeline(&config);
+    assemble(
+        &db,
+        &clock,
+        &pipeline,
+        &[Given::public(GOLDEN, AN_PHU_POSTS[6], "infrastructure", AN_PHU)],
+    )
+    .await;
+    let yaml = config.join("categories.yaml");
+    let original = std::fs::read_to_string(&yaml).unwrap();
+    let without = |text: &str, id: &str| -> String {
+        text.lines()
+            .filter(|line| !line.contains(&format!("id: {id},")))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    };
+    let republish = |reason: &'static str| {
+        let range = observe_pipeline::replay::ReplayRange {
+            stage: "publish",
+            source_id: None,
+            since: clock.now() - Duration::days(365),
+            until: None,
+            reason,
+            selection: None,
+        };
+        let (pipeline, db, clock) = (&pipeline, &db, &clock);
+        async move {
+            observe_pipeline::replay::replay(pipeline, &db.pipeline, &range, clock)
+                .await
+                .unwrap();
+            pipeline.run_until_idle(&db.pipeline, clock).await.unwrap();
+        }
+    };
+
+    // A category nothing uses goes: the running pipeline takes the edit within a minute,
+    // and the next item published publishes the list.
+    let fewer = without(&original, "classified/service");
+    std::fs::write(&yaml, &fewer).unwrap();
+    clock.advance(Duration::minutes(2));
+    republish("categories edited").await;
+    let before: Vec<_> = PUBLISHED
+        .iter()
+        .copied()
+        .filter(|id| *id != "classified/service")
+        .collect();
+    let published = published_categories(&db).await;
+    assert_eq!(published.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), before);
+
+    // Removing news/infrastructure, which the An Phú story and its understanding use, is
+    // refused, with the rest of that edit: the last valid list stays.
+    std::fs::write(
+        &yaml,
+        without(&fewer, "news/infrastructure")
+            .replace("label_vi: Giao thông,", "label_vi: Giao thông đô thị,"),
+    )
+    .unwrap();
+    clock.advance(Duration::minutes(2));
+    republish("categories edited again").await;
+    assert_eq!(published_categories(&db).await, published);
+}
+
+#[tokio::test]
+async fn the_category_list_is_published_when_the_publisher_starts_before_any_item() {
+    let db = TestDb::new().await;
+    let pipeline = observe_pipeline::Pipeline::with_config(&scratch_config("no-items")).unwrap();
+
+    // No item anywhere: the workers find nothing to do.
+    pipeline
+        .run_until_idle(&db.pipeline, &soak_clock())
+        .await
+        .unwrap();
+
+    let published = published_categories(&db).await;
+    assert_eq!(
+        published.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(),
+        PUBLISHED
+    );
+}
+
+/// Writes the config's categories.yaml without the category `id`.
+fn remove_category(config: &std::path::Path, id: &str) {
+    let yaml = config.join("categories.yaml");
+    let text: String = std::fs::read_to_string(&yaml)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.contains(&format!("id: {id},")))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&yaml, text).unwrap();
+}
+
+#[tokio::test]
+async fn a_category_an_open_question_suggests_cannot_leave_the_list() {
+    let db = TestDb::new().await;
+    let config = scratch_config("suggested");
+    let clock = soak_clock();
+    let pipeline = pipeline(&config);
+    let ids = assemble(
+        &db,
+        &clock,
+        &pipeline,
+        &[Given::public(GOLDEN, AN_PHU_POSTS[6], "infrastructure", AN_PHU)],
+    )
+    .await;
+    // An open understand question whose LLM suggestion files an item as an event.
+    sqlx::query(
+        "INSERT INTO pipeline.review_queue (task, raw_item_id, signature, input, reason, suggestion, created_at)
+         VALUES ('understand', $1, 'sig', '{}', 'unsure', '{\"category\": \"whats_on/event\"}', now())",
+    )
+    .bind(ids[0])
+    .execute(&db.admin)
+    .await
+    .unwrap();
+
+    remove_category(&config, "whats_on/event");
+    clock.advance(Duration::minutes(2));
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    let ids: Vec<String> = published_categories(&db).await.into_iter().map(|c| c.0).collect();
+    assert_eq!(ids, PUBLISHED);
+}
+
+#[tokio::test]
+async fn a_failed_check_of_the_categories_in_use_fails_no_item_and_keeps_the_list() {
+    let db = TestDb::new().await;
+    let config = scratch_config("check-fails");
+    let clock = soak_clock();
+    let pipeline = pipeline(&config);
+    let ids = assemble(
+        &db,
+        &clock,
+        &pipeline,
+        &[Given::public(GOLDEN, AN_PHU_POSTS[6], "infrastructure", AN_PHU)],
+    )
+    .await;
+    // The check can't read the examples (a broken grant, say): it fails.
+    sqlx::query("REVOKE SELECT ON pipeline.examples FROM pipeline_writer")
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    remove_category(&config, "classified/service");
+    clock.advance(Duration::minutes(2));
+    let range = observe_pipeline::replay::ReplayRange {
+        stage: "publish",
+        source_id: None,
+        since: clock.now() - Duration::days(365),
+        until: None,
+        reason: "publish again",
+        selection: None,
+    };
+    observe_pipeline::replay::replay(&pipeline, &db.pipeline, &range, &clock)
+        .await
+        .unwrap();
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    // The item went on; the list stays as it was until the check can run.
+    assert_eq!(item_state(&db, ids[0]).await, "published");
+    let ids: Vec<String> = published_categories(&db).await.into_iter().map(|c| c.0).collect();
+    assert_eq!(ids, PUBLISHED);
+
+    // Fixed: the check runs again a minute later, and the edit is taken.
+    sqlx::query("GRANT SELECT ON pipeline.examples TO pipeline_writer")
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    clock.advance(Duration::minutes(2));
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    let ids: Vec<String> = published_categories(&db).await.into_iter().map(|c| c.0).collect();
+    assert_eq!(ids.len(), PUBLISHED.len() - 1);
+    assert!(!ids.contains(&"classified/service".to_string()));
+}
+
+#[tokio::test]
+async fn an_item_flagged_on_a_replay_leaves_its_story_and_a_story_left_empty_is_removed() {
+    let db = TestDb::new().await;
+    let ids = scene(&db).await;
+    let (kha_van_can_post, an_phu_first, an_phu_second) = (ids[0], ids[1], ids[2]);
+    let live = live_stories(&db, at(5, 13)).await;
+    let (kha_van_can, an_phu) = (live[0].story_id, live[1].story_id);
+
+    // An operator adds spam patterns that happen to match the first An Phú post (the
+    // story's earliest) and the Kha Vạn Cân post; only those two go through the gate again.
+    let config = scratch_config("flag-on-replay");
+    let quality = config.join("quality.yaml");
+    let text = std::fs::read_to_string(&quality).unwrap();
+    std::fs::write(
+        &quality,
+        text.replace(
+            "spam:\n",
+            "spam:\n  - name: test_one\n    pattern: '\\btang toc thi cong\\b'\n    category: flagged/spam\n  \
+             - name: test_two\n    pattern: '\\bkha van can\\b'\n    category: flagged/spam\n",
+        )
+        .replace("scope_hints:\n", "scope_hints:\n  - '\\ban phu\\b'\n"),
+    )
+    .unwrap();
+    let mut pipeline = observe_pipeline::Pipeline::with_config(&config).unwrap();
+    for (name, from, to) in [
+        (
+            "dedupe",
+            observe_pipeline::State::Accepted,
+            observe_pipeline::State::Canonical,
+        ),
+        (
+            "understand",
+            observe_pipeline::State::Canonical,
+            observe_pipeline::State::Understood,
+        ),
+        (
+            "resolve",
+            observe_pipeline::State::Understood,
+            observe_pipeline::State::Resolved,
+        ),
+    ] {
+        pipeline = pipeline
+            .replace(std::sync::Arc::new(observe_pipeline::stages::PassThrough::new(
+                name, from, to,
+            )))
+            .unwrap();
+    }
+    // The An Phú post as if it weren't published yet (only assembled into the story): its
+    // story still changes when it leaves.
+    sqlx::query("DELETE FROM pipeline.published_items WHERE raw_item_id = $1")
+        .bind(an_phu_first)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE pipeline.item_states SET state = 'normalized' WHERE raw_item_id = ANY($1)")
+        .bind([an_phu_first, kha_van_can_post])
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    let clock = soak_clock();
+    clock.advance(Duration::hours(1));
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    assert_eq!(item_state(&db, an_phu_first).await, "flagged");
+    assert_eq!(item_state(&db, kha_van_can_post).await, "flagged");
+    // The An Phú story is the second post's now: its category and summary, one link.
+    let live = live_stories(&db, at(5, 13)).await;
+    let ids_live: Vec<i64> = live.iter().map(|s| s.story_id).collect();
+    assert!(!ids_live.contains(&kha_van_can), "{ids_live:?}");
+    let an_phu_now = live.iter().find(|s| s.story_id == an_phu).unwrap();
+    assert_eq!(
+        (an_phu_now.category.as_str(), an_phu_now.summary.as_str()),
+        ("news/infrastructure", "Tóm tắt tin 1609019194570853")
+    );
+    assert_eq!(an_phu_now.links.as_array().unwrap().len(), 1);
+    assert_eq!(stories_of(&db, &[an_phu_second]).await, [Some(an_phu)]);
+    for id in [an_phu_first, kha_van_can_post] {
+        let published = db
+            .count(&format!(
+                "SELECT count(*) FROM pipeline.published_items WHERE raw_item_id = {id}"
+            ))
+            .await;
+        assert_eq!(published, 0);
+    }
+    // Clients syncing since the replay hear of both.
+    let changes: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT story_id, kind FROM pipeline.story_changes WHERE changed_at > $1 ORDER BY story_id",
+    )
+    .bind(common::soak_now())
+    .fetch_all(&db.admin)
+    .await
+    .unwrap();
+    let mut want = vec![
+        (kha_van_can, "removed".to_string()),
+        (an_phu, "updated".to_string()),
+    ];
+    want.sort();
+    assert_eq!(changes, want);
+}
+
+#[tokio::test]
+async fn an_understanding_of_a_group_never_published_is_neither_assembled_nor_published() {
+    let db = TestDb::new().await;
+    let clock = soak_clock();
+    let config = scratch_config("never-published");
+    // Real posts with a stored flagged understanding (as a reviewer or rule might have
+    // given before understand/5), through the real assembler…
+    let ids = assemble(
+        &db,
+        &clock,
+        &pipeline(&config),
+        &[
+            Given::public(GOLDEN, AN_PHU_POSTS[6], "flagged/scam", AN_PHU),
+            Given::public(GOLDEN, AN_PHU_POSTS[7], "flagged/spam", AN_PHU),
+        ],
+    )
+    .await;
+    // …and the second one handed to the publisher as if assembled.
+    sqlx::query(
+        "UPDATE pipeline.item_states SET state = 'assembled', last_error = NULL, retry_at = NULL, attempts = 0 WHERE raw_item_id = $1",
+    )
+    .bind(ids[1])
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    let publish_only = pipeline(&config)
+        .replace(std::sync::Arc::new(observe_pipeline::stages::PassThrough::new(
+            "assemble",
+            observe_pipeline::State::Resolved,
+            observe_pipeline::State::Assembled,
+        )))
+        .unwrap();
+    publish_only.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    let (assembled, published) = (vec![ids[0]], vec![ids[1]]);
+
+    for (id, stage) in [(assembled[0], "resolved"), (published[0], "assembled")] {
+        let (state, error): (String, Option<String>) =
+            sqlx::query_as("SELECT state, last_error FROM pipeline.item_states WHERE raw_item_id = $1")
+                .bind(id)
+                .fetch_one(&db.admin)
+                .await
+                .unwrap();
+        assert!(
+            (state.as_str() == stage || state == "dead")
+                && error.as_deref().unwrap_or_default().contains("never published"),
+            "{id}: {state} {error:?}"
+        );
+    }
+    assert_eq!(db.count("SELECT count(*) FROM pipeline.story_items").await, 0);
+    assert_eq!(db.count("SELECT count(*) FROM pipeline.published_items").await, 0);
+    assert_eq!(db.count("SELECT count(*) FROM pipeline.stories").await, 0);
+}
+
+#[tokio::test]
+async fn a_listings_published_summary_has_no_link_or_handle_while_news_keeps_its_own() {
+    // understand/5's check refuses such a summary; this is the publisher's second line of
+    // defence, on summaries stored as given (a person's or rule's, or from before the check).
+    let db = TestDb::new().await;
+    let items = [
+        Given {
+            status: "info",
+            summary: Some(
+                "Phòng trọ có máy lạnh cho thuê ở phường Bình Thạnh, xem https://example.vn/phong-tro hoặc zalo.me/phongtrolan, nhắn @phongtro_lan, gọi 0900 000 041",
+            ),
+            ..Given::public(GOLDEN, PHU_MY_TN, "classified/rental", NO_PLACE)
+        },
+        Given {
+            status: "info",
+            summary: Some("Sáp nhập Trung tâm Y tế khu vực Phú Mỹ, chi tiết tại https://example.vn/sap-nhap"),
+            ..Given::public(GOLDEN, PHU_MY_TT, "notice", NO_PLACE)
+        },
+    ];
+    let ids = assemble(
+        &db,
+        &soak_clock(),
+        &pipeline(&scratch_config("listing-scrub")),
+        &items,
+    )
+    .await;
+
+    let summary = |id: i64| {
+        let pool = db.admin.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT summary FROM pipeline.published_items WHERE raw_item_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        summary(ids[0]).await,
+        "Phòng trọ có máy lạnh cho thuê ở phường Bình Thạnh, xem hoặc, nhắn, gọi [số điện thoại]"
+    );
+    assert_eq!(
+        summary(ids[1]).await,
+        "Sáp nhập Trung tâm Y tế khu vực Phú Mỹ, chi tiết tại https://example.vn/sap-nhap"
+    );
 }

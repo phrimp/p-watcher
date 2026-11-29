@@ -15,6 +15,8 @@ host apart from Docker, Compose and `make`.
 | `docs/specs/ingestion.md` | sources → inbox |
 | `docs/specs/pipeline.md` | inbox → read model |
 | `docs/specs/pipeline-rust.md` | how the pipeline is built in Rust (`pipeline/`) |
+| `docs/specs/categories.md` | groups and categories; people data in the private schema |
+| `docs/specs/facebook-anonymous.md` | addendum to ingestion: Facebook read logged out first, accounts as fallback |
 | `docs/specs/implementation-plan.md` | build order and exit criteria |
 | `GLOSSARY.md` | the project's terms |
 
@@ -23,11 +25,20 @@ host apart from Docker, Compose and `make`.
 You need Docker with Compose, `make`, and this repo. Then:
 
 ```sh
-mkdir -p secrets/facebook secrets/threads   # needed by `make cron` and `make ops`, even if empty
+mkdir -p secrets/facebook secrets/threads secrets/facebook_anon   # needed by `make cron` and `make ops`, even if empty
 make test                   # the whole suite, in a throwaway stack
 make up                     # the dev stack: database, migrations, login users, backups
 make ops CMD=observe-status
 ```
+
+`make up`, `make cron` and `make ops` create these folders when they're missing.
+
+**Upgrading an existing deployment to the Facebook anonymous mode** (`docs/specs/facebook-anonymous.md`):
+`ingest-cron` and `ops` now also mount `secrets/facebook_anon/` (or `OBSERVE_FACEBOOK_ANON_SECRETS_DIR`),
+and the mount fails when the folder is missing. Create it before restarting
+(`mkdir -p secrets/facebook_anon`, which the make targets above do), apply the new migration
+(`make db-migrate`), then put `{"egress": "direct"}` in `secrets/facebook_anon/egress-default.json`
+and register it (table below). Until it is registered, Facebook pages read with accounts as before.
 
 Tests and the dev stack need nothing else. To go further, provide:
 
@@ -38,8 +49,11 @@ Tests and the dev stack need nothing else. To go further, provide:
   as "skipped (no account)" until one is registered.
 - **Production database passwords:** `make up` uses the dev passwords in `db/dev-secrets/`.
   The base stack (`make up STACK=base`) instead reads `postgres_password` (URL-safe),
-  `observe_ingest_password`, `observe_pipeline_password` and `observe_server_password` from
-  `secrets/db/`, or from `OBSERVE_DB_SECRETS_DIR`.
+  `observe_ingest_password`, `observe_pipeline_password`, `observe_server_password` and
+  `observe_admin_password` from `secrets/db/`, or from `OBSERVE_DB_SECRETS_DIR`.
+  `observe_admin` is the one login that reads the people data (the `private` schema:
+  names and contacts of classified and flagged items); give its password to as few people
+  as possible.
 
 `secrets/`, `.env` and `corpus-local/` are git-ignored and never go into images. Compose
 sets each service's environment, so no part reads a `.env` for settings or database URLs.
@@ -65,6 +79,7 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 | `make ops CMD="observe-replay --source ID --since 2026-11-01"` | re-parse stored payloads; refused while that source's job runs |
 | `make ops CMD="observe-register-account --label NAME --credentials /secrets/facebook/NAME.json --hourly-budget 40"` | add an account from a cookie file in `secrets/facebook/`; run it again after replacing expired cookies to revive a dead account |
 | `make ops CMD="observe-register-account --platform threads --label egress-default --credentials /secrets/threads/egress-default.json --hourly-budget 60 --fallback-budget 30"` | the Threads egress identity, needed before any Threads source runs: `secrets/threads/egress-default.json` holds `{"egress": "direct"}`; every Threads source shares its hourly budget, and a block pauses them all |
+| `make ops CMD="observe-register-account --platform facebook_anon --label egress-default --credentials /secrets/facebook_anon/egress-default.json --hourly-budget 30"` | the Facebook egress identity (`docs/specs/facebook-anonymous.md`): `secrets/facebook_anon/egress-default.json` holds `{"egress": "direct"}`; Facebook pages (and the `facebook` resolver) read logged out with it first and fall back to a `facebook_page` account when Facebook refuses |
 | `make ops-check` | check the ops commands and a backup restore in a throwaway stack (about 3 minutes, recorded feeds) |
 | `make backup-list`, `make backup-now` | list the dumps in the `backups` volume; take one now |
 | `make restore DUMP=observe-20261106T190000Z.dump [DB=name]` | restore a dump into an empty or missing database |
@@ -79,6 +94,23 @@ its own volumes.
 the `backups` volume, kept for 14 days. To recover on a machine with an empty database volume,
 run `make restore DUMP=...` first: `make up` would migrate the database, and a restore refuses
 one that isn't empty. The volume must be copied off the host by hand for now.
+
+The migration to category groups (`20261124000000_categories`) renames the stored category
+ids (`traffic` → `news/traffic`): stop the pipeline first (`docker compose stop pipeline`),
+run `make db-migrate`, then start the new build (`make pipeline-up`). A pipeline built
+before it, left running, keeps filing new items under the old ids; the new build reads them
+but they stay in the old form until those items are understood again.
+
+Approving a category proposal (`make pipeline CMD="categories approve classified/x --vi … --en …"`)
+writes `config/categories.yaml` from the `pipeline-ops` container, the only one that mounts
+the config folder writable (the workers read it, and re-read it within a minute). So:
+- the host's `config/` folder (`OBSERVE_CONFIG_DIR`) must be writable by
+  `OBSERVE_UID:OBSERVE_GID`, the user the containers run as;
+- commit `config/categories.yaml` after an approval: a `git pull`, reset or checkout of the
+  file reverts it, and the workers would then drop the category (refused while items use
+  it, but new items would no longer get it);
+- `--config-dir` only helps if it names the workers' own config folder: a copy elsewhere is
+  written, and the workers never see it.
 
 Every `make` target wraps `docker compose`, so you can run the same commands directly.
 

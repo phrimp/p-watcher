@@ -1,23 +1,29 @@
-<!-- A story as people read it: category, state, summary, when, and where it came from.
-     Every text from the server goes in as text ({...}); never as markup. -->
+<!-- A story as people read it: category, state, summary, when, and where it came from. A
+     listing or an event (not news) is its summary, time and source link: no state, no
+     sources count, and the link named by its site alone (a title or label could carry a
+     contact). Every text from the server goes in as text ({...}); never as markup. -->
 <script lang="ts">
   import type { Story, StoryBrief } from './api';
+  import { categoryColour, categoryLabel, groupOf } from './groups';
   import { formatRelative, formatTime, locale, t } from './i18n';
   import { now } from './now';
 
   let { story }: { story: Story | StoryBrief } = $props();
   const full = $derived('links' in story ? (story as Story) : null);
   const updated = $derived(new Date(story.last_updated));
+  const group = $derived(groupOf(story));
+  const news = $derived(group === 'news');
   // One link per address: the same article can come through two feeds (seen in the soak).
   const links = $derived(full ? full.links.filter((l, i, all) => all.findIndex((o) => o.url === l.url) === i) : []);
 
-  function linkText(link: Story['links'][number]): string {
-    if (link.title) return link.title;
-    if (link.label) return link.label;
+  function linkText(link: Story['links'][number], news: boolean): string {
+    if (news && link.title) return link.title;
+    if (news && link.label) return link.label;
     try {
       return new URL(link.url).hostname;
     } catch {
-      return link.url; // not a URL the browser reads: shown as sent
+      // Not a URL the browser reads: news shows it as sent; a listing only says "source".
+      return news ? link.url : $t('story.sourceLink');
     }
   }
 
@@ -31,17 +37,18 @@
   }
 </script>
 
-<article class="story" data-story-id={story.story_id}>
+<article class="story" data-story-id={story.story_id} data-group={group}>
   <header>
-    <span class="category {story.category}">{$t(`category.${story.category}`)}</span>
-    <span class="state">{$t(`state.${story.state}`)}</span>
+    <span class="category"><span class="swatch" style:background={$categoryColour(story.category)} aria-hidden="true"
+      ></span>{$categoryLabel(story.category)}</span>
+    {#if news}<span class="state">{$t(`state.${story.state}`)}</span>{/if}
   </header>
   <p class="summary">{story.summary}</p>
   <footer>
     <time datetime={story.last_updated} title={formatTime(updated, $locale)}>
       {$t('story.updated', { when: formatRelative(updated, $now, $locale) })}
     </time>
-    {#if full}
+    {#if full && news}
       <span>· {$t('story.sources', { count: full.sources })}</span>
       {#if full.official}<span class="official">· {$t('story.official')}</span>{/if}
     {/if}
@@ -52,9 +59,9 @@
         {@const href = safeHref(link.url)}
         <li>
           {#if href}
-            <a {href} target="_blank" rel="noopener noreferrer">{linkText(link)}</a>
+            <a {href} target="_blank" rel="noopener noreferrer">{linkText(link, news)}</a>
           {:else}
-            {linkText(link)}
+            {linkText(link, news)}
           {/if}
           <time datetime={link.time}>{formatTime(new Date(link.time), $locale)}</time>
         </li>
@@ -66,7 +73,8 @@
 <style>
   .story { padding: 0.75rem 0; border-bottom: 1px solid #e5e7eb; }
   header { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.8rem; flex-wrap: wrap; }
-  .category { font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
+  .category { font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: #111827; }
+  .swatch { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.3rem; }
   .state { color: #6b7280; }
   .summary { margin: 0.3rem 0; line-height: 1.4; overflow-wrap: anywhere; }
   footer { font-size: 0.8rem; color: #6b7280; display: flex; gap: 0.3rem; flex-wrap: wrap; }

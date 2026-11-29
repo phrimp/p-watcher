@@ -395,6 +395,7 @@ async fn a_query_is_asked_once_and_an_empty_answer_again_a_day_later() {
         since: soak_now() - chrono::Duration::days(30),
         until: None,
         reason: "cache",
+        selection: None,
     };
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
         .await

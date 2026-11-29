@@ -1,10 +1,16 @@
 <!-- The website (docs/specs/web.md): the map, and beside it the city feed. A link can
-     centre the map on a spot (`?at=lat,lng`) and pick the language (`?lang=en`). -->
+     centre the map on a spot (`?at=lat,lng`) and pick the language (`?lang=en`). Group
+     toggles (news on at first, kept) and category chips (from the server) say what both
+     show (docs/specs/categories.md, "Website"). -->
 <script lang="ts">
-  import { categoriesParam } from './lib/api';
+  import { onMount } from 'svelte';
+  import type { Filter } from './lib/api';
   import FeedPanel from './lib/FeedPanel.svelte';
   import MapView from './lib/MapView.svelte';
-  import { CATEGORIES, type Category, locale, locales, setLocale, t, type Locale } from './lib/i18n';
+  import {
+    GROUPS, type Group, categoryColour, categoryLabel, categoryList, filterParams, loadCategories, loadGroups, saveGroups,
+  } from './lib/groups';
+  import { locale, locales, setLocale, t, type Locale } from './lib/i18n';
 
   const languageNames: Record<Locale, string> = { vi: 'Tiếng Việt', en: 'English' };
 
@@ -17,16 +23,40 @@
   }
 
   const centre = centreFromLink();
-  let selected = $state(new Set<Category>(CATEGORIES));
-  const categories = $derived(categoriesParam(selected, CATEGORIES));
+  let groups = $state(new Set<Group>(loadGroups()));
+  /** The chips chosen; null: every chip of the groups that are on. */
+  let selected = $state<Set<string> | null>(null);
+  const chips = $derived($categoryList.filter((c) => groups.has(c.group as Group)).map((c) => c.id));
+  // Kept by value: the list arriving, or a group toggled back, asks again only when what is
+  // asked for changes (a new object each time would make the map and feed ask twice).
+  const filterKey = $derived(JSON.stringify(filterParams(groups, $categoryList, selected)));
+  const filter = $derived(JSON.parse(filterKey) as Filter);
+  const allShown = $derived(selected === null || chips.every((c) => selected!.has(c)));
+
+  onMount(() => void loadCategories());
+
+  /** A group on or off (never down to none); the chips start again from all. */
+  function toggleGroup(g: Group) {
+    const next = new Set(groups);
+    if (next.has(g)) {
+      if (next.size === 1) return;
+      next.delete(g);
+    } else {
+      next.add(g);
+    }
+    groups = next;
+    selected = null;
+    saveGroups(next);
+  }
 
   /** All shown: a chip shows only its category. Else it toggles (never down to none). */
-  function toggle(c: Category) {
+  function toggle(c: string) {
+    if (allShown) {
+      selected = new Set([c]);
+      return;
+    }
     const next = new Set(selected);
-    if (next.size === CATEGORIES.length) {
-      next.clear();
-      next.add(c);
-    } else if (next.has(c)) {
+    if (next.has(c)) {
       if (next.size === 1) return;
       next.delete(c);
     } else {
@@ -50,24 +80,31 @@
     </label>
   </header>
 
+  <div class="groups" role="group" aria-label={$t('groups.label')}>
+    {#each GROUPS as g (g)}
+      <button type="button" class="toggle" data-group={g} aria-pressed={groups.has(g)} onclick={() => toggleGroup(g)}>
+        {$t(`group.${g}`)}
+      </button>
+    {/each}
+  </div>
+
   <nav class="filters" aria-label={$t('filters.label')}>
-    <button type="button" class="chip" aria-pressed={selected.size === CATEGORIES.length}
-      onclick={() => (selected = new Set(CATEGORIES))}>{$t('filters.all')}</button>
-    {#each CATEGORIES as c (c)}
-      <button type="button" class="chip {c}" aria-pressed={selected.size < CATEGORIES.length && selected.has(c)}
-        onclick={() => toggle(c)}>{$t(`category.${c}`)}</button>
+    <button type="button" class="chip" aria-pressed={allShown} onclick={() => (selected = null)}>{$t('filters.all')}</button>
+    {#each chips as c (c)}
+      <button type="button" class="chip" data-category={c} aria-pressed={!allShown && selected!.has(c)}
+        style:--colour={$categoryColour(c)} onclick={() => toggle(c)}>{$categoryLabel(c)}</button>
     {/each}
   </nav>
 
   <main class="body">
     <div class="map-area">
-      <MapView {categories} {centre} />
+      <MapView {filter} {centre} />
     </div>
     <aside class="panel" aria-labelledby="panel-title">
       <div class="panel-head">
         <h2 id="panel-title">{$t('panel.feed')}</h2>
       </div>
-      <FeedPanel {categories} />
+      <FeedPanel {filter} />
     </aside>
   </main>
 </div>
@@ -81,6 +118,10 @@
   .filters { display: flex; gap: 0.4rem; padding: 0.4rem 1rem; overflow-x: auto; border-bottom: 1px solid #e5e7eb; }
   .chip { border: 1px solid #d1d5db; border-radius: 1rem; padding: 0.2rem 0.7rem; background: white; cursor: pointer; white-space: nowrap; font-size: 0.85rem; }
   .chip[aria-pressed='true'] { background: #1d4ed8; border-color: #1d4ed8; color: white; }
+  .chip[data-category] { border-left: 0.35rem solid var(--colour); }
+  .groups { display: flex; gap: 0.4rem; padding: 0.4rem 1rem 0; flex-wrap: wrap; }
+  .toggle { border: 1px solid #d1d5db; border-radius: 0.4rem; padding: 0.25rem 0.7rem; background: white; cursor: pointer; font-size: 0.85rem; }
+  .toggle[aria-pressed='true'] { background: #111827; border-color: #111827; color: white; }
   .body { flex: 1; display: grid; grid-template-columns: 1fr 24rem; min-height: 0; }
   .map-area { min-height: 0; }
   .panel { overflow-y: auto; padding: 0 1rem 1rem; border-left: 1px solid #e5e7eb; }

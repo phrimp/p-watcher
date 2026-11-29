@@ -10,7 +10,9 @@
 
 pub mod admin;
 pub mod assemble;
+pub mod backfill;
 pub mod batch;
+pub mod categories;
 pub mod clock;
 pub mod config;
 pub mod context;
@@ -24,7 +26,9 @@ pub mod learner;
 pub mod llm;
 pub mod metrics;
 pub mod normalize;
+pub mod people;
 pub mod places;
+pub mod proposals;
 pub mod publish;
 pub mod quality;
 pub mod reload;

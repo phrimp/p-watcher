@@ -4,7 +4,13 @@
 
 - per source (every entry in sources.yaml): enabled, last run, last success,
   consecutive failures, next due time, the last failure's error, and fetch-run
-  outcome counts and account requests made over the last 24 hours;
+  outcome counts and account requests made over the last 24 hours, split by pool;
+- per platform whose scraper has a fallback pool (docs/specs/facebook-anonymous.md, "Status"),
+  over 24 hours: the first pool's success rate (runs whose attempt 1 ended 0 or 4, out of
+  runs with an attempt 1 that ran), refusals by kind (from the scraper's
+  ``anonymous read refused (<kind>)`` warning, kept in the attempt's error), how many of those
+  refused runs had an account to fall back on, and runs that went straight to the fallback
+  pool because the first had nothing available; a resolver's line only while it is enabled;
 - per account: state (and cooling end), requests in its current hour window out of
   the budget in force now (the fallback budget while it is on it, with its end), last
   ok, last error;
@@ -32,7 +38,7 @@ from pathlib import Path
 
 import psycopg
 
-from observe.ingest import alerts, registry
+from observe.ingest import alerts, refusals, registry
 from observe.ingest.accounts import HOUR
 from observe.ingest.registry import Source
 
@@ -51,6 +57,21 @@ class SourceStatus:
     last_error: str | None  # the error of the most recent failed or partial run
     outcomes_24h: dict[str, int]
     requests_24h: int = 0  # account requests made by its runs
+    requests_by_pool_24h: dict[str, int] = field(default_factory=dict)  # the same, by pool
+
+
+@dataclass(frozen=True)
+class FallbackStatus:
+    """A platform (or a context job, ``context.<resolver>``) read on a pool with a fallback."""
+
+    platform: str
+    pool: str
+    fallback_pool: str
+    ran: int  # runs whose attempt 1 ran
+    succeeded: int  # of those, attempt 1 ended 0 or 4
+    refused: dict[str, int]  # attempt 1 exits 3, by refusal kind ("unknown" without a warning)
+    fell_back: int  # of those, runs whose attempt 2 had an account and ran
+    straight_to_fallback: int  # attempt 1 skipped: nothing available in the first pool
 
 
 @dataclass(frozen=True)
@@ -75,6 +96,7 @@ class StatusReport:
     # resolver → {open, claimed, unacknowledged, oldest_open, resolved_24h, unresolvable_24h}
     queues: dict[str, dict[str, object]] = field(default_factory=dict)
     alerts: list[alerts.Alert] = field(default_factory=list)  # open alerts
+    fallback_pools: list[FallbackStatus] = field(default_factory=list)
     raised: list[alerts.Alert] = field(default_factory=list)  # newly raised by this check
     notes: list[str] = field(default_factory=list)  # printed first: the sources file in use
 
@@ -104,6 +126,16 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
         " GROUP BY source_id",
         (now - OUTCOME_WINDOW, now),
     ).fetchall())
+    by_pool: dict[str, dict[str, int]] = {}
+    for source_id, pool, used in conn.execute(
+        "SELECT r.source_id, a.pool, sum(a.requests_used) FROM ingest.fetch_attempts a"
+        " JOIN ingest.fetch_runs r ON r.id = a.run_id"
+        " WHERE a.pool IS NOT NULL AND a.requests_used IS NOT NULL"
+        " AND r.started_at > %s AND r.started_at <= %s"
+        " GROUP BY r.source_id, a.pool ORDER BY r.source_id, a.pool",
+        (now - OUTCOME_WINDOW, now),
+    ).fetchall():
+        by_pool.setdefault(source_id, {})[pool] = int(used)
     outcomes: dict[str, dict[str, int]] = {}
     for source_id, outcome, count in conn.execute(
         "SELECT source_id, outcome, count(*) FROM ingest.fetch_runs"
@@ -121,7 +153,9 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
             last_run_at=last_run, last_success_at=last_success, consecutive_failures=failures,
             next_due_at=next_due, last_error=last_error if failures else None,
             outcomes_24h=outcomes.get(source.id, {}), requests_24h=int(requests.get(source.id, 0)),
+            requests_by_pool_24h=by_pool.get(source.id, {}),
         ))
+    report.fallback_pools = _fallback_pools(conn, sources, now)
 
     for row in conn.execute(
         """
@@ -158,6 +192,51 @@ def collect(conn: psycopg.Connection, sources: Sequence[Source], *, now: datetim
     return report
 
 
+def _fallback_pools(conn: psycopg.Connection, sources: Sequence[Source], now: datetime) -> list[FallbackStatus]:
+    """One line per platform with a fallback pool among the sources, and per resolver with one."""
+    from observe.ingest.job import SCRAPERS
+    from observe.ingest.resolvers import RESOLVERS
+
+    subjects: dict[tuple[str, str, str], list[str]] = {}
+    for source in sources:
+        spec = SCRAPERS.get(source.platform)
+        if spec is not None and spec.needs_account and spec.fallback_pool:
+            subjects.setdefault((source.platform, spec.pool(source), spec.fallback_pool), []).append(source.id)
+    # A resolver's line only while it is on (the catalog cron sync publishes).
+    enabled = {row[0] for row in conn.execute("SELECT id FROM ingest.context_resolvers WHERE enabled")}
+    for resolver in RESOLVERS.values():
+        fallback = resolver.fallback_platform
+        if resolver.account_platform and fallback and resolver.id in enabled:
+            subjects.setdefault((f"context.{resolver.id}", resolver.account_platform, fallback), []).append(
+                f"context.{resolver.id}")
+    lines = []
+    for (platform, pool, fallback), ids in subjects.items():
+        rows = conn.execute(
+            "SELECT a.skipped_reason, a.exit_code, a.error, b.account_id IS NOT NULL"
+            " FROM ingest.fetch_attempts a JOIN ingest.fetch_runs r ON r.id = a.run_id"
+            " LEFT JOIN ingest.fetch_attempts b ON b.run_id = a.run_id AND b.attempt = 2"
+            " WHERE a.attempt = 1 AND a.pool = %s AND r.source_id = ANY(%s)"
+            " AND r.started_at > %s AND r.started_at <= %s",
+            (pool, ids, now - OUTCOME_WINDOW, now),
+        ).fetchall()
+        ran = succeeded = straight = fell_back = 0
+        refused: dict[str, int] = {}
+        for skipped_reason, exit_code, error, second_ran in rows:
+            if skipped_reason is not None:
+                straight += 1
+                continue
+            ran += 1
+            if exit_code in (0, 4):
+                succeeded += 1
+            elif exit_code == 3:
+                kind = (refusals.kinds_in(error) or ["unknown"])[0]
+                refused[kind] = refused.get(kind, 0) + 1
+                fell_back += second_ran
+        lines.append(FallbackStatus(platform, pool, fallback, ran, succeeded, dict(sorted(refused.items())),
+                                    fell_back, straight))
+    return lines
+
+
 def render(report: StatusReport) -> str:
     lines = [*report.notes, f"observe ingestion status at {_t(report.now)}", ""]
     if report.alerts:
@@ -172,10 +251,23 @@ def render(report: StatusReport) -> str:
             f" last_run={_t(s.last_run_at)} last_ok={_t(s.last_success_at)}"
             f" failures_in_a_row={s.consecutive_failures} next_due={_t(s.next_due_at)}"
             f" runs_24h: {counts}" + (f" requests_24h={s.requests_24h}" if s.requests_24h else "")
+            + (" (" + " ".join(f"{pool}={n}" for pool, n in sorted(s.requests_by_pool_24h.items())) + ")"
+               if s.requests_24h and s.requests_by_pool_24h else "")
         )
         if s.last_error:
             lines.append(f"    last error: {s.last_error}")
     lines.append("")
+    if report.fallback_pools:
+        lines.append("FALLBACK POOLS")
+        for f in report.fallback_pools:
+            rate = f"{f.succeeded}/{f.ran} ({round(100 * f.succeeded / f.ran)}%)" if f.ran else "0/0 (-)"
+            kinds = " ".join(f"{k}={v}" for k, v in f.refused.items()) or "-"
+            lines.append(
+                f"  {f.platform} logged out ({f.pool}) 24h: success {rate}, refused by kind: {kinds},"
+                f" fell back to {f.fallback_pool}: {f.fell_back}, straight to {f.fallback_pool}:"
+                f" {f.straight_to_fallback}"
+            )
+        lines.append("")
     lines.append("ACCOUNTS")
     if not report.accounts:
         lines.append("  (none)")

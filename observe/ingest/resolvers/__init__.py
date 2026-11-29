@@ -2,8 +2,8 @@
 turn a request's targets into contexts of the item it is about.
 
 Each resolver is declared here: what targets it accepts, what it produces, the platform
-whose account pool it leases from (``None``: no account), and the program run in resolve
-mode. Its ``context`` entry in sources.yaml turns it on (``observe.ingest.registry``); cron
+whose account pool it leases from (``None``: no account) and the pool it falls back to on
+exit 3, and the program run in resolve mode. Its ``context`` entry in sources.yaml turns it on (``observe.ingest.registry``); cron
 sync publishes the declarations with that setting as the catalog the pipeline reads
 (``ingest.context_resolvers``) and runs one context job per enabled resolver
 (``observe.ingest.context_job``).
@@ -48,6 +48,15 @@ class Resolver:
     produces: tuple[str, ...]
     account_platform: str | None
     command: tuple[str, ...] = field(default=())
+    # The pool a second attempt leases from when the first exits 3 (refused or blocked) or its
+    # pool has nothing available (docs/specs/facebook-anonymous.md); None: one attempt.
+    fallback_platform: str | None = None
+
+    def pools(self) -> list[str | None]:
+        """The pool of each attempt, in order; [None] for a resolver without an account."""
+        if self.account_platform is None:
+            return [None]
+        return [self.account_platform] + ([self.fallback_platform] if self.fallback_platform else [])
 
     def catalog_row(self, enabled: bool) -> dict[str, Any]:
         return {
@@ -72,13 +81,16 @@ _SOCIAL = ["*.facebook.com", "fb.watch", "*.tiktok.com", "*.youtube.com", "youtu
 
 # The declared resolvers.
 RESOLVERS: dict[str, Resolver] = {
+    # Logged out first, on the egress identity; an account when Facebook refuses the logged-out
+    # read (docs/specs/facebook-anonymous.md).
     "facebook": Resolver(
         id="facebook",
         accepts=({"post": ["facebook_page", "facebook_group"]},
                  {"url": {"hosts": ["*.facebook.com", "facebook.com"], "except": []}}),
         produces=("comments", "post"),
-        account_platform="facebook_page",
+        account_platform="facebook_anon",
         command=python_module("facebook"),
+        fallback_platform="facebook_page",
     ),
     # Threads post links, logged out, on the egress identity every Threads job shares
     # (docs/research/threads-integration.md, T.6). Replies (a post target) come later, if the

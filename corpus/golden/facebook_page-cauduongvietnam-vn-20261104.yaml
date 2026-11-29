@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đại công trường Thủ Thiêm
     mentions:
     - place: Thủ Thiêm
@@ -23,7 +23,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Toàn cảnh cầu đi bộ nối bến Bạch Đằng sang Thủ Thiêm
     mentions:
     - place: cầu đi bộ nối bến Bạch Đằng sang Thủ Thiêm
@@ -44,7 +44,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cầu đi bộ sông Sài Gòn hoàn thành
     mentions:
     - place: cầu đi bộ sông Sài Gòn
@@ -59,7 +59,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cầu đi bộ sông Sài Gòn hoàn thành
     mentions:
     - place: cầu đi bộ sông Sài Gòn
@@ -74,7 +74,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Quảng trường Trung tâm TP.HCM tăng tốc thi công
     mentions:
     - place: Quảng trường Trung tâm TP.HCM
@@ -89,7 +89,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đường nối nút giao An Phú tăng tốc, kết nối sân bay Long Thành
     mentions:
     - place: nút giao An Phú
@@ -107,7 +107,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đường nối nút giao An Phú - cao tốc Long Thành tăng tốc thi công
     mentions:
     - place: nút giao An Phú
@@ -125,7 +125,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đường nối nút giao An Phú đẩy nhanh tiến độ trước khi sân bay Long Thành khai thác
     mentions:
     - place: nút giao An Phú
@@ -143,7 +143,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Nút giao An Phú tăng tốc hoàn thiện, trục Đồng Văn Cống - Mai Chí Thọ đổi mới
     mentions:
     - place: nút giao An Phú
@@ -164,7 +164,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Tiến độ mới nhất nút giao An Phú
     mentions:
     - place: nút giao An Phú
@@ -179,7 +179,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đường đấu nối cao tốc TP.HCM - Long Thành mở rộng đua tiến độ
     mentions:
     - place: cao tốc TP.HCM - Long Thành
@@ -194,7 +194,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Gỡ 22.000m² mặt bằng đường Lương Định Của, nút giao An Phú gần hoàn thiện
     mentions:
     - place: đường Lương Định Của
@@ -212,7 +212,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Nút giao An Phú có nguy cơ thành điểm nghẽn khi sân bay Long Thành khai thác
     mentions:
     - place: nút giao An Phú
@@ -227,7 +227,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Nút giao An Phú 3.400 tỷ nhiều lần trễ hẹn
     mentions:
     - place: nút giao An Phú
@@ -242,7 +242,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đường Kha Vạn Cân, phường Hiệp Bình đã thảm nhựa nhiều vị trí
     mentions:
     - place: đường Kha Vạn Cân

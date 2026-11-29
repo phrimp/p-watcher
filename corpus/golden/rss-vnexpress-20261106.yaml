@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Tổng Bí thư, Chủ tịch nước yêu cầu chuẩn bị cơ sở sửa đổi tổng thể Hiến pháp
     mentions: []
     status: info
@@ -20,7 +20,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Hà Nội dự kiến di dời cư dân 246 căn hộ chung cư Kim Văn - Kim Lũ
     mentions:
     - place: khu đô thị Kim Văn - Kim Lũ
@@ -35,7 +35,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nuôi 1.000 đàn ong thảo dược trên núi Thất Sơn
     mentions:
     - place: núi Thất Sơn
@@ -50,7 +50,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: weather
+    category: news/weather
     summary: Giải thích mùa thu nóng bất thường do El Nino và nóng lên toàn cầu
     mentions: []
     status: info
@@ -62,7 +62,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Ôtô tông xe bơm bêtông ở Nha Trang tối 5/11, người trên xe bị xây xước
     mentions:
     - place: Nha Trang
@@ -77,7 +77,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Phó thủ tướng: không áp đặt chuyển đổi sang xe điện'
     mentions: []
     status: info
@@ -89,7 +89,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Diễn tập bắn đạn thật tên lửa phòng không tại Bắc Ninh
     mentions:
     - place: Bắc Ninh
@@ -104,7 +104,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thứ trưởng Y tế Trần Văn Thuấn bị buộc thôi việc
     mentions: []
     status: info
@@ -116,7 +116,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Học sinh hoảng loạn sơ tán trong vụ cháy trường
     mentions: []
     status: resolved
@@ -128,7 +128,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Văn bia Phố Hiến được ghi danh di sản tư liệu châu Á - Thái Bình Dương
     mentions: []
     status: info
@@ -140,7 +140,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Cháy khu học tạm trường THCS Kim Liên làm một người chết
     mentions:
     - place: trường THCS Kim Liên
@@ -155,7 +155,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: TP HCM cần thu hơn 3.900 tỷ đồng mỗi ngày để đạt mục tiêu ngân sách
     mentions: []
     status: info
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Gia Lai thống nhất gọt mái núi Một chống sạt lở ở Quy Nhơn
     mentions:
     - place: núi Một
@@ -182,7 +182,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Cháy dãy phòng học tạm trường THCS Kim Liên trưa 5/11, học sinh sơ tán
     mentions:
     - place: trường THCS Kim Liên
@@ -200,7 +200,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Ôtô chèn ép, húc đổ xe máy điện của phụ nữ mang thai trên đường Hoàng Liên
     mentions:
     - place: đường Hoàng Liên
@@ -215,7 +215,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Tổng Bí thư dự ngày hội Đại đoàn kết tại chùa Champabôrây, Vĩnh Long
     mentions:
     - place: chùa Champabôrây
@@ -230,7 +230,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Cháy trường THCS Kim Liên ở Hà Nội, hàng trăm học sinh sơ tán
     mentions:
     - place: trường THCS Kim Liên
@@ -245,7 +245,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu đề nghị kiểm tra PCCC khi nghiệm thu chung cư
     mentions: []
     status: info
@@ -257,7 +257,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Tạm giữ ruộng dứa trên dải phân cách đại lộ Hoa Lư đến hết vụ
     mentions:
     - place: đại lộ Hoa Lư
@@ -272,7 +272,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Bé trai 5 tuổi bị bỏ lại bên đường ở phường Thành Vinh
     mentions:
     - place: phường Thành Vinh
@@ -287,7 +287,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cần hơn 5.260 tỷ đồng khôi phục cảng hàng không Nà Sản
     mentions:
     - place: cảng hàng không Nà Sản
@@ -302,7 +302,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Quốc hội sẽ xem xét điều chỉnh địa giới Hà Nội và Phú Thọ
     mentions: []
     status: planned
@@ -314,7 +314,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Dự kiến lập trung tâm liên ngành chống lừa đảo trực tuyến
     mentions: []
     status: planned
@@ -326,7 +326,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Chung cư Vĩnh Hội 63 năm tuổi xuống cấp, nhiều cột dầm phải chống sắt
     mentions:
     - place: chung cư Vĩnh Hội
@@ -341,7 +341,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nước mắm gia đình lọt bảng xếp hạng ẩm thực thế giới
     mentions: []
     status: info
@@ -353,7 +353,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đề xuất 6 tuyến tàu điện dài hơn 100 km ở Đà Lạt
     mentions:
     - place: Đà Lạt
@@ -368,7 +368,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Quảng Trị đầu tư hơn 3.200 tỷ đồng cho 7 dự án giao thông
     mentions: []
     status: planned
@@ -380,7 +380,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Hà Nội tháo dỡ loạt cơ sở vi phạm trật tự xây dựng
     mentions: []
     status: ongoing
@@ -392,7 +392,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: weather
+    category: news/weather
     summary: Mưa lớn tối 4/11 khiến nhiều đường ở Thủ Đức, Gò Vấp ngập sâu
     mentions:
     - place: Thủ Đức
@@ -410,7 +410,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Công an sẽ dùng dữ liệu xác định vi phạm giao thông cố ý hay vô ý
     mentions: []
     status: info
@@ -422,7 +422,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: weather
+    category: news/weather
     summary: Miền Bắc sắp đón hai đợt không khí lạnh
     mentions: []
     status: planned
@@ -434,7 +434,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Giải thích vì sao không được trồng dứa trên dải phân cách đại lộ
     mentions: []
     status: info
@@ -446,7 +446,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu đề nghị phân hóa tiền phạt giữa vi phạm lần đầu và tái phạm
     mentions: []
     status: info
@@ -458,7 +458,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cầu vượt cửa biển Thuận An được đặt tên Cửa Thuận
     mentions:
     - place: cầu Cửa Thuận
@@ -473,7 +473,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Trụ ATM trên đường Ngô Quyền ở Cà Mau cháy trơ khung
     mentions:
     - place: đường Ngô Quyền
@@ -488,7 +488,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đề xuất bồi thường nhà bị ảnh hưởng bởi công trình ngầm, trên cao
     mentions: []
     status: planned
@@ -500,7 +500,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Hà Nội định giá tối đa 120 triệu USD/km đường sắt đi ngầm
     mentions: []
     status: planned
@@ -512,7 +512,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Công an nói về vụ bắt 94 người nước ngoài
     mentions: []
     status: info
@@ -524,7 +524,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Sân bay Cà Mau đón chuyến bay thương mại từ 29/11 sau nâng cấp
     mentions:
     - place: cảng hàng không Cà Mau
@@ -539,7 +539,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Dự thảo: mỗi người chỉ được mua hoặc thuê mua một căn nhà xã hội'
     mentions: []
     status: planned
@@ -551,7 +551,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu cảnh báo rủi ro dữ liệu nhận diện khuôn mặt
     mentions: []
     status: info
@@ -563,7 +563,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Nứt núi Hàm Rồng, chính quyền chuẩn bị di dời dân
     mentions:
     - place: núi Hàm Rồng
@@ -578,7 +578,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Hai người lặn cứu nam sinh nhảy cầu Rào Trổ
     mentions:
     - place: cầu Rào Trổ
@@ -593,7 +593,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Hà Nội sẽ phá dỡ nhà xưởng, kho bãi vi phạm
     mentions: []
     status: planned
@@ -605,7 +605,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Đàn voi rừng phá lán trại, vườn chè ở xã Anh Sơn, Nghệ An
     mentions:
     - place: xã Anh Sơn
@@ -620,7 +620,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Đại biểu: tiền thuê nhà chỉ nên chiếm 10-15% thu nhập'
     mentions: []
     status: info
@@ -632,7 +632,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Sân Thống Nhất cải tạo gần 320 tỷ đồng, dự kiến xong cuối năm
     mentions:
     - place: sân Thống Nhất
@@ -647,7 +647,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Quảng Trị quy hoạch 8 đô thị đến năm 2050
     mentions: []
     status: planned
@@ -659,7 +659,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đề xuất đô thị nén 108 ha ở khu Hàng Xanh gắn hai ga ngầm metro
     mentions:
     - place: khu Hàng Xanh
@@ -674,7 +674,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Trợ cấp thất nghiệp, tiền đóng BHXH tăng theo lương tối thiểu từ 1/1/2027
     mentions: []
     status: planned
@@ -686,7 +686,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đồng Tháp khởi công 8 cầu Hy vọng
     mentions:
     - place: phường Sa Đéc
@@ -707,7 +707,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Tranh luận về mức tiền đặt trước khi đấu giá đất
     mentions: []
     status: info
@@ -719,7 +719,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Dải phân cách đại lộ Hoa Lư bị trồng dứa
     mentions:
     - place: đại lộ Hoa Lư
@@ -734,7 +734,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cần Thơ đề xuất gần 2.000 tỷ đồng xử lý ngập khu Bình Thủy
     mentions:
     - place: Bình Thủy
@@ -749,7 +749,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Tai nạn liên hoàn trên đường Hồ Chí Minh qua xã A Lưới 4, hai người chết
     mentions:
     - place: đường Hồ Chí Minh
@@ -764,7 +764,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: 12 doanh nghiệp tuyển lao động sau khi nhà máy ECCO ở TP HCM ngừng sản xuất
     mentions:
     - place: nhà máy ECCO Việt Nam
@@ -779,7 +779,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Lương tối thiểu vùng tăng 310.000-390.000 đồng từ năm 2027
     mentions: []
     status: planned
@@ -791,7 +791,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Bến Bạch Đằng sắp có hai cầu đi bộ qua đường Tôn Đức Thắng
     mentions:
     - place: bến Bạch Đằng
@@ -809,7 +809,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bãi cọc Yên Đức và Thiên Long Uyển thành di tích quốc gia
     mentions: []
     status: info
@@ -821,7 +821,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu đề nghị siết bảo hộ sáng chế thuốc
     mentions: []
     status: info

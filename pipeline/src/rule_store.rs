@@ -37,6 +37,18 @@ pub struct Loaded {
     pub unchanged: usize,
 }
 
+/// A rule's output as stored: an understand template's old bare category id (`weather`,
+/// from before the groups) as its news category, so what is stored is always `group/name`.
+fn stored_output(task: &str, output: &serde_json::Value) -> serde_json::Value {
+    let mut output = output.clone();
+    if task == "understand"
+        && let Some(category) = output.get("category").and_then(serde_json::Value::as_str)
+    {
+        output["category"] = serde_json::Value::String(crate::categories::from_legacy(category));
+    }
+    output
+}
+
 /// A rule as the store keeps it.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct StoredRule {
@@ -71,7 +83,7 @@ impl StoredRule {
             scope_value: scope_value.map(String::from),
             matcher: encode(serde_json::to_value(&rule.matcher))?,
             extract: encode(serde_json::to_value(&rule.extract))?,
-            output: rule.output.clone(),
+            output: stored_output(&rule.task, &rule.output),
             confidence: rule.confidence,
             version: rule.version,
         })

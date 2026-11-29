@@ -59,17 +59,24 @@ func (s *server) unavailable(w http.ResponseWriter, r *http.Request, err error) 
 // read them.
 var readViews = []string{
 	"read.live_stories_v1", "read.city_feed_v1", "read.live_places_v1", "read.hot_areas_v1", "read.story_changes_v1",
+	"read.categories_v1",
 }
 
 type server struct {
 	db  Querier
 	log *slog.Logger
+	// categories: the published list, read again on the cache interval.
+	categories *categoryList
 }
 
 // New is the server's handler: every route, behind the access rules (keys, CORS, limits,
 // cache), the request log and panic recovery.
 func New(db Querier, log *slog.Logger, opts Options) http.Handler {
-	s := &server{db: db, log: log}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	s := &server{db: db, log: log, categories: &categoryList{ttl: opts.CacheTTL, now: now, log: log}}
 	mux := http.NewServeMux()
 	s.route(mux, "GET", "/v1/health", s.health)
 	s.route(mux, "GET", "/v1/map", s.mapArea)
@@ -78,6 +85,7 @@ func New(db Querier, log *slog.Logger, opts Options) http.Handler {
 	s.route(mux, "GET", "/v1/feed", s.feed)
 	s.route(mux, "GET", "/v1/hot", s.hotAreas)
 	s.route(mux, "GET", "/v1/changes", s.changes)
+	s.route(mux, "GET", "/v1/categories", s.categoriesList)
 	mux.HandleFunc("/", s.notFound)
 	return s.logged(s.recovered(newPolicy(s, opts).handler(mux)))
 }

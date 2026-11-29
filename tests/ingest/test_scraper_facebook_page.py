@@ -17,6 +17,7 @@ import pytest
 from observe import corpus
 from observe.ingest.scrapers import facebook_page as scraper
 
+from facebook_anon_responses import GRAPHQL_URL, NOT_REFUSALS, REFUSALS
 from facebook_captures import raw_items
 
 
@@ -265,6 +266,15 @@ def test_a_session_that_expires_keeps_its_count(library, program):
     result = program(budget=40)
 
     assert (result.code, result.requests, result.cursors) == (2, "2", [])
+
+
+def test_a_rate_limit_the_library_reports_itself_exits_3_and_keeps_the_cursor(library, program):
+    # A "Rate limit exceeded" GraphQL error without the codes the request counter knows.
+    library(timeline(), fail_after=2, error=fgs.RateLimitExceededError("Rate limit exceeded"))
+
+    result = program(budget=40)
+
+    assert (result.code, result.requests, result.cursors) == (3, "2", [])
 
 
 def test_a_cookie_file_that_cannot_be_loaded_reports_zero_requests(library, program):
@@ -522,3 +532,260 @@ def test_a_request_to_an_unknown_host_is_charged_to_the_budget(library, program)
     result = program(budget=10)
 
     assert result.requests == "2"
+
+
+# --- anonymous mode (docs/specs/facebook-anonymous.md, "Scraper") ---------------------------
+#
+# The leased credential file decides the mode: an egress file (the facebook_anon pool's
+# "account") reads logged out. Facebook's refusals are the reconstructed responses of
+# facebook_anon_responses, served through the session the way the library would get them.
+
+
+@pytest.fixture
+def egress(tmp_path):
+    path = tmp_path / "egress-default.json"
+    path.write_text('{"egress": "direct"}')
+    return path
+
+
+class AnonymousSession:
+    """Answers each post's request 200 (an empty GraphQL page), and ``refusal`` to the request
+    made after ``refuse_after`` posts."""
+
+    def __init__(self):
+        self.refusal = None
+        self.sent = []
+
+    def send(self, request, **kwargs):
+        url = getattr(request, "url", None) or GRAPHQL_URL
+        self.sent.append(url)
+        if getattr(request, "refusal", False):
+            return self.refusal
+        return SimpleNamespace(status_code=200, url=url, headers={}, text='{"data": {"node": {}}}')
+
+
+@pytest.fixture
+def anonymous(library, monkeypatch):
+    """Installs a timeline whose read gets an extra answer after ``refuse_after`` posts: the
+    named refusal (the request counter must stop the read there), or any ``answer``, after
+    which the library may raise ``library_error`` itself (an error it found in a body the
+    counter let through)."""
+
+    def install(posts, refusal=None, refuse_after=None, answer=None, library_error=None):
+        session = AnonymousSession()
+        context_args = library(posts, session=session)
+        if refusal is not None:
+            answer = REFUSALS[refusal][0]
+        if answer is not None:
+            session.refusal = answer
+
+            class Profile:
+                def __init__(self, ctx):
+                    self.ctx = ctx
+
+                @classmethod
+                def from_username(cls, ctx, username):
+                    return cls(ctx)
+
+                def get_posts(self):
+                    for n, post in enumerate(posts):
+                        if n == refuse_after:
+                            self.ctx.session.send(SimpleNamespace(url=answer.url, refusal=True))
+                            if refusal is not None:
+                                raise AssertionError("the request counter should have stopped the read")
+                            if library_error is not None:
+                                raise library_error
+                        self.ctx.session.send(SimpleNamespace(url=GRAPHQL_URL))
+                        yield SimpleNamespace(_data=post)
+
+            monkeypatch.setattr(fgs, "Profile", Profile)
+        return context_args
+
+    return install
+
+
+def test_an_egress_file_reads_logged_out_with_its_own_state_file(anonymous, program, egress, tmp_path, monkeypatch):
+    state_dir = tmp_path / "scraper-state"
+    monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(state_dir))
+    posts = timeline()
+    context_args = anonymous(posts)
+
+    result = program(credentials=egress, budget=40)
+
+    assert (result.code, len(result.items)) == (0, 15)
+    assert context_args.get("cookies_file") is None
+    assert context_args["state_file"] == str(state_dir / "anonymous-egress-default.state.json")
+
+
+def test_a_cookie_file_still_reads_logged_in(anonymous, program, tmp_path):
+    context_args = anonymous(timeline())
+
+    program(budget=40)
+
+    assert context_args["cookies_file"] == str(tmp_path / "c.json")
+
+
+@pytest.mark.parametrize("refusal", sorted(REFUSALS))
+def test_each_refusal_exits_3_with_a_warning_and_keeps_the_posts_already_read(
+    anonymous, program, egress, capfd, refusal
+):
+    posts = timeline()
+    anonymous(posts, refusal=refusal, refuse_after=4)
+
+    result = program(credentials=egress, cursor=iso(posts[-1]["creation_time"]), budget=40)
+
+    assert result.code == 3
+    assert [p["id"] for p in result.items] == [p["id"] for p in posts[:4]]
+    assert result.cursors == []  # the account run reads from the top
+    assert result.requests == "5"
+    _, kind, quoted = REFUSALS[refusal]
+    [warning] = [l for l in capfd.readouterr().err.splitlines() if l.startswith("observe-warning:")]
+    assert warning.startswith(f"observe-warning: tintucvtv24: anonymous read refused ({kind}): ")
+    assert quoted in warning
+
+
+def test_the_refused_request_is_counted(anonymous, program, egress):
+    posts = timeline()
+    anonymous(posts, refusal="http_429", refuse_after=1)
+
+    result = program(credentials=egress, budget=40)
+
+    assert (result.code, result.requests) == (3, "2")
+
+
+def test_a_refusal_on_a_first_run_keeps_its_posts_and_sets_no_cursor(anonymous, program, egress):
+    posts = timeline()
+    anonymous(posts, refusal="login_required", refuse_after=2)
+
+    result = program(credentials=egress, budget=40)
+
+    assert (result.code, len(result.items), result.cursors) == (3, 2, [])
+
+
+def test_logged_in_a_rate_limit_exits_3_without_the_anonymous_warning(anonymous, program, capfd):
+    posts = timeline()
+    anonymous(posts, refusal="rate_limit_1675004", refuse_after=2)
+
+    result = program(budget=40)
+
+    assert (result.code, len(result.items)) == (3, 2)
+    assert "observe-warning" not in capfd.readouterr().err
+
+
+def test_logged_out_the_cursor_moves_when_the_read_reaches_stored_posts(anonymous, program, egress, capfd):
+    posts = timeline()
+    anonymous(posts)
+
+    result = program(credentials=egress, cursor=iso(posts[2]["creation_time"]), budget=40)
+
+    assert (result.code, len(result.items)) == (0, 5)
+    assert result.cursors == [iso(posts[0]["creation_time"])]
+    assert "observe-warning" not in capfd.readouterr().err
+
+
+def test_logged_out_a_timeline_ending_before_the_stored_posts_falls_back(anonymous, program, egress, capfd):
+    # Logged out, Facebook may serve only the newest post (research, section 3): the end of
+    # what it served is not the end of the timeline, so the account reads the rest.
+    posts = timeline()
+    anonymous(posts[:1])
+
+    result = program(credentials=egress, cursor=iso(posts[5]["creation_time"]), budget=40)
+
+    assert (result.code, len(result.items), result.cursors) == (3, 1, [])
+    assert "anonymous read refused (timeline_ended): " in capfd.readouterr().err
+
+
+def test_logged_out_a_timeline_of_only_stored_posts_is_a_normal_read(anonymous, program, egress):
+    posts = timeline()
+    anonymous(posts[:1])
+
+    result = program(credentials=egress, cursor=iso(posts[0]["creation_time"]), budget=40)
+
+    assert (result.code, result.cursors) == (0, [iso(posts[0]["creation_time"])])
+
+
+def test_logged_out_a_first_run_sets_the_cursor_however_short(anonymous, program, egress):
+    posts = timeline()
+    anonymous(posts[:1])
+
+    result = program(credentials=egress, budget=40)
+
+    assert (result.code, result.cursors) == (0, [iso(posts[0]["creation_time"])])
+
+
+def test_logged_out_a_spent_budget_is_still_a_normal_stop(anonymous, program, egress):
+    posts = timeline()
+    anonymous(posts)
+
+    result = program(credentials=egress, cursor=iso(posts[-1]["creation_time"]), budget=3)
+
+    assert (result.code, len(result.items), result.cursors) == (0, 3, [])
+
+
+def test_an_egress_file_for_another_egress_fails_before_any_request(anonymous, program, tmp_path, capfd):
+    anonymous(timeline())
+    proxy = tmp_path / "egress-proxy.json"
+    proxy.write_text('{"egress": "socks5://somewhere"}')
+
+    result = program(credentials=proxy, budget=40)
+
+    assert (result.code, result.requests) == (1, "0")
+    assert "egress" in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("error, kind", [
+    (fgs.LoginRequiredError("Login required: Facebook restricts access to this data to authenticated users."),
+     "login_required"),
+    (fgs.RateLimitExceededError("'Facebook rate limit exceeded."), "rate_limit"),
+], ids=["LoginRequiredError", "RateLimitExceededError"])
+def test_logged_out_a_refusal_only_the_library_saw_exits_3_with_its_kind(anonymous, program, egress, capfd, error, kind):
+    # A body the request counter let through, which the library still classified as a refusal.
+    posts = timeline()
+    anonymous(posts, refuse_after=2, answer=SimpleNamespace(status_code=200, url=GRAPHQL_URL, headers={},
+                                                            text='{"errors": [{"message": "?"}]}'),
+              library_error=error)
+
+    result = program(credentials=egress, cursor=iso(posts[-1]["creation_time"]), budget=40)
+
+    assert (result.code, len(result.items), result.cursors) == (3, 2, [])
+    assert f"anonymous read refused ({kind}): library: " in capfd.readouterr().err
+
+
+def test_logged_in_the_library_s_login_required_stays_an_error(anonymous, program):
+    posts = timeline()
+    anonymous(posts, refuse_after=2, answer=SimpleNamespace(status_code=200, url=GRAPHQL_URL, headers={}, text="{}"),
+              library_error=fgs.LoginRequiredError("Login required"))
+
+    assert program(budget=40).code == 1
+
+
+@pytest.mark.parametrize("name", sorted(NOT_REFUSALS))
+def test_logged_out_answers_that_only_look_like_refusals_pass(anonymous, program, egress, name):
+    posts = timeline()
+    anonymous(posts, refuse_after=1, answer=NOT_REFUSALS[name])
+
+    result = program(credentials=egress, cursor=iso(posts[2]["creation_time"]), budget=40)
+
+    assert result.code == 0
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["first run", "stored cursor"])
+def test_logged_out_a_timeline_with_no_post_falls_back(anonymous, program, egress, capfd, stored):
+    # A new source whose logged-out timeline is empty would otherwise exit 0 forever.
+    posts = timeline()
+    anonymous([])
+
+    result = program(credentials=egress, cursor=iso(posts[0]["creation_time"]) if stored else None, budget=40)
+
+    assert (result.code, result.items, result.cursors) == (3, [], [])
+    assert "anonymous read refused (empty): " in capfd.readouterr().err
+
+
+def test_logged_out_a_budget_spent_before_any_post_falls_back(anonymous, program, egress, capfd):
+    # What the library's endless retries of a refused request look like from here.
+    anonymous(timeline())
+
+    result = program(credentials=egress, budget=0)
+
+    assert (result.code, result.items, result.requests) == (3, [], "0")
+    assert "anonymous read refused (budget_spent): " in capfd.readouterr().err

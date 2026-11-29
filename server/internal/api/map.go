@@ -30,19 +30,16 @@ const (
 	MaxPlaces = 500
 )
 
-// categories are the read model's story categories (the understand task's).
-var categories = [...]string{"incident", "traffic", "utilities", "notice", "weather", "infrastructure", "community", "other"}
-
 // mapQuery is a checked map-area request.
 type mapQuery struct {
 	west, south, east, north float64
-	categories               []string // nil: every category
+	sel                      selection
 	since                    *time.Time
 	clusters                 bool
 }
 
 // parseMapQuery checks a map-area request's parameters; a mistake comes back as the
-// client's error.
+// client's error (the selection's are checked by the handler, against the read model).
 func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 	var m mapQuery
 	box, bad := parseBBox(q.Get("bbox"))
@@ -54,9 +51,6 @@ func parseMapQuery(q url.Values) (mapQuery, *badRequest) {
 		return m, &badRequest{CodeAreaTooLarge, fmt.Sprintf("the box is about %.0f km²; at most %.0f km²", area, MaxAreaKm2)}
 	} else if area > ClusterAboveKm2 {
 		m.clusters = true
-	}
-	if m.categories, bad = parseCategories(q); bad != nil {
-		return m, bad
 	}
 	if s := q.Get("since"); s != "" {
 		at, err := time.Parse(time.RFC3339, s)
@@ -100,34 +94,6 @@ func parseBBox(raw string) ([4]float64, *badRequest) {
 	return edges, nil
 }
 
-// parseCategories reads the optional `categories` filter (nil: every category).
-func parseCategories(q url.Values) ([]string, *badRequest) {
-	c := q.Get("categories")
-	if c == "" {
-		return nil, nil
-	}
-	var names []string
-	for _, name := range strings.Split(c, ",") {
-		name = strings.TrimSpace(name)
-		if !known(name) {
-			return nil, &badRequest{CodeBadRequest,
-				fmt.Sprintf("unknown category %q (%s)", name, strings.Join(categories[:], ", "))}
-		}
-		names = append(names, name)
-	}
-	return names, nil
-}
-
-// known: the category is one of the read model's.
-func known(category string) bool {
-	for _, c := range categories {
-		if c == category {
-			return true
-		}
-	}
-	return false
-}
-
 // areaKm2 is the box's area on the sphere, near enough for limits (a degree of latitude
 // is 110.574 km, a degree of longitude 111.320 km times the cosine of the latitude).
 func areaKm2(west, south, east, north float64) float64 {
@@ -153,13 +119,16 @@ type featureCollection struct {
 	Features  []feature `json:"features"`
 }
 
-// mapCTE: the box ($3–$6), the live stories that pass the filters ($1 categories, $2
-// since), and each one's places (one row per place and story).
-const mapCTE = `
+// mapCTE: the box ($3–$6), the live stories that pass the filters ($1 groups, $7
+// categories: the selection; $2 since), each with its full category id, and each one's
+// places (one row per place and story).
+var mapCTE = `
 WITH box AS (SELECT ST_MakeEnvelope($3, $4, $5, $6, 4326) AS g),
 stories AS (
-    SELECT story_id, category, state, summary, last_updated, expires_at, places, segment FROM read.live_stories_v1
-     WHERE ($1::text[] IS NULL OR category = ANY($1)) AND ($2::timestamptz IS NULL OR last_updated >= $2)),
+    SELECT s.story_id, c.category, s.state, s.summary, s.last_updated, s.expires_at, s.places, s.segment
+      FROM read.live_stories_v1 s, LATERAL (SELECT ` + fullCategory("s.category") + ` AS category) c
+     WHERE ` + selected("c.category", "$1", "$7") + `
+       AND ($2::timestamptz IS NULL OR s.last_updated >= $2)),
 placed AS (
     SELECT DISTINCT p.place_id, s.story_id, s.category, s.state, s.summary, s.last_updated, s.expires_at
       FROM stories s, jsonb_to_recordset(s.places) AS p(place_id text, role text)),
@@ -170,9 +139,10 @@ inbox AS (
      WHERE ST_Intersects(l.geom::geometry, box.g)
         OR (l.radius_m IS NOT NULL AND ST_DWithin(l.geom, box.g::geography, l.radius_m)))`
 
-// mapArea: GET /v1/map?bbox=w,s,e,n[&categories=a,b][&since=t][&zoom=z]. Places (points
-// and areas) with their stories, and segment lines; or, for a large box or a low zoom,
-// grid clusters with counts per category. One query each, so one moment of the read model.
+// mapArea: GET /v1/map?bbox=w,s,e,n[&groups=a,b][&categories=g/a,g/b][&since=t][&zoom=z].
+// Places (points and areas) with their stories, and segment lines; or, for a large box or a
+// low zoom, grid clusters with counts per category. One query each, so one moment of the
+// read model.
 func (s *server) mapArea(w http.ResponseWriter, r *http.Request) {
 	m, bad := parseMapQuery(r.URL.Query())
 	if bad != nil {
@@ -181,8 +151,17 @@ func (s *server) mapArea(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
+	sel, bad, err := s.parseSelection(ctx, r.URL.Query(), true)
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
+	}
+	if bad != nil {
+		writeError(w, s.log, http.StatusBadRequest, bad.code, bad.message)
+		return
+	}
+	m.sel = sel
 	out := featureCollection{Type: "FeatureCollection", Mode: "places", QueryBBox: []float64{m.west, m.south, m.east, m.north}}
-	var err error
 	if m.clusters {
 		out.Mode = "clusters"
 		out.Features, err = s.clusters(ctx, m)
@@ -193,42 +172,41 @@ func (s *server) mapArea(w http.ResponseWriter, r *http.Request) {
 		s.unavailable(w, r, err)
 		return
 	}
+	sel.mark(w)
 	writeJSON(w, s.log, http.StatusOK, out)
 }
 
-// filters are the query's optional filters as parameters (NULL when absent).
-func (m mapQuery) filters() (any, any) {
-	var categories any
-	if m.categories != nil {
-		categories = m.categories
-	}
+// filters are the query's filters as parameters: the selection's groups and categories,
+// and since (NULL when absent).
+func (m mapQuery) filters() (any, any, any) {
+	groups, categories := m.sel.params()
 	var since any
 	if m.since != nil {
 		since = *m.since
 	}
-	return categories, since
+	return groups, categories, since
 }
 
 // places: the box's places (newest story first, at most MaxPlaces) with their newest
 // StoriesPerPlace stories, then its segments; and whether places were cut.
 func (s *server) places(ctx context.Context, m mapQuery) ([]feature, bool, error) {
-	categories, since := m.filters()
+	groups, categories, since := m.filters()
 	rows, err := s.db.Query(ctx, mapCTE+`,
 place AS (
     SELECT max(x.last_updated) AS newest, l.place_id AS id, ST_AsGeoJSON(l.geom::geometry, 6) AS geometry,
            jsonb_build_object('type', 'place', 'place_id', l.place_id, 'kind', l.kind, 'radius_m', l.radius_m,
                'name', l.name, 'address', l.address, 'story_count', count(*),
                'stories', to_jsonb((array_agg(jsonb_build_object('story_id', x.story_id, 'category', x.category,
-                                       'state', x.state, 'summary', x.summary, 'last_updated', x.last_updated,
+                                       'group', split_part(x.category, '/', 1), 'state', x.state, 'summary', x.summary, 'last_updated', x.last_updated,
                                        'expires_at', x.expires_at)
-                                   ORDER BY x.last_updated DESC, x.story_id DESC))[1:$7])) AS properties
+                                   ORDER BY x.last_updated DESC, x.story_id DESC))[1:$8])) AS properties
       FROM inbox l JOIN placed x ON x.place_id = l.place_id
      GROUP BY l.place_id, l.kind, l.geom, l.radius_m, l.name, l.address
-     ORDER BY newest DESC, id LIMIT $8),
+     ORDER BY newest DESC, id LIMIT $9),
 segment AS (
     SELECT s.last_updated AS newest, s.story_id::text AS id, ST_AsGeoJSON(s.segment, 6) AS geometry,
            jsonb_build_object('type', 'segment', 'story_id', s.story_id, 'category', s.category,
-               'state', s.state, 'summary', s.summary, 'last_updated', s.last_updated,
+               'group', split_part(s.category, '/', 1), 'state', s.state, 'summary', s.summary, 'last_updated', s.last_updated,
                'expires_at', s.expires_at) AS properties
       FROM stories s, box WHERE s.segment IS NOT NULL AND ST_Intersects(s.segment, box.g))
 SELECT part, geometry, properties
@@ -236,7 +214,7 @@ SELECT part, geometry, properties
         UNION ALL
         SELECT 1, newest, id, geometry, properties FROM segment) u
  ORDER BY part, newest DESC, id`,
-		categories, since, m.west, m.south, m.east, m.north, StoriesPerPlace, MaxPlaces+1)
+		groups, since, m.west, m.south, m.east, m.north, categories, StoriesPerPlace, MaxPlaces+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("map places query: %w", err)
 	}
@@ -270,11 +248,11 @@ SELECT part, geometry, properties
 // the box); each cell's point is its places' mean, with how many places and distinct
 // stories it holds, and the stories per category.
 func (s *server) clusters(ctx context.Context, m mapQuery) ([]feature, error) {
-	categories, since := m.filters()
+	groups, categories, since := m.filters()
 	rows, err := s.db.Query(ctx, mapCTE+`,
 member AS (
-    SELECT least(floor((ST_X(i.geom::geometry) - $3) / (($5 - $3) / $7)), $7 - 1)::int AS cx,
-           least(floor((ST_Y(i.geom::geometry) - $4) / (($6 - $4) / $7)), $7 - 1)::int AS cy,
+    SELECT least(floor((ST_X(i.geom::geometry) - $3) / (($5 - $3) / $8)), $8 - 1)::int AS cx,
+           least(floor((ST_Y(i.geom::geometry) - $4) / (($6 - $4) / $8)), $8 - 1)::int AS cy,
            i.place_id, ST_X(i.geom::geometry) AS lng, ST_Y(i.geom::geometry) AS lat, x.story_id, x.category
       FROM inbox i JOIN placed x USING (place_id), box
      WHERE ST_Intersects(i.geom::geometry, box.g)),
@@ -291,7 +269,7 @@ SELECT ST_AsGeoJSON(ST_MakePoint(p.lng, p.lat), 6),
        jsonb_build_object('type', 'cluster', 'places', c.places, 'stories', c.stories, 'categories', k.categories)
   FROM cell c JOIN point p USING (cx, cy) JOIN per_category k USING (cx, cy)
  ORDER BY c.cy, c.cx`,
-		categories, since, m.west, m.south, m.east, m.north, GridCells)
+		groups, since, m.west, m.south, m.east, m.north, categories, GridCells)
 	if err != nil {
 		return nil, fmt.Errorf("map clusters query: %w", err)
 	}

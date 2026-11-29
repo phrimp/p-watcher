@@ -1,16 +1,17 @@
 //! What the story assembler decides without the database (pipeline spec, "Story
-//! assembler"): its settings (`config/stories.yaml`), the text similarity of two items, and
+//! assembler"): its settings (`config/stories.yaml`; the lifetimes and time windows are per
+//! category, in `config/categories.yaml`), the text similarity of two items, and
 //! a story's lifecycle, worked out from its members alone, so a story reads the same
 //! whatever order its items arrived or were replayed in.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::categories::{Group, LEGACY_IDS, LifetimeFrom, check_id, from_legacy};
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
-use crate::understanding::CATEGORIES;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -35,18 +36,14 @@ struct File {
     version: u32,
     near_m: f64,
     compatible: Vec<Vec<String>>,
-    window_hours: BTreeMap<String, u32>,
     similarity: Similarity,
-    lifetime_minutes: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]
 pub struct StorySettings {
     pub near_m: f64,
     compatible: Vec<Vec<String>>,
-    window_hours: BTreeMap<String, u32>,
     pub similarity: Similarity,
-    lifetime_minutes: BTreeMap<String, u32>,
     /// Hash of the parsed settings, for the stage version.
     pub hash: String,
 }
@@ -83,35 +80,16 @@ impl StorySettings {
         if !(file.near_m.is_finite() && file.near_m >= 0.0) {
             return Err(invalid("near_m must be 0 or more".into()));
         }
+        // Only news stories take more than one item. That each id is in the category list
+        // is checked by the stage, which has both files.
         for group in &file.compatible {
-            if let Some(unknown) = group.iter().find(|c| !CATEGORIES.contains(&c.as_str())) {
-                return Err(invalid(format!("compatible: {unknown:?} is not a category")));
+            for id in group {
+                match check_id(id) {
+                    Ok(Group::News) => {}
+                    Ok(_) => return Err(invalid(format!("compatible: {id:?} is not a news category"))),
+                    Err(problem) => return Err(invalid(format!("compatible: {problem}"))),
+                }
             }
-        }
-        if let Some(unknown) = file
-            .window_hours
-            .keys()
-            .find(|c| *c != "default" && !CATEGORIES.contains(&c.as_str()))
-        {
-            return Err(invalid(format!("window_hours: {unknown:?} is not a category")));
-        }
-        if !file.window_hours.contains_key("default") {
-            return Err(invalid("window_hours.default is missing".into()));
-        }
-        if let Some(missing) = CATEGORIES
-            .iter()
-            .find(|c| !file.lifetime_minutes.contains_key(**c))
-        {
-            return Err(invalid(format!("lifetime_minutes.{missing} is missing")));
-        }
-        if let Some(unknown) = file
-            .lifetime_minutes
-            .keys()
-            .find(|c| !CATEGORIES.contains(&c.as_str()))
-        {
-            return Err(invalid(format!(
-                "lifetime_minutes: {unknown:?} is not a category"
-            )));
         }
         for (name, band) in [("placed", file.similarity.placed), ("city", file.similarity.city)] {
             if !(0.0 <= band.new && band.new <= band.same && band.same <= 1.0) {
@@ -125,47 +103,33 @@ impl StorySettings {
         Ok(StorySettings {
             near_m: file.near_m,
             compatible: file.compatible,
-            window_hours: file.window_hours,
             similarity: file.similarity,
-            lifetime_minutes: file.lifetime_minutes,
             hash,
         })
     }
 
-    /// The categories a story of `category` may take items of (itself included).
+    /// Every category `compatible` names, for checking them against the category list.
+    pub fn compatible_ids(&self) -> impl Iterator<Item = &str> {
+        self.compatible.iter().flatten().map(String::as_str)
+    }
+
+    /// The categories a story of `category` may take items of (itself included), each
+    /// also as its old bare id when it is one of the 8 news ids of before the groups: a
+    /// pipeline built before them may have stored stories that way.
     pub fn compatible(&self, category: &str) -> Vec<String> {
-        let mut all = vec![category.to_string()];
-        for group in self.compatible.iter().filter(|g| g.iter().any(|c| c == category)) {
-            all.extend(group.iter().filter(|c| *c != category).cloned());
+        let category = from_legacy(category);
+        let mut all = vec![category.clone()];
+        for group in self.compatible.iter().filter(|g| g.contains(&category)) {
+            all.extend(group.iter().filter(|c| **c != category).cloned());
         }
+        let bare: Vec<String> = all
+            .iter()
+            .filter_map(|id| id.strip_prefix("news/"))
+            .filter(|name| LEGACY_IDS.contains(name))
+            .map(String::from)
+            .collect();
+        all.extend(bare);
         all
-    }
-
-    /// How far before its first or after its last report a story of `category` takes items.
-    pub fn window(&self, category: &str) -> Duration {
-        let hours = self
-            .window_hours
-            .get(category)
-            .or_else(|| self.window_hours.get("default"))
-            .copied()
-            .unwrap_or(0);
-        Duration::hours(i64::from(hours))
-    }
-
-    /// The widest window, for the candidate query.
-    pub fn widest_window(&self) -> Duration {
-        Duration::hours(i64::from(self.window_hours.values().copied().max().unwrap_or(0)))
-    }
-
-    pub fn lifetime(&self, category: &str) -> Duration {
-        // Every category has one (checked on load); an unknown one lives as `other`.
-        let minutes = self
-            .lifetime_minutes
-            .get(category)
-            .or_else(|| self.lifetime_minutes.get("other"))
-            .copied()
-            .unwrap_or(0);
-        Duration::minutes(i64::from(minutes))
     }
 }
 
@@ -216,6 +180,33 @@ pub struct Lifecycle {
     pub expires_at: DateTime<Utc>,
     pub sources: usize,
     pub official: bool,
+}
+
+/// The lifecycle of a story of a category in `group` (docs/specs/categories.md, "Story
+/// assembly, lifetimes and publishing"): [`lifecycle`], with `reposts` (the times of the
+/// members' duplicates) counting as reports outside news:
+/// - `news`: reposts change nothing (they count as spread only);
+/// - `classified`: a repost is its last report, so the listing lives its lifetime after it;
+/// - `whats_on`: a repost is its last report too, but the event lives its lifetime after its
+///   start: the earliest report (the answer gives no stated start or end yet).
+pub fn story_lifecycle(
+    group: Group,
+    members: &[Member],
+    reposts: &[DateTime<Utc>],
+    lifetime: Duration,
+) -> Option<Lifecycle> {
+    let mut life = lifecycle(members, lifetime)?;
+    if group == Group::News {
+        return Some(life);
+    }
+    if let Some(latest) = reposts.iter().max() {
+        life.last_seen = life.last_seen.max(*latest);
+    }
+    life.expires_at = match group.lifetime_from() {
+        Some(LifetimeFrom::Start) => life.first_seen + lifetime,
+        _ => life.resolving_since.unwrap_or(life.last_seen) + lifetime,
+    };
+    Some(life)
 }
 
 /// The lifecycle of a story of `category` from its members (at least one), in time order:

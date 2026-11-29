@@ -84,8 +84,10 @@ never reaches browsers and the site needs no CORS. The site:
   beside the panel (stacked on narrow screens).
   - **The panel:** the city feed.
   - **Links:** `?at=lat,lng` opens the map at zoom 16 on that spot; nothing marks it.
-  - **Category chips:** with everything shown, a chip shows only its category; after
-    that, chips toggle, never down to none.
+  - **Group toggles** (news on at first, kept in local storage) and **category chips**
+    for the groups that are on, labelled and coloured from `/v1/categories` (slice K.8;
+    `docs/specs/categories.md`, "Website"). With everything shown, a chip shows only its
+    category; after that, chips toggle, never down to none.
 
 ### Languages
 
@@ -107,8 +109,8 @@ never reaches browsers and the site needs no CORS. The site:
 - **Times:**
   - relative, numeric ("5 phút trước", "3 hours ago") with `Intl.RelativeTimeFormat`;
   - clock times in Asia/Ho_Chi_Minh, whatever the browser's zone.
-- **Labels:** categories and states have labels in every language, and stories stay in
-  Vietnamese.
+- **Labels:** states and groups have labels in every language; categories take theirs
+  from the server (Vietnamese, else English). Stories stay in Vietnamese.
 - **Adding a language:**
   1. a file like `en.ts`;
   2. an entry in `messages` and in `localeTags`;
@@ -200,7 +202,7 @@ never reaches browsers and the site needs no CORS. The site:
     answers, the only ones not from the snapshot.
 - **Unit tests (Vitest)** cover the languages:
   - same keys, placeholders and plural forms;
-  - labels for every category and state;
+  - labels for every state and group;
   - interpolation and plurals;
   - the language choice order;
   - relative times and city clock times.

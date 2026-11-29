@@ -1,5 +1,6 @@
 // Slice 4.1 (implementation plan, stage 4): the website on the Go server, on the real
-// read-model snapshot (corpus/snapshots/read-20261113, loaded as at capture). Expected
+// read-model snapshot (corpus/snapshots/read-20261113, loaded as at capture, with the
+// groups fixture on top: read-20261113-groups; news only here, as a first visit shows). Expected
 // stories were read by hand from the snapshot (see the server's map_test.go, detail_test.go
 // and feed_test.go). Map tiles are answered blank: no test reaches the internet.
 import { expect, test, type Page } from '@playwright/test';
@@ -104,7 +105,7 @@ test('text from the server is shown as text, never run as markup', async ({ page
       body: JSON.stringify({
         next_cursor: null,
         stories: [{
-          story_id: 1, category: 'notice', state: 'emerging', summary: markup, first_seen: new Date().toISOString(),
+          story_id: 1, category: 'news/notice', group: 'news', state: 'emerging', summary: markup, first_seen: new Date().toISOString(),
           last_updated: new Date().toISOString(), expires_at: new Date(Date.now() + 3_600_000).toISOString(),
           sources: 1, official: false, spread: 0, places: [], segment: null,
           links: [{ title: '<script>window.__pwned=2</script>', url: 'javascript:window.__pwned=3', label: null, time: new Date().toISOString() }],
@@ -163,7 +164,7 @@ test("a pin's popup shows a place's text as text too", async ({ page }) => {
   // Substituted answers (not the snapshot): a place whose name and story are markup.
   const markup = '<img src=x onerror="window.__pwned=1">';
   const now = new Date().toISOString();
-  const story = { story_id: 7, category: 'traffic', state: 'emerging', summary: markup, last_updated: now,
+  const story = { story_id: 7, category: 'news/traffic', group: 'news', state: 'emerging', summary: markup, last_updated: now,
     expires_at: new Date(Date.now() + 3_600_000).toISOString() };
   await page.route('**/v1/map**', (route) =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({

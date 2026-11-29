@@ -61,6 +61,23 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
             .is_err()
     );
     assert_eq!(states(&db).await["in_review"], waiting);
+    // A news answer with people is refused too: news never records anyone.
+    let news_with_people = serde_json::json!({
+        "category": "news/community", "summary": "Chủ tịch HĐND TP.HCM trao Huy hiệu Đảng",
+        "mentions": [], "status": "info", "needs_location": false,
+        "people": [{"name": "", "role": "other", "contacts": [{"kind": "url", "value": "https://example.vn"}]}]
+    });
+    let refused = review::answer(
+        &db.pipeline,
+        question.id,
+        &news_with_people,
+        "human:test",
+        clock.now(),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("people"), "{refused}");
+    assert_eq!(states(&db).await["in_review"], waiting);
 
     // A good answer is stored as an example and takes the item on through the stages.
     let answer = serde_json::json!({
@@ -86,7 +103,7 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
             .unwrap();
     assert_eq!(
         (category.as_str(), decided_by.as_str()),
-        ("community", "human:test")
+        ("news/community", "human:test")
     );
     assert_eq!(
         db.count("SELECT count(*) FROM pipeline.examples WHERE decided_by = 'human:test'")
@@ -106,6 +123,7 @@ async fn items_no_rule_fits_wait_for_a_person_and_their_answer_takes_them_on() {
         since: soak_now() - Duration::days(30),
         until: None,
         reason: "understand check",
+        selection: None,
     };
     replay(&pipeline, &db.pipeline, &range, &clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
@@ -156,6 +174,12 @@ async fn the_hand_written_rules_answer_their_alerts_and_the_rest_go_to_review() 
     .unwrap();
     assert_eq!(decided_by, "rule:understand.official.flood-warning@1");
     assert_eq!(summary, "Cảnh báo lũ trên các sông: Quảng Trị, Đắk Lắk");
+    let categories: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT category FROM pipeline.understandings ORDER BY category")
+            .fetch_all(&db.admin)
+            .await
+            .unwrap();
+    assert_eq!(categories, ["news/notice", "news/weather"]);
     // Rule decisions count toward the rule, and are no examples (examples are fallback results).
     assert_eq!(
         db.count("SELECT sum(applied)::bigint FROM pipeline.rules").await,
@@ -284,6 +308,7 @@ async fn a_question_is_withdrawn_when_a_rule_decides_the_item_after_all() {
         since: clock.now() - Duration::days(30),
         until: None,
         reason: "rules loaded",
+        selection: None,
     };
     replay(&pipeline, &db.pipeline, &all, &clock).await.unwrap();
     pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
@@ -365,4 +390,169 @@ async fn an_answer_needs_a_named_author() {
             "{nameless:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn the_category_list_is_part_of_the_understand_version_and_a_used_category_cannot_leave_it() {
+    let db = TestDb::new().await;
+    db.load_inbox("alerts-20261110").await;
+    let clock = FakeClock::at(
+        chrono::DateTime::parse_from_rfc3339("2026-11-11T09:00:00Z")
+            .unwrap()
+            .into(),
+    );
+    let config = common::scratch_config("understand-categories");
+    rule_store::load_file(&db.pipeline, &config.join(RULES), clock.now())
+        .await
+        .unwrap();
+    let pipeline = Pipeline::with_config(&config)
+        .unwrap()
+        .replace(Arc::new(PassThrough::new(
+            "gate",
+            State::Normalized,
+            State::Accepted,
+        )))
+        .unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    let versions = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT stage_version FROM pipeline.understandings ORDER BY stage_version",
+        )
+        .fetch_all(&db.admin)
+        .await
+        .unwrap()
+    };
+    let first = versions().await;
+    assert_eq!(first.len(), 1);
+    assert!(first[0].starts_with("understand-2+"), "{first:?}");
+    let reunderstand = |reason: &'static str| {
+        let range = ReplayRange {
+            stage: "understand",
+            source_id: Some("fb.thongtinchinhphu"),
+            since: clock.now() - Duration::days(30),
+            until: None,
+            reason,
+            selection: None,
+        };
+        let (pipeline, db, clock) = (&pipeline, &db, &clock);
+        async move {
+            replay(pipeline, &db.pipeline, &range, clock).await.unwrap();
+            pipeline.run_until_idle(&db.pipeline, clock).await.unwrap();
+        }
+    };
+
+    // A label changes: a new list, a new version.
+    let yaml = config.join("categories.yaml");
+    let original = std::fs::read_to_string(&yaml).unwrap();
+    let relabelled = original.replace("label_en: Weather,", "label_en: Weather warning,");
+    std::fs::write(&yaml, &relabelled).unwrap();
+    clock.advance(Duration::minutes(2));
+    reunderstand("categories relabelled").await;
+    let second = versions().await;
+    assert_eq!(second.len(), 1);
+    assert_ne!(second, first);
+
+    // news/weather goes, but the flood warnings are filed under it: refused, the last list
+    // (and version) stays, and the rules still decide.
+    let without_weather: String = relabelled
+        .lines()
+        .filter(|line| !line.contains("id: news/weather,"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&yaml, without_weather).unwrap();
+    clock.advance(Duration::minutes(2));
+    reunderstand("weather removed").await;
+    assert_eq!(versions().await, second);
+    assert_eq!(db.count("SELECT count(*) FROM pipeline.understandings").await, 11);
+    assert_eq!(
+        db.count("SELECT count(*) FROM pipeline.understandings WHERE category = 'news/weather'")
+            .await,
+        9
+    );
+}
+
+#[tokio::test]
+async fn a_list_started_without_a_category_in_use_files_its_answers_under_the_groups_other() {
+    let db = TestDb::new().await;
+    db.load_inbox("soak-20261109").await;
+    let clock = FakeClock::at(soak_now());
+    let pipeline = Pipeline::with_config(&common::config_dir()).unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+    let question = review::open(&db.pipeline, "understand", 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|q| q.input["url"].as_str().unwrap().contains("phuong-duc-nhuan"))
+        .unwrap();
+    let answer = serde_json::json!({
+        "category": "community",
+        "summary": "Chủ tịch HĐND TP.HCM trao Huy hiệu Đảng tại phường Đức Nhuận",
+        "mentions": [{"place": "phường Đức Nhuận", "role": "area", "district": ""}],
+        "status": "info",
+        "needs_location": false
+    });
+    review::answer(&db.pipeline, question.id, &answer, "human:test", clock.now())
+        .await
+        .unwrap();
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    // The pipeline restarts with a list that has lost news/community: there is no older
+    // list to keep, so it runs with this one (and logs what is missing).
+    let config = common::scratch_config("lost-community");
+    let yaml = config.join("categories.yaml");
+    let text: String = std::fs::read_to_string(&yaml)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.contains("id: news/community,"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&yaml, text).unwrap();
+    let restarted = Pipeline::with_config(&config).unwrap();
+    clock.advance(Duration::hours(1));
+    let range = ReplayRange {
+        stage: "understand",
+        source_id: Some("rss.tuoitre.thoi-su"),
+        since: soak_now() - Duration::days(30),
+        until: None,
+        reason: "after the restart",
+        selection: None,
+    };
+    replay(&restarted, &db.pipeline, &range, &clock).await.unwrap();
+    restarted.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    // The person's answer is used, filed under the group's other, and the item goes on.
+    let (category, decided_by, state): (String, String, String) = sqlx::query_as(
+        "SELECT u.category, u.decided_by, s.state FROM pipeline.understandings u
+           JOIN pipeline.item_states s USING (raw_item_id) WHERE u.raw_item_id = $1",
+    )
+    .bind(question.raw_item_id)
+    .fetch_one(&db.admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        (category.as_str(), decided_by.as_str(), state.as_str()),
+        ("news/other", "human:test", "published")
+    );
+}
+
+#[tokio::test]
+async fn a_rule_file_with_old_bare_ids_is_stored_with_news_ids() {
+    let db = TestDb::new().await;
+    let clock = FakeClock::at(soak_now());
+    let file = common::scratch_config("bare-rules").join(RULES);
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("category: news/", "category: ")).unwrap();
+
+    rule_store::load_file(&db.pipeline, &file, clock.now())
+        .await
+        .unwrap();
+
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT output->>'category' FROM pipeline.rules ORDER BY 1")
+            .fetch_all(&db.admin)
+            .await
+            .unwrap();
+    assert_eq!(stored, ["news/notice", "news/weather"]);
 }

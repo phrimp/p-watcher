@@ -2,7 +2,8 @@
 // placeholders, messages fill in their parameters and plurals, the language is picked as
 // specified, and times read as people in Ho Chi Minh City read them.
 import { describe, expect, it } from 'vitest';
-import { CATEGORIES, STATES, formatRelative, formatTime, locales, messages, pickLocale, translate } from './index';
+import { GROUPS } from '../groups';
+import { STATES, formatRelative, formatTime, locales, messages, pickLocale, translate } from './index';
 import { pluralFor } from './index';
 import type { Message } from './vi';
 
@@ -25,9 +26,9 @@ describe('messages', () => {
     }
   });
 
-  it('labels every category and state the read model has', () => {
+  it('labels every state the read model has, and every group', () => {
     for (const locale of locales) {
-      for (const c of CATEGORIES) expect(translate(locale, `category.${c}`), `${locale} ${c}`).not.toContain('category.');
+      for (const g of GROUPS) expect(translate(locale, `group.${g}`), `${locale} ${g}`).not.toContain('group.');
       for (const s of STATES) expect(translate(locale, `state.${s}`), `${locale} ${s}`).not.toContain('state.');
     }
   });

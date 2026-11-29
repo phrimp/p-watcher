@@ -88,7 +88,7 @@ the real read model whose times are shifted to the moment of the test.
 
 ### Map area (slice 3.2)
 
-`GET /v1/map?bbox=west,south,east,north[&categories=a,b][&since=RFC3339][&zoom=z]`
+`GET /v1/map?bbox=west,south,east,north[&groups=a,b][&categories=g/a,g/b][&since=RFC3339][&zoom=z]`
 returns a GeoJSON FeatureCollection with three extra members:
 - `mode`: `places` or `clusters`;
 - `query_bbox`: the box asked about. GeoJSON's own `bbox` would claim the features'
@@ -99,14 +99,17 @@ Every time is in UTC. The answer comes from one query, so it shows one moment of
 model.
 
 - **Filters:**
-  - `categories`: the stories' categories, from `incident`, `traffic`, `utilities`,
-    `notice`, `weather`, `infrastructure`, `community`, `other`;
+  - `groups` and `categories` (slice K.7, `docs/specs/categories.md`, "Server API"):
+    neither is news only; categories are full ids (`classified/rental`) from the published
+    list (`read.categories_v1`), each implying its group; the 8 bare news names are still
+    accepted for one release, with a `Deprecation` header. Answers carry the full id and
+    the group;
   - `since`: stories last updated at or after the given time.
   - A place shows only when it has a story that passes them.
 - **Places mode:**
   - **Place features:** a point, with `type: place`, `place_id`, `kind` (point or area),
-    `radius_m` (areas), `name`, `address`, `story_count`, and `stories`: the 5 newest,
-    each with id, category, state, summary, last update and expiry (`expires_at`, for
+    `radius_m` (areas), `name`, `address`, `story_count`, and `stories`: the 5 newest of
+    the selection, each with id, category, group, state, summary, last update and expiry (`expires_at`, for
     clients to drop it in time; segments carry it too).
   - **Which places:**
     - a point inside the box, tested flat as the box is drawn;
@@ -117,12 +120,13 @@ model.
 - **Clusters mode:** used when the box is over 400 km², or `zoom` is below 12.
   - The box is cut into an 8 × 8 grid.
   - Each cell holding places is one Point feature (`type: cluster`) at its places' mean,
-    with `places`, `stories` (distinct) and `categories` (stories per category).
+    with `places`, `stories` (distinct) and `categories` (stories per category, keyed by
+    full id: a category added to the list is counted with no server change).
   - Places count by their point; segments aren't drawn.
 - **Limits:**
   - a box over 25,000 km² is `area_too_large`;
-  - a malformed or out-of-order bbox, an unknown category, a bad `since` or a zoom
-    outside 0–22 is `bad_request`;
+  - a malformed or out-of-order bbox, an unknown group or category (`flagged` included),
+    a bad `since` or a zoom outside 0–22 is `bad_request`;
   - queries are bounded at 3 s, and a failure is `unavailable` (503), logged.
 
 ### Place and story (slice 3.3)
@@ -131,25 +135,27 @@ model.
 already shows every story in view, so tapping a spot added nothing.
 
 - **The story object:** every answer below uses the same story object:
-  - `story_id`, `category`, `state`, `summary`;
+  - `story_id`, `category` (the full id, `group/name`), `group`, `state`, `summary`;
   - the times `first_seen`, `last_updated` and `expires_at`;
   - the counts `sources`, `official` and `spread`;
   - `places`: each with `place_id`, `role`, `kind`, `name`, `address`, `point` [lng, lat]
     and `radius_m`;
   - `segment`: a GeoJSON line, or null;
   - `links`: the sources, each with title, url, label and time.
-- **Place detail:** `GET /v1/places/{id}` returns `{"place": {...,
+- **Place detail:** `GET /v1/places/{id}[?groups=a,b]` returns `{"place": {...,
   "live_stories": n}, "stories": [...]}`.
-  - The stories are its live stories, newest first, at most 100; `live_stories` counts
-    them all.
+  - The stories are its live stories of the groups asked for (news without `groups`; no
+    `categories` here), newest first, at most 100; `live_stories` counts them all.
   - Both come from one query, so they always agree.
-  - A place with no live story is `not_found`.
+  - A place with no live story of those groups is `not_found`.
 - **Story detail:** `GET /v1/stories/{id}` returns `{"story": {...}, "history": [{"kind",
   "at"}]}`.
   - The history is the story's changes (new, updated, removed) from
     `story_changes_v1`, oldest first. The read model doesn't record the state at each
     change, so the history gives kinds and times, not states.
-  - A story not live is `not_found`; an id that isn't a number is `bad_request`.
+  - It takes no `groups`: any live story of a published group is given. A story not live,
+    or of a group never published (`flagged`), is `not_found`; an id that isn't a number
+    is `bad_request`.
 - **Live places once per query:** the live places are read once per query (a
   materialized CTE).
   - The view works out every live story, so it is never called per row.
@@ -160,10 +166,10 @@ already shows every story in view, so tapping a spot added nothing.
 
 ### City feed and hot areas (slice 3.4)
 
-- **City feed:** `GET /v1/feed[?categories=a,b][&cursor=c][&limit=n]` returns
-  `{"stories": [...], "next_cursor": "..." | null}`.
-  - The stories are `read.city_feed_v1`'s: live stories with no site or segment, as
-    story objects, newest first (`last_updated`, then id).
+- **City feed:** `GET /v1/feed[?groups=a,b][&categories=g/a,g/b][&cursor=c][&limit=n]`
+  returns `{"stories": [...], "next_cursor": "..." | null}`.
+  - The stories are `read.city_feed_v1`'s: live stories with no site or segment, of the
+    selection (as the map's), as story objects, newest first (`last_updated`, then id).
   - `limit` defaults to 50 and may go up to 100.
   - **The cursor:** opaque to clients. Inside, it is the page's last story's update time
     (microseconds) and id, versioned (`v1:`).
@@ -184,8 +190,12 @@ already shows every story in view, so tapping a spot added nothing.
 
 ### Changes since (slice 3.5)
 
-`GET /v1/changes[?cursor=c][&limit=n]` returns `{"changes": [...], "next_cursor": "...",
-"more": bool, "reset": bool}`.
+`GET /v1/changes[?cursor=c][&limit=n][&groups=a,b]` returns `{"changes": [...],
+"next_cursor": "...", "more": bool, "reset": bool}`.
+
+- **Groups** (no `categories` here): news without `groups`. A changed story live but
+  outside the groups asked for comes as `removed` (a replay may have moved it to another
+  group); a client that never held it ignores that.
 
 - **Without a cursor:** no changes, only where they start: the last change past any open
   gap (below). A client takes one *before* it loads, so nothing changed during the load
@@ -214,6 +224,28 @@ already shows every story in view, so tapping a spot added nothing.
   - A malformed or future-dated cursor is `bad_request`.
 - **Cost:** each poll works out the live stories and places. The short cache (3.6) is
   what bounds this.
+
+### Groups and categories (slice K.7)
+
+`docs/specs/categories.md`, "Server API", and its "Built so far (slice K.7)".
+
+- **`GET /v1/categories`** returns `{"categories": [{"id", "group", "label_vi",
+  "label_en", "colour", "shown_by_default"}]}`: `read.categories_v1`, in the
+  configuration's order (`position`). `flagged` categories are never in it. No parameters.
+- **The list** is read from the read model and kept for the cache interval
+  (`OBSERVE_SERVER_CACHE_SECONDS`; with none, read on every request that needs it). One
+  read at a time: requests needing it meanwhile wait for that read, each only as long as
+  its own context. A read that fails while a list is held keeps that list (logged); with
+  none held, the request is `unavailable`.
+- **The selection** (map, clusters, feed: `groups` and `categories`; place detail and
+  changes: `groups` only): neither parameter is `news`; a named category implies its group
+  and narrows it (every category of the groups named with no category named, plus the
+  categories named). Groups are the published three; categories must be in the list.
+- **Bare ids:** the 8 news names of before the groups (`traffic`) are read as `news/*` for
+  one release, answered with `Deprecation: @1795824000` (2026-11-28; RFC 9745), which CORS
+  exposes. A news category added since has only its full id.
+- **Stored bare:** a category stored without a group (the 2026-11-13 snapshot) is answered
+  as `news/<name>`; the group is read from the id.
 
 ### Keys, CORS, limits and cache (slice 3.6)
 
@@ -247,7 +279,7 @@ already shows every story in view, so tapping a spot added nothing.
     configured origin it carries `Access-Control-Allow-Origin` (that origin), methods
     `GET`, headers `X-Api-Key` and `If-None-Match`, and max age 600.
   - **Answers to our origins:** they carry `Access-Control-Allow-Origin`, and expose
-    `ETag`, `X-Request-Id` and `Retry-After`.
+    `ETag`, `X-Request-Id`, `Retry-After` and `Deprecation` (slice K.7).
   - **Other origins** get no CORS headers.
   - Every answer has `Vary: Origin`.
 - **Rate limits:** a token bucket per client address and per key, refilled evenly over
@@ -407,6 +439,11 @@ already shows every story in view, so tapping a spot added nothing.
     then comes, and each is given once. A gap never closed is passed after 10 minutes,
     and a cursor ahead of every change is reset.
   - **Old and forged cursors** reset or are refused.
+
+- **Built so far (slice K.7):** groups and categories in every route, and
+  `GET /v1/categories`; see the categories spec's "Built so far (slice K.7)". The tests
+  load the snapshot with a groups fixture on top (`read-20261113-groups`, an overlay:
+  `overlay.yaml` names its base).
 
 - **Built so far (slice 3.6):** keys, CORS, rate limits, ETags and the cache, tested on
   the snapshot:

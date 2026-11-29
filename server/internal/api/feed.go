@@ -59,18 +59,15 @@ func parseCursor(s string) (feedCursor, *badRequest) {
 
 // feedQuery is a checked city-feed request.
 type feedQuery struct {
-	categories []string
-	after      *feedCursor
-	limit      int
+	after *feedCursor
+	limit int
 }
 
-// parseFeed checks a city-feed request's parameters.
+// parseFeed checks a city-feed request's parameters (the selection's are checked by the
+// handler, against the read model).
 func parseFeed(q url.Values) (feedQuery, *badRequest) {
 	var f feedQuery
 	var bad *badRequest
-	if f.categories, bad = parseCategories(q); bad != nil {
-		return f, bad
-	}
 	if f.limit, bad = parseLimit(q); bad != nil {
 		return f, bad
 	}
@@ -84,9 +81,9 @@ func parseFeed(q url.Values) (feedQuery, *badRequest) {
 	return f, nil
 }
 
-// feed: GET /v1/feed[?categories=a,b][&cursor=c][&limit=n]. The city feed (live stories
-// with no site or segment), newest first, a page at a time: `next_cursor` (null on the
-// last page) gives the next. Paging is by position (update time and id), so each story
+// feed: GET /v1/feed[?groups=a,b][&categories=g/a,g/b][&cursor=c][&limit=n]. The city feed
+// (live stories with no site or segment) of the selection (news without one), newest first,
+// a page at a time: `next_cursor` (null on the last page) gives the next. Paging is by position (update time and id), so each story
 // comes once while the feed doesn't change; a story updated meanwhile moves to the top,
 // which "changes since" (3.5) tells clients about.
 func (s *server) feed(w http.ResponseWriter, r *http.Request) {
@@ -95,22 +92,29 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.log, http.StatusBadRequest, bad.code, bad.message)
 		return
 	}
-	var categories, afterTime, afterID any
-	if f.categories != nil {
-		categories = f.categories
+	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
+	defer cancel()
+	sel, bad, err := s.parseSelection(ctx, r.URL.Query(), true)
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
 	}
+	if bad != nil {
+		writeError(w, s.log, http.StatusBadRequest, bad.code, bad.message)
+		return
+	}
+	groups, categories := sel.params()
+	var afterTime, afterID any
 	if f.after != nil {
 		afterTime, afterID = f.after.lastUpdated, f.after.storyID
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
-	defer cancel()
 	rows, err := s.db.Query(ctx, `WITH `+livePlaces+`
 SELECT `+storyJSON+`, s.last_updated, s.story_id
   FROM read.city_feed_v1 s
- WHERE ($1::text[] IS NULL OR s.category = ANY($1))
+ WHERE `+selected(fullCategory("s.category"), "$1", "$5")+`
    AND ($2::timestamptz IS NULL OR (s.last_updated, s.story_id) < ($2::timestamptz, $3::bigint))
  ORDER BY s.last_updated DESC, s.story_id DESC
- LIMIT $4`, categories, afterTime, afterID, f.limit+1)
+ LIMIT $4`, groups, afterTime, afterID, f.limit+1, categories)
 	if err != nil {
 		s.unavailable(w, r, fmt.Errorf("feed query: %w", err))
 		return
@@ -140,6 +144,7 @@ SELECT `+storyJSON+`, s.last_updated, s.story_id
 		s.unavailable(w, r, fmt.Errorf("feed rows: %w", err))
 		return
 	}
+	sel.mark(w)
 	writeJSON(w, s.log, http.StatusOK, map[string]any{"stories": list, "next_cursor": next})
 }
 

@@ -308,3 +308,43 @@ async fn a_cell_pushed_out_by_a_hotter_one_ends_its_sources_hot_until() {
     assert_eq!(hot_until(&db, TUOITRE).await, Some(at(9, 35)));
     assert_eq!(hot_until(&db, THANHNIEN).await, Some(at(10, 5)));
 }
+
+/// Files the item under `category`, as understanding would have (slice K.4: heat counts
+/// news only).
+async fn understood(db: &TestDb, id: i64, category: &str) {
+    sqlx::query(
+        "INSERT INTO pipeline.understandings (raw_item_id, category, summary, mentions, status, needs_location,
+             decided_by, confidence, signature, stage_version, understood_at)
+         VALUES ($1, $2, 'Tóm tắt.', '[]', 'info', false, 'human:test', 1, 'sig', 'test', now())",
+    )
+    .bind(id)
+    .bind(category)
+    .execute(&db.admin)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn listings_and_events_never_make_an_area_hot() {
+    let db = TestDb::new().await;
+    soak(&db, &[TUOITRE]).await;
+    // The three Tuổi Trẻ items at Hàng Xanh (08:35-08:54), heat 3 as news: one news, one
+    // listing, one event.
+    let mut ids = Vec::new();
+    for url in [
+        "nhuan-100261109115503285.htm",
+        "ng-be-100261109151734147.htm",
+        "khong-100261109151212498.htm",
+    ] {
+        ids.push(mentions(&db, url, &[(Some(HANG_XANH), "site", "place")]).await);
+    }
+    understood(&db, ids[0], "news/traffic").await;
+    understood(&db, ids[1], "classified/rental").await;
+    understood(&db, ids[2], "whats_on/event").await;
+
+    let t = tick(&db.pipeline, &settings(), at(9, 0)).await.unwrap();
+
+    assert!((t.heat[&X].heat - 1.0).abs() < 1e-9, "{:?}", t.heat);
+    assert!(t.hot.is_empty());
+    assert_eq!(hot_until(&db, TUOITRE).await, None);
+}

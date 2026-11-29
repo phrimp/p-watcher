@@ -113,7 +113,7 @@ func TestACentralBoxGivesItsPlacesWithTheirStoriesAndItsSegments(t *testing.T) {
 		t.Errorf("metro %v", p)
 	}
 	story := p["stories"].([]any)[0].(map[string]any)
-	if story["story_id"] != float64(223) || story["category"] != "infrastructure" || story["state"] != "resolving" {
+	if story["story_id"] != float64(223) || story["category"] != "news/infrastructure" || story["state"] != "resolving" {
 		t.Errorf("metro story %v", story)
 	}
 	if s, _ := story["summary"].(string); len(s) < 20 {
@@ -150,12 +150,12 @@ func TestCategoriesAndSinceFilterTheStories(t *testing.T) {
 		fmt.Sprint(got) != "[208 191]" {
 		t.Errorf("Bình Quới stories %v", got)
 	}
-	_, body = get(t, "GET", base+"/v1/map?bbox="+binhQuoi+"&categories=notice", nil)
+	_, body = get(t, "GET", base+"/v1/map?bbox="+binhQuoi+"&categories=news/notice", nil)
 	place := find(features(t, body), "place_id", "area:binh quoi")
 	if fmt.Sprint(storyIDs(place)) != "[208]" || props(place)["story_count"] != float64(1) {
 		t.Errorf("Bình Quới notices %v", props(place))
 	}
-	_, body = get(t, "GET", base+"/v1/map?bbox="+binhQuoi+"&categories=weather,traffic", nil)
+	_, body = get(t, "GET", base+"/v1/map?bbox="+binhQuoi+"&categories=news/weather,news/traffic", nil)
 	if fs := features(t, body); len(fs) != 0 {
 		t.Errorf("no weather or traffic there, got %v", fs)
 	}
@@ -209,14 +209,14 @@ func TestACityWideBoxGivesGridClusters(t *testing.T) {
 		t.Fatalf("central cluster %v", centre)
 	}
 	categories := centre["categories"].(map[string]any)
-	if categories["infrastructure"] == nil || centre["stories"].(float64) < categories["infrastructure"].(float64) {
+	if categories["news/infrastructure"] == nil || centre["stories"].(float64) < categories["news/infrastructure"].(float64) {
 		t.Errorf("central cluster categories %v of %v stories", categories, centre["stories"])
 	}
 
 	// The filters hold in clusters too: notices only.
-	_, body = get(t, "GET", base+"/v1/map?bbox=106.35,10.35,107.15,11.15&categories=notice", nil)
+	_, body = get(t, "GET", base+"/v1/map?bbox=106.35,10.35,107.15,11.15&categories=news/notice", nil)
 	for _, f := range features(t, body) {
-		if cats := props(f)["categories"].(map[string]any); len(cats) != 1 || cats["notice"] == nil {
+		if cats := props(f)["categories"].(map[string]any); len(cats) != 1 || cats["news/notice"] == nil {
 			t.Errorf("a cluster with other than notices: %v", cats)
 		}
 	}
@@ -253,6 +253,7 @@ func TestBadMapQueriesAreRefusedWithTheirCode(t *testing.T) {
 		"bbox=106.6,95,106.7,96":                 "bad_request",
 		"bbox=-181,10,-179,11":                   "bad_request",
 		"bbox=" + central + "&categories=gossip": "bad_request",
+		"bbox=" + central + "&groups=flagged":    "bad_request",
 		"bbox=" + central + "&since=yesterday":   "bad_request",
 		"bbox=" + central + "&zoom=31":           "bad_request",
 		"bbox=100,0,120,20":                      "area_too_large", // about 4.8 million km²

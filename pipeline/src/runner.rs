@@ -49,14 +49,15 @@ pub enum PipelineError {
     #[error(transparent)]
     DedupeConfig(#[from] crate::dedupe::ConfigError),
     #[error(transparent)]
+    Categories(#[from] crate::reload::LoadError<crate::categories::CategoriesError>),
+    #[error(transparent)]
     UnderstandConfig(#[from] stages::UnderstandSetupError),
     #[error(transparent)]
     ResolveConfig(#[from] crate::resolve::ResolveSetupError),
     #[error(transparent)]
     AssembleConfig(#[from] crate::assemble::AssembleSetupError),
     #[error(transparent)]
-    /// sources.yaml for the publish stage.
-    PublishSources(#[from] crate::reload::LoadError<crate::sources::SourcesError>),
+    PublishConfig(#[from] crate::publish::PublishSetupError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -157,14 +158,22 @@ impl Pipeline {
     /// `config_dir`, and stubs for the rest.
     pub fn with_config(config_dir: &std::path::Path) -> Result<Pipeline, PipelineError> {
         let normalizer = crate::normalize::Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
-        let gate = stages::Gate::load(&config_dir.join("quality.yaml"), &config_dir.join("sources.yaml"))?;
+        let gate = stages::Gate::load(
+            &config_dir.join("quality.yaml"),
+            &config_dir.join("sources.yaml"),
+            &config_dir.join("categories.yaml"),
+        )?;
         let deduper = crate::dedupe::Deduper::from_file(&config_dir.join("dedupe.yaml"))?;
         Pipeline::skeleton()
             .replace(Arc::new(stages::Normalize::new(normalizer)))?
             .replace(Arc::new(gate))?
-            .replace(Arc::new(stages::Dedupe::new(deduper)))?
+            .replace(Arc::new(stages::Dedupe::new(
+                deduper,
+                crate::categories::CategoryFile::load(&config_dir.join("categories.yaml"))?,
+            )))?
             .replace(Arc::new(stages::Understand::load(
                 &config_dir.join("engine.yaml"),
+                &config_dir.join("categories.yaml"),
                 &config_dir.join("sources.yaml"),
                 &config_dir.join("llm.yaml"),
             )?))?
@@ -174,11 +183,13 @@ impl Pipeline {
             )?))?
             .replace(Arc::new(crate::assemble::Assemble::load(
                 &config_dir.join("stories.yaml"),
+                &config_dir.join("categories.yaml"),
                 &config_dir.join("sources.yaml"),
                 &config_dir.join("llm.yaml"),
             )?))?
             .replace(Arc::new(crate::publish::Publish::load(
                 &config_dir.join("sources.yaml"),
+                &config_dir.join("categories.yaml"),
             )?))
     }
 
@@ -236,6 +247,7 @@ impl Pipeline {
         .await?;
         let Some((raw_item_id, attempts)) = claimed else {
             tx.rollback().await?;
+            stage.idle(pool, now).await;
             return Ok(None);
         };
         let item = Item {

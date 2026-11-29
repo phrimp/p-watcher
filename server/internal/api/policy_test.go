@@ -113,7 +113,8 @@ func TestOnlyConfiguredWebOriginsGetCORS(t *testing.T) {
 	resp, _ = request(t, "GET", base+"/v1/feed", map[string]string{"Origin": "https://map.example.vn", "X-Api-Key": testKey})
 	if resp.Header.Get("Access-Control-Allow-Origin") != "https://map.example.vn" ||
 		!strings.Contains(resp.Header.Get("Vary"), "Origin") ||
-		!strings.Contains(resp.Header.Get("Access-Control-Expose-Headers"), "ETag") {
+		!strings.Contains(resp.Header.Get("Access-Control-Expose-Headers"), "ETag") ||
+		!strings.Contains(resp.Header.Get("Access-Control-Expose-Headers"), "Deprecation") {
 		t.Errorf("a GET from our origin: %v", resp.Header)
 	}
 
@@ -192,8 +193,8 @@ func TestAnswersCarryETagsAndAreCachedBriefly(t *testing.T) {
 	if resp, again := request(t, "GET", url, key); again != first || resp.Header.Get("ETag") != etag {
 		t.Errorf("within 20 s: a new answer")
 	}
-	resp, later := request(t, "GET", base+"/v1/feed?limit=5&categories=notice", key)
-	_, sameQuery := request(t, "GET", base+"/v1/feed?categories=notice&limit=5", key)
+	resp, later := request(t, "GET", base+"/v1/feed?limit=5&categories=news/notice", key)
+	_, sameQuery := request(t, "GET", base+"/v1/feed?categories=news/notice&limit=5", key)
 	if resp.StatusCode != 200 || later != sameQuery {
 		t.Errorf("the same query in another order isn't the same answer")
 	}

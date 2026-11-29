@@ -373,6 +373,7 @@ async fn replay_resets_a_source_and_time_range_to_a_stages_input_state() {
         since: soak_hour(9),
         until: Some(soak_hour(12)),
         reason: "understand prompt changed",
+        selection: None,
     };
     assert_eq!(replay(&pipeline, &db.pipeline, &range, &clock).await.unwrap(), 12);
 
@@ -444,6 +445,7 @@ async fn replay_revives_dead_items_only_from_the_stage_that_gave_up_or_earlier()
         since: soak_hour(0),
         until: None,
         reason: "normalizer fixed",
+        selection: None,
     };
 
     // It died in normalize, before understanding: an understand replay leaves it dead.
@@ -475,6 +477,7 @@ async fn replay_refuses_an_unknown_stage_or_an_empty_reason() {
         since: soak_hour(0),
         until: None,
         reason: "why not",
+        selection: None,
     };
     assert!(replay(&pipeline, &db.pipeline, &range, &clock).await.is_err());
     range.stage = "gate";

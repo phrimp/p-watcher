@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Cánh đồng dứa mọc trên dải phân cách đại lộ Hoa Lư, Ninh Bình
     mentions:
     - place: đại lộ Hoa Lư
@@ -23,7 +23,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Cao nguyên đá Đồng Văn được đề nghị gia hạn danh hiệu UNESCO
     mentions: []
     status: info
@@ -35,7 +35,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Hà Nội phá chuyên án ma túy, bắt 136 đối tượng
     mentions: []
     status: info
@@ -47,7 +47,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: utilities
+    category: news/utilities
     summary: Áp dụng cơ cấu giá bán lẻ điện sinh hoạt 5 bậc
     mentions: []
     status: ongoing
@@ -59,7 +59,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Câu hỏi trách nhiệm khi AI xác thực điện tử sai
     mentions: []
     status: info
@@ -71,7 +71,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Xe tải tông liên tiếp hai xe máy, 2 người chết, 1 người nguy kịch
     mentions: []
     status: resolved
@@ -83,7 +83,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Triệt phá đường dây lừa đảo đầu tư qua ứng dụng LB-Pro
     mentions: []
     status: info
@@ -95,7 +95,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Mr Pips và Mr Hunter bị đề nghị án chung thân
     mentions: []
     status: info
@@ -107,7 +107,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Tài khoản ngân hàng phải liên kết VNeID trước 30/6/2027
     mentions: []
     status: planned
@@ -119,7 +119,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Cảnh báo thủ đoạn thu gom tài khoản ngân hàng để lừa đảo
     mentions: []
     status: info
@@ -131,7 +131,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bản tin tổng hợp nhiều tin trong nước và quốc tế
     mentions: []
     status: info
@@ -143,7 +143,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Ảnh hoa chào buổi sáng
     mentions: []
     status: info
@@ -155,7 +155,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Triều Tiên bác cáo buộc tấn công sàn Binance
     mentions: []
     status: info
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Tự chủ sản xuất nhiên liệu cho tên lửa S-75
     mentions: []
     status: info
@@ -179,7 +179,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Trộm đồng hồ gần 8 tỷ đồng rồi gửi trả kèm thư xin lỗi
     mentions: []
     status: info

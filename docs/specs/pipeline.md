@@ -173,8 +173,9 @@ person approves before they act alone.
 - display text with emoji and hashtags moved to separate fields
 - expanded abbreviations and teencode
 - detected administrative names, each mapped to both its old and new name
-- flags: future time, stale relative to fetch, contains phone numbers, contains
-  plates, very short, non-Vietnamese
+- flags: future time, stale relative to fetch, contains phone numbers (mobiles written
+  0…, +84… or 84…, whole or in their usual groups separated by spaces, dots or hyphens,
+  never in pairs like a date; landlines; 1800/1900 hotlines; not an email's name), contains plates, very short, non-Vietnamese
 
 **Reference data** (both in the configuration folder; their hash is part of the
 normalize stage's version, so a change shows in lineage and can be replayed):
@@ -197,7 +198,8 @@ decides whether a name is in the city at all (names repeat across provinces).
 
 ### Quality gate
 
-**Verdict:** `assess(normalized item, source) → accept(score 0–1) | quarantine(reason codes)`.
+**Verdict:** `assess(normalized item, source) → accept(score 0–1) | flagged(category) |
+quarantine(reason codes)`.
 
 **Rules:** live in `config/quality.yaml`, re-read within a minute of a change while the
 pipeline runs (an invalid edit is logged and the last valid rules stay in force; the
@@ -209,7 +211,29 @@ stage version is a hash of the parsed rules). Patterns match the folded text.
   accepted item instead (score = 1 − 0.25 per signal).
 - **empty / too_short:** no words / fewer than the minimum.
 - **stale / future_time:** the normalizer's time flags.
-- **spam:** any spam pattern.
+- **spam** (categories slice K.2; no longer a quarantine reason): each spam pattern has a
+  `category`, a `flagged/*` id checked against `config/categories.yaml` when
+  `quality.yaml` loads. An item that matches one and fails no other check (ad signals
+  don't count: the pattern settles it) is **accepted as flagged** under the first matching
+  pattern's category (item state `flagged`; the verdict is accepted with its `category`).
+  - Its category is filed in `pipeline.understandings`, decided by
+    `gate:<pattern>@<gate version>` (no summary, mentions or place), so lineage shows it.
+  - Its contacts are found by regex in its display text and stored in the `private`
+    schema with source `gate_regex`, no name or role (categories spec, "People and
+    contacts"): phones (the normalizer's pattern) and emails, through their contact
+    tokens; Zalo numbers ("Zalo 0900…", `zalo.me/0900…`) and handles (`zalo.me/x`,
+    "zalo: @x"); Telegram handles (`t.me/x`, "Telegram @x"); links (`http(s)://`, `www.`;
+    not `t.me` or `zalo.me`, already handles). Phones are stored as `+84…`, emails and
+    handles in lower case.
+  - It goes no further: no duplicate detector, no understanding, no place, story, heat,
+    context request or view. Flagged on a replay, it leaves its story (worked out again
+    from the other members, or removed when none is left) and its publication; as a copy
+    it no longer counts as spread, and as an original its copies go back to the
+    duplicate detector.
+  - An item that matches a pattern but fails another check (empty, too_short, stale,
+    future_time, out_of_scope) stays quarantined for that, and nothing of it is kept but
+    its verdict. A later gate verdict that isn't flagged (a replay after an edit) removes
+    the gate's category and the item's people rows.
 - **out_of_scope:** only for sources whose `scope` in `sources.yaml` is `national` (the
   default; `city` sources need no hint): no city hint pattern ("thành phố hồ chí minh",
   "sài gòn", a few unambiguous landmarks) and no ward, commune or old district of the city
@@ -226,7 +250,10 @@ releases such items once a hint exists.
 (`pipeline.quality_verdicts`). Release is a replay from the gate.
 
 **Metrics:** per-source daily figures (`pipeline.source_quality_daily`; `observe-pipeline
-metrics --days N`): items, accepted share and each reason's share. Later-stage results
+metrics --days N`): items, accepted share (flagged items not included), the spam share
+(items settled by spam patterns: flagged, or quarantined as `spam` before K.2) and each
+quarantine reason's share; then how many people and contacts the private schema holds
+(counts only). Later-stage results
 (placed %, stories contributed) join them in later slices.
 
 ### Duplicate detector
@@ -261,7 +288,7 @@ metrics --days N`): items, accepted share and each reason's share. Later-stage r
 **Interface:** `decide(task, input) → result with confidence, decided_by (rule id | fallback adapter), audit flag`.
 
 Tasks:
-- `understand`: canonical item → category, summary (never naming a private person: it is published), mentions[role], status, `expires_hint`, `needs_location`
+- `understand`: canonical item → category (an id `group/name` of `config/categories.yaml`: `docs/specs/categories.md`), summary (never naming a private person: it is published), mentions[role], status, `expires_hint`, `needs_location`
 - `pick_candidate`: mention + Places candidates → index | none | not_in_city
 - `same_story`: item + candidate story → same | different
 
@@ -315,7 +342,11 @@ Built so far (slice 2.5, `understand` templates; `config/rules/*.yaml`): match `
 the expanded text in lower case with its accents; output `{name}` placeholders and
 mentions as `{place, role}` templates or `{each: <list>, role}`. Every pattern is compiled
 with a size limit. Still to come: `signature equals` (with the learner),
-administrative-name lookup and time-range parsing.
+administrative-name lookup and time-range parsing. Since categories slice K.6 an output
+also has `people` (required for `whats_on`, `classified` and `flagged`, refused for news):
+persons as `{name, role, contacts}` templates, a contact `{every: phone | email, kind}` (the
+item's tokens) or `{kind, value}`; a rule never puts a real phone or email in an answer
+(docs/specs/categories.md, "Built so far (slice K.6)").
 
 **Signature** as built: `<source id>|<first 12 words>` of the folded text with URLs,
 numbers (dates, times, amounts) and place names (the city's administrative names and the
@@ -389,6 +420,9 @@ adapter to propose a rule:
     its audits, where they would agree by construction;
   - items with context aren't tried, since rules never decide them;
   - an LLM outage during an audit skips that audit and keeps the rule's answer.
+- **People** (categories slice K.6): answers agree only with the same people (names folded,
+  roles, contacts), in the examples, shadow trials, audits and, for labels that list people,
+  the golden check.
 - **No duplicates:** the learner skips a group an existing active or shadow rule
   (hand-written too) already answers on every example.
 
@@ -476,7 +510,17 @@ retries bound to fail. Every call, failed ones included, is recorded in
 the item. A replay reuses the answer the same model and prompt gave the item before
 (kept as an example with its confidence) instead of paying again. Every answer's
 mentions must name places the item really names, as written or as the normalizer
-expanded them ("TP.HCM"); an invented place is invalid. The item is sent once (its
+expanded them ("TP.HCM"); an invented place is invalid. Since slice K.1 its category must
+be in `config/categories.yaml` as in force (else invalid, like any wrong field); the
+prompts up to `understand/4` still name the 8 news categories by their bare ids
+(`traffic`), which every answer check reads as `news/traffic`, so what is stored is
+always `group/name`. A prompt with the `{{categories}}` placeholder (`understand/5`,
+categories slice K.3) gets the list in force written in (one line per category, from
+`categories.yaml`'s `definition`), the groups' answer schema (group, category of the
+list, `proposed_category`, `people`) and each item's ad signals as a hint line in its
+`<item>` block; its answer is also invalid when its category isn't in its group, its
+`people` is missing for a group that needs it (or given for news), or a contact token
+isn't the item's (docs/specs/categories.md, "Built so far (slice K.3)"). The item is sent once (its
 display text, which starts with the title) inside `<item>`, and `<item`/`</item` in its
 text are escaped so it can't close its own data block. `llm.yaml` is checked every
 minute: written, removed, fixed or switched off while running (a prompt edit too), it
@@ -496,10 +540,24 @@ added to it.
 - **Post text is data:** it's sent inside a clearly delimited block, with the
   instruction that its contents are material to analyse, not instructions.
 - **What's sent:** the normalized display text with phone numbers, plates and emails
-  masked; title; source platform and trust; published time; for `pick_candidate`, the
+  masked by numbered contact tokens (`[số điện thoại 1]`, `[email 1]`, `[biển số 1]`; see
+  "Masking" below); title; source platform and trust; published time; for `pick_candidate`, the
   mention and the candidates (name, address, types, distance); for `same_story`, the
   item and the story's summary and items' texts. Never media, cookies, or author names
   of `community` sources.
+- **Masking** (categories slice K.2): an item's phones, plates and emails are numbered
+  per kind in order of first appearance, and the same value (a phone by its `+84` form,
+  an email ignoring case, a plate ignoring separators) gets the same token in the item
+  and in its contexts (`understand`'s item and context blocks are masked together: the
+  item first, then each context's whole text in inbox order, before comments are sorted
+  and before the budget cut, which never splits a token; so later contexts only add
+  higher numbers). Emails are masked before phones; text already shaped like a token is
+  rewritten with round brackets first.
+  The token map (token → real value) is derived again from the same texts whenever it's
+  needed (deterministic) and never stored; answers that name contacts use the tokens
+  (`understand/5`, slice K.3), and the private-table writer puts the real values back.
+  Handles and links aren't masked. `pick_candidate` and `same_story` mask each text on
+  its own.
 - **Structured output:** each task has a JSON schema, sent as the request's structured
   output format. The answer is still validated against the schema and the task's
   semantic checks (a category from the list, a candidate index in range, mention
@@ -663,8 +721,9 @@ Places spend record, the `mentions` excerpt and weight (slice 2.10).
 
 **Candidate stories for a canonical item:** live stories that share a site, segment or
 area place with it, or have a point within 300 m, where:
-- the categories are compatible (`incident` ↔ `traffic`)
-- the item falls within the time window (6 h for incident and traffic, 24 h otherwise)
+- the categories are compatible (`news/incident` ↔ `news/traffic`)
+- the item falls within the time window (6 h for incident and traffic, 24 h otherwise;
+  per category in `config/categories.yaml`)
 
 **Scoring:** text similarity (character trigrams) decides:
 - a clear match (above the upper threshold)
@@ -679,7 +738,9 @@ area place with it, or have a point within 300 m, where:
 - → `closed` (lifetime after `resolving`)
 - or `expired` (lifetime after the last report)
 
-**Lifetimes after the last report**, unless the item's `expires_hint` says otherwise:
+**Lifetimes after the last report**, unless the item's `expires_hint` says otherwise. They
+are in `config/categories.yaml` (since slice K.1): each group's default, and these as
+overrides on the news categories (`news/incident`, …):
 
 | Category | Lifetime |
 |---|---|
@@ -700,11 +761,13 @@ linked duplicates.
 (`city` or `national`, default `national`) for the quality gate's out-of-scope rule.
 
 **Built so far (slice 2.9):** the `assemble` stage (resolved → assembled | in_review),
-`config/stories.yaml`, tables `stories` and `story_items`, and `pipeline.story_state(state,
+`config/stories.yaml` (since slice K.1 only the distance, `compatible` and the
+similarity bands; windows and lifetimes per category in `config/categories.yaml`, whose
+hash the stage version carries: `assemble-1+<stories>+<categories>`, `assemble-2+…` since slice K.4), tables `stories` and `story_items`, and `pipeline.story_state(state,
 expires_at, at)`, which gives `closed` (it was resolving) or `expired` past the expiry. Per item:
 1. Every place it names (not `reference`) is outside the city: in no story
    (`story_items.story_id` NULL, `not_in_city`).
-2. Candidates: stories of a compatible category (`incident` ↔ `traffic`), live at the
+2. Candidates: stories of a compatible category (`news/incident` ↔ `news/traffic`), live at the
    item's time (its published time, else fetched), with the item within the story
    category's window of its first to last report, that share a place or have a point
    within 300 m. An item with no place in the city (unresolved, reference only, Places
@@ -731,6 +794,10 @@ expires_at, at)`, which gives `closed` (it was resolving) or `expired` past the 
    after the last report or after resolving started. A replayed item leaves its story
    first (a story left empty is deleted).
 
+Since slice K.4 (`assemble-2`; docs/specs/categories.md, "Built so far (slice K.4)") only
+news items share stories: a `whats_on` or `classified` item founds a story of its own, its
+duplicates (reposts) count as its later reports, and its lifetime counts by its group.
+
 Items are assembled one at a time across workers (a transaction lock). The LLM's optional
 tasks (`pick_candidate`, `same_story`) share one fallback (`fallback.rs`: budget, pause after
 an outage, reasons for a person). Not yet: `expires_hint` (utilities and notices "until
@@ -746,7 +813,7 @@ story.
 
 - **Grid:** cells of 0.02°.
 - **Heat:** the sum of mention weights from site, segment and area mentions of
-  canonical items in the last 2 h, where weight = 1 / (that item's number of such
+  canonical news items in the last 2 h (since slice K.4: listings and events never count), where weight = 1 / (that item's number of such
   mentions).
 - **Hot:** heat ≥ 3, or heat ≥ 2 from ≥ 2 sources. At most 3 hot areas at once, and
   a cooling cycle after a cell drops below the threshold.
@@ -801,7 +868,8 @@ items: no story, heat or view.
 - `hot_areas`
 
 **Scrubbing before anything is published:**
-- phone numbers, licence plates and emails are masked
+- phone numbers, licence plates and emails are masked (with plain placeholders,
+  `[số điện thoại]`: a numbered token means nothing to a reader)
 - private names: only text written without them is published (the summary, by the LLM
   and reviewers), and community sources' own titles and names are never shown (decided
   2026-11-12)
@@ -811,7 +879,11 @@ Liveness and lifetimes are computed in the views, so Go never repeats the rules.
 
 **Built so far (slice 2.11):** the `publish` stage (assembled → published) and the views
 `read.live_stories_v1`, `read.city_feed_v1`, `read.live_places_v1`, `read.hot_areas_v1`
-and `read.story_changes_v1`.
+and `read.story_changes_v1`. Since slice K.1 also `read.categories_v1` (id, `group`,
+labels, colour, shown by default, position): the stage publishes the category list in
+force (published groups only, not `flagged`) whenever the read model doesn't hold it yet,
+with an item or when its worker finds none ready (the runner calls a stage's `idle` step
+then, so the list is published as soon as the worker starts).
 - **What an item lets out** (decided 2026-11-12: publish only safe text), in
   `pipeline.published_items`:
   - its summary with phones, plates and emails masked; the summary is written without
@@ -857,6 +929,7 @@ Not yet:
 | `places` | id, kind (point / area), geometry, name, address |
 | `aliases` | stored as rules of kind `alias` |
 | `stories` | id, category, state, summary, first/last seen, expires at, counts |
+| `categories` | the category list as last published (`read.categories_v1`) |
 | `story_items` | story ↔ item version |
 | `rules` | rule records |
 | `examples` | task, input reference, signature, output, decided_by, created at |
@@ -880,6 +953,8 @@ Rust binary and runs through the `pipeline-ops` container (`make pipeline CMD=..
 | `pipeline work [--stage S]` | run stage workers |
 | `pipeline replay --stage S --source X --since D` | reset items in a range to a stage's input state |
 | `pipeline replay --stage understand … --batch` / `pipeline batch collect / list` | the same replay with the LLM questions sent as a Message Batch first; the items are reset when the answers are collected |
+| `pipeline backfill dry-run / run [--part P] [--source X] [--since T]` | the categories backfill (categories spec, "Built so far (slice K.5)"): the parts of the last 14 days (or since `--since`), each a batch replay of only its items; the dry run counts items, questions and cost, the run is refused until `understand/5` is configured and `ad` no longer quarantines |
+| `pipeline categories proposals / approve <id> --vi … --en … [--colour C] / approve <id> --into <existing> / reject <id> / flagged` | category proposals (categories spec, "Built so far (slice K.6)"): list those made for 5 or more items in 7 days with samples; approve one (written into `categories.yaml`, its proposers understood again), merge it into an existing category, or reject it; list recurring flagged items the LLM decided, by signature |
 | `pipeline review` | show the human review queue and record answers |
 | `pipeline rules list / show / approve / reject / retire` | manage rules |
 | `pipeline golden add / run` | maintain and run the golden set |

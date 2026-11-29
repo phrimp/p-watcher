@@ -160,9 +160,10 @@ context:
     # each fetch is cut at 45 s: 10 of them fit the run's limit
     batch: 10
     timeout_seconds: 600
-  # Comments of posts (3+ comments, config/context.yaml) and Facebook post links, through
-  # the facebook_page account pool: about 4 to 8 account requests a post. Off until the
-  # operator decides to spend the accounts' budget on it.
+  # Comments of posts (3+ comments, config/context.yaml) and Facebook post links: logged out
+  # first (facebook_anon), a facebook_page account when Facebook refuses that read; about 4 to
+  # 8 requests a post. Off until the timeline trial has run 24 hours
+  # (docs/specs/facebook-anonymous.md); then the operator decides.
   - resolver: facebook
     enabled: false
     interval_minutes: 15

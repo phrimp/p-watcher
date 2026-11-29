@@ -1,11 +1,11 @@
-<!-- The city feed (docs/specs/web.md, "Panel"): citywide stories, newest first, a page at
-     a time. -->
+<!-- The city feed (docs/specs/web.md, "Panel"): citywide stories of the groups and
+     categories asked for, newest first, a page at a time. -->
 <script lang="ts">
-  import { api, type Story } from './api';
+  import { api, type Filter, type Story } from './api';
   import StoryCard from './StoryCard.svelte';
   import { t } from './i18n';
 
-  let { categories }: { categories: string | undefined } = $props();
+  let { filter }: { filter: Filter } = $props();
   let stories = $state<Story[]>([]);
   let cursor = $state<string | null>(null);
   let status = $state<'loading' | 'ok' | 'unavailable'>('loading');
@@ -15,7 +15,7 @@
   async function page(after: string | null, signal: AbortSignal) {
     status = 'loading';
     try {
-      const answer = await api.feed(categories, after ?? undefined, signal);
+      const answer = await api.feed(filter, after ?? undefined, signal);
       if (signal.aborted) return;
       if (after) {
         // A story updated meanwhile can come again on a later page: kept once.
@@ -35,7 +35,7 @@
 
   // The first page again whenever the filters change.
   $effect(() => {
-    void categories;
+    void filter;
     const controller = new AbortController();
     current = controller;
     void page(null, controller.signal);

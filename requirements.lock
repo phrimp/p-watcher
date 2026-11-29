@@ -13,7 +13,7 @@ certifi==2026.10.23
     #   requests
 charset-normalizer==3.5.2
     # via requests
-facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@afe9492e6e6d10855e48bc5d692490f08b861eca
+facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@aee865001d31cf86869a07471f1135ef71a53b16
     # via observe (pyproject.toml)
 h11==0.16.0
     # via httpcore

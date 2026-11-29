@@ -8,8 +8,11 @@
 # corpus-local/quality/cases.yaml and run when it is mounted.
 #
 # Fields: title, text, published_at, fetched_at, scope (city | national).
-# expect: verdict (accepted | quarantined); reasons: codes that must be among the
-# verdict's reasons (an accepted item has none); optional ad_signals (exact, sorted).
+# expect: verdict (accepted | flagged | quarantined); reasons: codes that must be among the
+# verdict's reasons (an accepted or flagged item has none); optional ad_signals (exact,
+# sorted); for a flagged item, its category and the contacts the gate's regexes find
+# (kind and real value, normalised; any order). Contacts in format cases are reserved
+# numbers (+84 9000 000xx) and invented handles, never real ones.
 
 - name: a city headline from a national outlet
   source: rss.tuoitre.thoi-su raw_items 62
@@ -122,14 +125,59 @@
     reasons: [ad]
     ad_signals: [price, sale]
 
-- name: spam
+- name: spam is accepted as flagged, with its pattern's category
   source: format (a giveaway lure of the kind seen on pages)
   text: Nhận quà miễn phí tại Thành phố Hồ Chí Minh, click vào link dưới đây để nhận ngay
   fetched_at: 2026-11-10T09:15:16Z
   scope: national
   expect:
+    verdict: flagged
+    reasons: []
+    category: flagged/spam
+    contacts: []
+
+- name: an easy-money job lure is flagged as a scam, with its contacts
+  source: format (a job lure of the kind seen on pages and Threads; reserved number, invented handle, link and mailbox)
+  text: |-
+    Việc nhẹ lương cao cho sinh viên, làm tại nhà 2-3 tiếng mỗi ngày.
+    Liên hệ Zalo 0900 000 003 (hoặc gọi +84 900 000 003), Telegram @ViecLamNhanh_HCM.
+    Đăng ký tại https://bit.ly/viec-nhe-hcm. Gửi CV về Tuyendung.HCM@Example.com
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: city
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: [contact, phone]
+    category: flagged/scam
+    contacts:
+      - {kind: phone, value: '+84900000003'}
+      - {kind: zalo, value: '+84900000003'}
+      - {kind: telegram, value: vieclamnhanh_hcm}
+      - {kind: url, value: 'https://bit.ly/viec-nhe-hcm'}
+      - {kind: email, value: tuyendung.hcm@example.com}
+
+- name: Zalo and Telegram links give their handles
+  source: format (a click-bait post with its links; invented handles)
+  text: Bấm vào link để nhận ưu đãi ở Thành phố Hồ Chí Minh, nhắn zalo.me/0900000004 hoặc t.me/UuDaiSaiGon
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000004'}
+      - {kind: zalo, value: '+84900000004'}
+      - {kind: telegram, value: uudaisaigon}
+
+- name: a spam item that fails another check stays quarantined
+  source: format (the giveaway lure, with no city hint, from a national source)
+  text: Nhận quà miễn phí tại Hà Nội, click vào link dưới đây để nhận ngay
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
     verdict: quarantined
-    reasons: [spam]
+    reasons: [out_of_scope]
 
 - name: a city landmark is a city hint
   source: rss.vnexpress.thoi-su (a live headline of 2026-11-10, first sentence)
@@ -191,3 +239,104 @@
     verdict: quarantined
     reasons: [ad]
     ad_signals: [price, sale]
+
+- name: a token written in the post itself is not a contact token
+  source: format (a lure quoting a masked number, as reposted text sometimes does; reserved number)
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gọi [số điện thoại 3] hoặc 0900 000 006
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000006'}
+
+- name: phones written 84… without the plus, or with hyphens, are phones
+  source: format (reserved numbers in the two writings the pattern missed)
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gọi 84900000007 hoặc 0900-000-008
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: [phone]
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000007'}
+      - {kind: phone, value: '+84900000008'}
+
+- name: an email whose name is a phone number stays an email
+  source: format (a reserved number used as a mailbox name)
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gửi thư về 0900000009@example.com
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: []
+    category: flagged/spam
+    contacts:
+      - {kind: email, value: 0900000009@example.com}
+
+- name: a Zalo group link is a link, and a handle ends before a full stop
+  source: format (invented group id and handle)
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, vào nhóm https://zalo.me/g/abcxyz123, nhắn zalo.me/QuaTang.HCM. Hoặc Telegram @QuaTangHCM.
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    category: flagged/spam
+    contacts:
+      - {kind: url, value: 'https://zalo.me/g/abcxyz123'}
+      - {kind: zalo, value: quatang.hcm}
+      - {kind: telegram, value: quatanghcm}
+
+- name: dates, times and shorthand prices are not phones or plates
+  source: format (a notice with dates written with hyphens, a time and prices)
+  text: Từ ngày 07-11-2026 đến 20-11-2026, lúc 20h30, nhà hát ở Thành phố Hồ Chí Minh mở bán vé 22tr5 và 500k tại quận 12
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: [price]
+
+- name: a Zalo handle that is only dots or an at sign is left out, and the item is still flagged
+  source: format (a lure with its handles elided, as copied posts often show them; reserved number)
+  text: 'Nhận quà miễn phí ở Thành phố Hồ Chí Minh, nhắn zalo: @... hoặc zalo.me/... hoặc gọi 0900 000 017'
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000017'}
+
+- name: dates and times written with hyphens, dots or slashes are not phones
+  source: format (how notices write a day and an hour; days 03, 05, 07, 08 and 09 start like mobiles)
+  text: Thành phố Hồ Chí Minh cấm xe từ 03-11-2026 09:30 đến 05-11-2026 22:00, rồi 07-11-2026 08:00, 08.11.2026, 09/11/2026 10:30 và 09-11-2026 06:00
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+    ad_signals: []
+
+- name: phones written in their usual groups are phones
+  source: format (reserved numbers grouped 4-3-3 with dots, 3-3-4 with spaces, +84 3-3-3, and a landline 028 4-4)
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gọi 0900.000.018, 090 000 0019, +84 900-000-020 hoặc 028 3829 1234
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: [phone]
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000018'}
+      - {kind: phone, value: '+84900000019'}
+      - {kind: phone, value: '+84900000020'}
+      - {kind: phone, value: '+842838291234'}

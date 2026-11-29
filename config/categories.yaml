@@ -1,0 +1,50 @@
+# Groups and categories (docs/specs/categories.md, "Groups and categories"). Re-read while
+# the pipeline runs (within a minute); an edit that doesn't load is logged and the last
+# valid list stays in force, and so is one that removes a category a live story, a stored
+# answer or a rule still uses. The list is published as `read.categories_v1`, and its hash
+# is part of the `understand` stage version.
+version: 1
+
+# The groups are fixed in code (what each one does: published, grouped into stories,
+# people in the answer, shown by default). Here: how long a story of the group stays live,
+# unless its category says otherwise. Minutes.
+# - news: after its last report (or, once resolving, after the report that said it was
+#   over); `window_hours`: how far before its first or after its last report a story takes
+#   items (only news stories take more than one).
+# - whats_on: after its start (until its stated end when the post gives one). The answer
+#   gives no start or end yet, so the start is its first report.
+# - classified: after its last report (a repost refreshes it).
+# - flagged: never published, so no lifetime.
+groups:
+  news: {lifetime_minutes: 1440, window_hours: 24}
+  whats_on: {lifetime_minutes: 1440}
+  classified: {lifetime_minutes: 4320}
+  flagged: {}
+
+# Ids are `group/name`; every group keeps its `<group>/other`. Colour: the map pin's.
+# `lifetime_minutes` and (news only) `window_hours` override the group's. `definition`: one
+# line for the understand prompt (`understand/5`), which lists the categories in this order
+# (for news: the first that fits); without one the prompt shows the English label.
+categories:
+  - {id: news/traffic, label_vi: Giao thông, label_en: Traffic, colour: '#dc2626', lifetime_minutes: 90, window_hours: 6, definition: 'anything happening on a road: a crash, a vehicle on fire, congestion, closed or changed roads, traffic rules and their enforcement at a place. Not a road being built (infrastructure).'}
+  - {id: news/weather, label_vi: Thời tiết, label_en: Weather, colour: '#d97706', lifetime_minutes: 360, definition: 'rain, floods, tides, storms, heat, landslides, and warnings about them.'}
+  - {id: news/utilities, label_vi: Điện nước, label_en: Power & water, colour: '#d97706', lifetime_minutes: 720, definition: 'power, water and telecom: cuts, works, prices and tariffs. Not a power plant being built (infrastructure).'}
+  - {id: news/incident, label_vi: Sự cố, label_en: Incident, colour: '#dc2626', lifetime_minutes: 180, window_hours: 6, definition: 'a physical event at a place off the road: fire, collapse, drowning, explosion, someone hurt, a theft, robbery or assault at a place, and the police follow-up of such an event. Not fraud, online scams, drug rings, corruption or trials of old cases (news/other).'}
+  - {id: news/notice, label_vi: Thông báo, label_en: Notice, colour: '#7c3aed', lifetime_minutes: 4320, definition: 'an announcement telling people something concrete they must do or will face, with a when or where: a closure, a schedule, a deadline, a rule taking effect, a warning, an official denial of false news. Not leaders'' directions, plans, targets, speeches, meetings, budgets or statistics (news/other).'}
+  - {id: news/infrastructure, label_vi: Hạ tầng, label_en: Infrastructure, colour: '#2563eb', lifetime_minutes: 4320, definition: 'building, upgrading or planning public works (roads, bridges, metro, canals, parks, public buildings), with their site clearance and compensation.'}
+  - {id: news/community, label_vi: Cộng đồng, label_en: Community, colour: '#059669', lifetime_minutes: 1440, definition: 'local life reported: ceremonies and festivals already held, awards, charity, health campaigns for residents, stories of people. Something residents can still go to, with a time and a place, is whats_on.'}
+  - {id: news/other, label_vi: Khác, label_en: Other, colour: '#2563eb', lifetime_minutes: 1440, definition: 'all other news: politics and policy, the economy, crime cases without an event at a place, opinion, entertainment, news from abroad.'}
+
+  - {id: whats_on/event, label_vi: Sự kiện, label_en: Event, colour: '#db2777', definition: 'an event a resident can go to, with a time and a place: an exhibition, a concert, a fair, a festival day, a meetup, a workshop, a sports game open to join, a free health check.'}
+  - {id: whats_on/other, label_vi: Hoạt động khác, label_en: Other activity, colour: '#be185d', definition: 'something else to go to or join at a time and place that is not an event: a class starting, a group outing, a volunteer call.'}
+
+  - {id: classified/rental, label_vi: Cho thuê, label_en: For rent, colour: '#0891b2', definition: 'a room, flat, house, shop or office offered or wanted for rent, or a room-mate wanted.'}
+  - {id: classified/job, label_vi: Việc làm, label_en: Jobs, colour: '#0d9488', definition: 'a job offered or wanted, with no fee or deposit asked first.'}
+  - {id: classified/for_sale, label_vi: Mua bán, label_en: For sale, colour: '#65a30d', definition: 'things or property offered or wanted for sale: goods, vehicles, land, a flat, a business to take over.'}
+  - {id: classified/service, label_vi: Dịch vụ, label_en: Services, colour: '#ca8a04', definition: 'a service offered by a person or business: repairs, moving, cleaning, tutoring and courses, food delivery, beauty, pet care.'}
+  - {id: classified/other, label_vi: Rao vặt khác, label_en: Other listing, colour: '#64748b', definition: 'any other listing or advertisement: lost and found, giveaways between residents, an ad for a shop or brand.'}
+
+  - {id: flagged/scam, label_vi: Lừa đảo, label_en: Scam, colour: '#4b5563', definition: 'a job, loan or deal that asks for a deposit or a fee first, or promises easy money (high pay for light work, online tasks, investment returns); fake prizes and impersonation.'}
+  - {id: flagged/spam, label_vi: Thư rác, label_en: Spam, colour: '#4b5563', definition: 'bulk promotion with nothing local in it: click bait, links to follow, follow-for-follow, gambling and betting.'}
+  - {id: flagged/adult, label_vi: Người lớn, label_en: Adult, colour: '#4b5563', definition: 'sexual content or sexual services offered.'}
+  - {id: flagged/other, label_vi: Bị gắn cờ khác, label_en: Other flagged, colour: '#4b5563', definition: 'anything else that must never be shown: hate, threats, private data of others.'}

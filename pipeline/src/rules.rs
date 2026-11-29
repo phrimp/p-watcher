@@ -12,9 +12,18 @@
 //! - extract: `regex` on the expanded text in lower case with its accents, capturing the
 //!   group `v`; `split` cuts it into a list; `case: title` capitalises each word. A rule
 //!   whose extraction finds nothing does not apply.
-//! - output (understand): category, status, needs_location, summary, mentions; `{name}`
+//! - output (understand): category (`group/name`; the stage checks it is in
+//!   config/categories.yaml), status, needs_location, summary, mentions; `{name}`
 //!   inserts a value (a list joins with ", "); a mention is a template `{place, role,
 //!   district}` or `{each: <value>, role}`, one mention per item.
+//! - output `people` (categories slice K.6): required for the groups whose answer lists
+//!   people (`whats_on`, `classified`, `flagged`), refused for news. Each person is a
+//!   template `{name, role, contacts}`; a contact is `{every: phone | email, kind}` (every
+//!   phone or email token of the item, in the masker's order, as a contact of that kind) or
+//!   `{kind, value}` (a template, for a handle or a link as written; never a phone or an
+//!   email, which are tokens). A rule reads the unmasked text, but never puts a real phone
+//!   or email in its answer: contacts come from the item's masking ([`RuleInput::tokens`]),
+//!   and a filled name, value, summary or mention that holds one makes the rule not apply.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -179,6 +188,9 @@ pub struct RuleInput<'a> {
     pub folded_text: &'a str,
     pub expanded_text: &'a str,
     pub has_admin_names: bool,
+    /// The item's contact tokens, as the understand stage masks it for the LLM: what a
+    /// template's `people` may name.
+    pub tokens: &'a crate::normalize::TokenMap,
 }
 
 #[derive(Debug)]
@@ -205,11 +217,71 @@ struct CompiledExtract {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UnderstandTemplate {
+    /// An old bare id (`weather`) is read as its news category.
+    #[serde(deserialize_with = "crate::categories::deserialize_id")]
     category: String,
     status: String,
     needs_location: bool,
     summary: String,
     mentions: Vec<MentionTemplate>,
+    /// Required for the groups whose answer lists people, refused for news.
+    #[serde(default)]
+    people: Option<Vec<PersonTemplate>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersonTemplate {
+    /// A template; empty when the post names nobody.
+    #[serde(default)]
+    name: String,
+    role: String,
+    contacts: Vec<ContactTemplate>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum ContactTemplate {
+    Every(EveryContact),
+    One(OneContact),
+}
+
+/// Every token of one kind in the item, each a contact of `kind`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EveryContact {
+    every: TokenKind,
+    kind: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TokenKind {
+    Phone,
+    Email,
+}
+
+impl TokenKind {
+    fn name(self) -> &'static str {
+        match self {
+            TokenKind::Phone => "phone",
+            TokenKind::Email => "email",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            TokenKind::Phone => crate::normalize::PHONE_TOKEN,
+            TokenKind::Email => crate::normalize::EMAIL_TOKEN,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OneContact {
+    kind: String,
+    value: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -346,9 +418,77 @@ impl CompiledRule {
                 check_text(place)?;
             }
         }
+        let group = crate::categories::group_of(&template.category).unwrap_or(crate::categories::Group::News);
+        match (&template.people, group.people_required()) {
+            (None, true) => {
+                return Err(invalid(format!(
+                    "output: a template for the group {} must extract people (output.people, possibly [])",
+                    group.id()
+                )));
+            }
+            (Some(_), false) => {
+                return Err(invalid(format!(
+                    "output: the group {} has no people: leave output.people out",
+                    group.id()
+                )));
+            }
+            _ => {}
+        }
+        for person in template.people.iter().flatten() {
+            check_text(&person.name)?;
+            if !crate::people::ROLES.contains(&person.role.as_str()) {
+                return Err(invalid(format!(
+                    "people: role {:?} is not one of {}",
+                    person.role,
+                    crate::people::ROLES.join(", ")
+                )));
+            }
+            for contact in &person.contacts {
+                let kind = match contact {
+                    ContactTemplate::Every(c) => &c.kind,
+                    ContactTemplate::One(c) => {
+                        check_text(&c.value)?;
+                        &c.kind
+                    }
+                };
+                if !crate::people::KINDS.contains(&kind.as_str()) {
+                    return Err(invalid(format!(
+                        "people: contact kind {kind:?} is not one of {}",
+                        crate::people::KINDS.join(", ")
+                    )));
+                }
+                // Only the shapes an answer can hold: a phone token is a phone or a Zalo
+                // contact, an email token an email; a phone or an email is always a token.
+                match contact {
+                    ContactTemplate::Every(c) => {
+                        let fits = match c.every {
+                            TokenKind::Phone => ["phone", "zalo"].contains(&c.kind.as_str()),
+                            TokenKind::Email => c.kind == "email",
+                        };
+                        if !fits {
+                            return Err(invalid(format!(
+                                "people: every {} can't be a {:?} contact",
+                                c.every.name(),
+                                c.kind
+                            )));
+                        }
+                    }
+                    ContactTemplate::One(c) if ["phone", "email"].contains(&c.kind.as_str()) => {
+                        return Err(invalid(format!(
+                            "people: a {} contact comes from the item's tokens ({{every: {}, kind: {}}}), not a value",
+                            c.kind, c.kind, c.kind
+                        )));
+                    }
+                    ContactTemplate::One(_) => {}
+                }
+            }
+        }
         // The fixed parts must already be a valid answer.
         let sample = Understanding {
+            group,
             category: template.category.clone(),
+            proposed_category: None,
+            people: template.people.as_ref().map(|_| Vec::new()),
             summary: "-".into(),
             mentions: Vec::new(),
             status: template.status.clone(),
@@ -438,13 +578,73 @@ impl CompiledRule {
                 }
             }
         }
+        let people = match &self.template.people {
+            None => None,
+            Some(templates) => {
+                let mut people = Vec::with_capacity(templates.len());
+                for t in templates {
+                    let mut contacts = Vec::new();
+                    for contact in &t.contacts {
+                        match contact {
+                            ContactTemplate::Every(c) => {
+                                contacts.extend(input.tokens.of_kind(c.every.label()).into_iter().map(
+                                    |token| crate::people::Contact {
+                                        kind: c.kind.clone(),
+                                        value: token.to_string(),
+                                    },
+                                ));
+                            }
+                            ContactTemplate::One(c) => {
+                                let value = fill(&c.value);
+                                if !value.trim().is_empty() {
+                                    contacts.push(crate::people::Contact {
+                                        kind: c.kind.clone(),
+                                        value,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    people.push(crate::people::Person {
+                        name: fill(&t.name).trim().to_string(),
+                        role: t.role.clone(),
+                        contacts,
+                    });
+                }
+                // What the rule filled in from the text must not be a phone or an email: the
+                // answer is stored outside the private schema.
+                let unmasked = people
+                    .iter()
+                    .find(|p| holds_contact(&p.name) || p.contacts.iter().any(|c| holds_contact(&c.value)));
+                if let Some(person) = unmasked {
+                    tracing::warn!(rule = %self.id, role = person.role, "rule output would carry a real phone or email; rule skipped");
+                    return None;
+                }
+                Some(people)
+            }
+        };
         let answer = Understanding {
+            group: crate::categories::group_of(&self.template.category)
+                .unwrap_or(crate::categories::Group::News),
             category: self.template.category.clone(),
+            proposed_category: None,
+            people,
             summary: fill(&self.template.summary),
             mentions,
             status: self.template.status.clone(),
             needs_location: self.template.needs_location,
         };
+        // Nor in the summary or a mention: the answer is stored outside the private schema
+        // (and the summary is published).
+        if holds_contact(&answer.summary)
+            || answer
+                .mentions
+                .iter()
+                .any(|m| holds_contact(&m.place) || holds_contact(&m.district))
+        {
+            tracing::warn!(rule = %self.id, "rule summary or mention would carry a real phone or email; rule skipped");
+            return None;
+        }
         match answer.check() {
             Ok(()) => Some(answer),
             Err(err) => {
@@ -455,6 +655,16 @@ impl CompiledRule {
             }
         }
     }
+}
+
+/// Whether the text holds a phone number or an email the masker would mask.
+fn holds_contact(text: &str) -> bool {
+    let mut masker = crate::normalize::Masker::default();
+    masker.mask(text);
+    masker
+        .tokens()
+        .iter()
+        .any(|(token, _)| !token.starts_with(&format!("[{}", crate::normalize::PLATE_TOKEN)))
 }
 
 fn compile_cond(id: &str, cond: &Cond) -> Result<CompiledCond, RuleError> {

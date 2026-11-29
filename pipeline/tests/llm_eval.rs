@@ -234,8 +234,8 @@ async fn private_items_count_but_are_named_by_number_only() {
     assert_eq!((report.items, report.private_items), (2, 1));
     // The per-item answers hold the public item only.
     assert_eq!(report.answers.len(), 1);
-    assert_eq!(report.answers[0]["label"]["category"], "other");
-    assert_eq!(report.answers[0]["answer"]["category"], "notice");
+    assert_eq!(report.answers[0]["label"]["category"], "news/other");
+    assert_eq!(report.answers[0]["answer"]["category"], "news/notice");
     let markdown = report.markdown();
     assert!(markdown.contains("private item 1"), "{markdown}");
     assert!(!markdown.contains("Đất bỏ hoang"), "{markdown}");
@@ -328,4 +328,86 @@ async fn only_checked_with_nothing_checked_says_how_to_mark_an_item_checked() {
         .unwrap_err();
     assert!(matches!(err, EvalError::NoneChecked), "{err}");
     assert!(err.to_string().contains("human_checked: true"));
+}
+
+#[tokio::test]
+async fn understand_5_is_scored_on_group_category_and_contacts_for_the_new_groups() {
+    let db = TestDb::new().await;
+    // The constitution item's row given a room listing's text (a format item: reserved
+    // numbers, invented names), labelled classified/rental with its landlord's phone and
+    // email; Quốc lộ 22 stays news (infrastructure).
+    let corpora = public(corpus_with("groups", &[QL22, CONSTITUTION]));
+    let rows_path = corpora.public.join("inbox/golden-items.jsonl");
+    let rows: Vec<String> = std::fs::read_to_string(&rows_path)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let mut row: serde_json::Value = serde_json::from_str(line).unwrap();
+            if row["golden_item"]["link"] == CONSTITUTION {
+                row["title"] = serde_json::Value::Null;
+                row["text"] = serde_json::json!(
+                    "Phòng trọ trống ở phường Bình Thạnh, Sài Gòn: có máy lạnh, gác lửng. \
+                     Gọi chị Lan 0900 000 021 hoặc gửi thư về phongtro.lan@example.vn"
+                );
+            }
+            row.to_string()
+        })
+        .collect();
+    std::fs::write(&rows_path, rows.join("\n")).unwrap();
+    let golden_path = corpora.public.join("golden/tuoitre.yaml");
+    let mut golden: serde_json::Value =
+        serde_saphyr::from_str(&std::fs::read_to_string(&golden_path).unwrap()).unwrap();
+    golden["items"][1]["label"] = serde_json::json!({
+        "group": "classified", "category": "classified/rental", "summary": "Phòng trọ cho thuê ở phường Bình Thạnh",
+        "mentions": [{"place": "phường Bình Thạnh", "role": "area", "district": ""}],
+        "status": "info", "needs_location": false,
+        "people": [{"name": "chị Lan", "role": "landlord", "contacts": [
+            {"kind": "phone", "value": "[số điện thoại 1]"}, {"kind": "email", "value": "[email 1]"}]}]
+    });
+    std::fs::write(&golden_path, golden.to_string()).unwrap();
+
+    let news = serde_json::json!({
+        "group": "news", "category": "news/infrastructure", "proposed_category": null, "summary": "tóm tắt",
+        "mentions": [{"place": "quốc lộ 22", "role": "site", "district": ""}], "status": "ongoing",
+        "needs_location": false, "people": [], "confidence": 0.9
+    });
+    // The listing's phone given to the landlord, its email left out.
+    let listing = serde_json::json!({
+        "group": "classified", "category": "classified/rental", "proposed_category": null,
+        "summary": "Phòng trọ cho thuê ở phường Bình Thạnh", "mentions": [], "status": "info",
+        "needs_location": false, "confidence": 0.9,
+        "people": [{"name": "chị Lan", "role": "landlord", "contacts": [{"kind": "phone", "value": "[số điện thoại 1]"}]}]
+    });
+    let claude = FakeClaude::start(vec![
+        Canned::ok(message("claude-opus-5-5", &news.to_string(), "end_turn")),
+        Canned::ok(message("claude-opus-5-5", &listing.to_string(), "end_turn")),
+    ])
+    .await;
+    let config = config_with_llm("eval-groups", &claude.url, 5.0, 0);
+    let options = EvalOptions {
+        prompt: Some("5".into()),
+        ..options()
+    };
+    let Outcome::Ran(_, report) = eval(&db, &config, &corpora, &options, true).await.unwrap() else {
+        panic!("not run");
+    };
+
+    let share = |s: observe_pipeline::eval::Share| (s.right, s.total);
+    assert_eq!(share(report.category_news), (1, 1));
+    assert_eq!(share(report.group), (2, 2));
+    assert_eq!(share(report.group_new), (1, 1));
+    assert_eq!(share(report.category_new), (1, 1));
+    assert_eq!(share(report.contacts_recall), (1, 2));
+    let markdown = report.markdown();
+    assert!(
+        markdown.contains("| Contacts recall (their tokens given to someone) | 50.0% (1/2) |"),
+        "{markdown}"
+    );
+    // The listing was asked with its ad signals as a hint, its contacts masked.
+    let sent = claude.sent();
+    let user = sent[1].1["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        user.contains("ad signals: phone\n") && !user.contains("0900"),
+        "{user}"
+    );
 }

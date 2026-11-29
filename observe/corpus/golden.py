@@ -11,11 +11,14 @@ Golden file format::
         human_checked: false
         in_hcmc: true
         label:
-          category: incident           # CATEGORIES
+          category: news/incident      # an id of config/categories.yaml
           summary: ...
           mentions: [{place: ..., role: site, district: ...}]   # ROLES; district may be ""
           status: resolved             # STATUSES
           needs_location: false
+
+An old bare category id (`incident`, from before the groups) is read as its news category
+(`news/incident`), as the pipeline reads it.
 
 What each field means (category boundaries, which places to list): docs/understand-guide.md,
 the definitions the labels, reviewers and the LLM prompt all follow.
@@ -27,18 +30,42 @@ planned (announced, not started), ongoing, resolved (over), info (not an event).
 
 from __future__ import annotations
 
+import functools
 import json
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
-CATEGORIES = ("incident", "traffic", "utilities", "notice", "weather", "infrastructure", "community", "other")
+import yaml
+
+CATEGORIES_YAML = Path(__file__).resolve().parents[2] / "config" / "categories.yaml"
+# The category ids of before the groups, all news (docs/specs/categories.md, "Migration").
+LEGACY_CATEGORIES = ("incident", "traffic", "utilities", "notice", "weather", "infrastructure", "community", "other")
 ROLES = ("site", "segment_start", "segment_end", "area", "reference", "person")
 STATUSES = ("planned", "ongoing", "resolved", "info")
 
 
 class GoldenError(Exception):
     pass
+
+
+@functools.cache
+def categories() -> tuple[str, ...]:
+    """The category ids of config/categories.yaml (the pipeline's list)."""
+    try:
+        doc = yaml.safe_load(CATEGORIES_YAML.read_text(encoding="utf-8"))
+        return tuple(c["id"] for c in doc["categories"])
+    except (OSError, yaml.YAMLError, KeyError, TypeError) as e:
+        raise GoldenError(f"cannot read the category list {CATEGORIES_YAML}: {e}") from e
+
+
+def _category(label: dict) -> str:
+    value = label.get("category")
+    if value in LEGACY_CATEGORIES:
+        value = f"news/{value}"
+    if value not in categories():
+        raise GoldenError(f"category must be one of {', '.join(categories())}, not {value!r}")
+    return value
 
 
 @dataclass(frozen=True)
@@ -119,7 +146,7 @@ def _item(raw: object, valid_refs: list[dict]) -> GoldenItem:
         human_checked=_bool(raw, "human_checked"),
         in_hcmc=_bool(raw, "in_hcmc"),
         label=Label(
-            category=_choice(label, "category", CATEGORIES),
+            category=_category(label),
             summary=_str(label, "summary"),
             mentions=[_mention(m, i) for i, m in enumerate(mentions)],
             status=_choice(label, "status", STATUSES),

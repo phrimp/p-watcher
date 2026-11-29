@@ -90,6 +90,7 @@ async fn the_ecco_closure_from_an_outlet_and_a_community_page_is_one_confirmed_s
         status: "info",
         mentions: ECCO,
         summary: None,
+        as_given: false,
     };
     let items = [
         Given {
@@ -222,6 +223,7 @@ async fn a_persons_judgement_is_remembered_for_the_pair() {
         since: common::soak_now() - Duration::days(30),
         until: None,
         reason: "test",
+        selection: None,
     };
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
         .await
@@ -268,6 +270,7 @@ async fn the_llms_judgement_is_reused_for_the_pair_without_a_call() {
         since: common::soak_now() - Duration::days(30),
         until: None,
         reason: "test",
+        selection: None,
     };
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
         .await
@@ -277,4 +280,52 @@ async fn the_llms_judgement_is_reused_for_the_pair_without_a_call() {
     let again = stories_of(&db, &ids).await;
     assert_ne!(again[0], again[1]);
     assert_eq!(db.count("SELECT count(*) FROM pipeline.stories").await, 2);
+}
+
+#[tokio::test]
+async fn a_story_filed_under_an_old_bare_id_keeps_its_lifetime_and_takes_its_news_items() {
+    // A pipeline built before the groups, still running while the migration ran, stores
+    // `infrastructure`; the next post of the works comes filed as `news/infrastructure`.
+    let db = TestDb::new().await;
+    let config = scratch_config("bare-ids");
+    let clock = soak_clock();
+    let items = [
+        Given {
+            as_given: true,
+            ..Given::public(GOLDEN, AN_PHU_POSTS[6], "infrastructure", AN_PHU)
+        },
+        Given::public(GOLDEN, AN_PHU_POSTS[7], "news/infrastructure", AN_PHU),
+    ];
+    let ids = assemble(&db, &clock, &pipeline(&config), &items).await;
+
+    let stories = stories_of(&db, &ids).await;
+    assert_eq!(stories[0], stories[1], "one story");
+    // Infrastructure's 3 days, not news/other's 24 h.
+    let s = story(&db, stories[0].unwrap()).await;
+    assert_eq!(s.expires_at - s.last_seen, Duration::days(3));
+}
+
+#[test]
+fn a_phone_at_the_cut_of_the_text_a_same_story_question_shows_is_dropped_whole() {
+    // The real first An Phú post, repeated to past the 600 characters a question shows,
+    // with reserved numbers (+84 9000 000xx) around the cut.
+    let post =
+        "Nút Giao An Phú 3.400 Tỷ Sau Nhiều Lần Trễ Hẹn Hiện Thi Công Ra Sao? Nguy Cơ Thành Điểm Nghẽn ";
+    let token = regex::Regex::new(r"\[số điện thoại \d+\]").unwrap();
+    for lead in 585..600 {
+        let filler: String = post.chars().cycle().take(lead).collect();
+        let text = format!("{filler} 0900 000 031 0900 000 032 Zalo 0900 000 033");
+        let shown = observe_pipeline::assemble::shown_text(&text);
+        assert!(shown.chars().count() <= 600, "{lead}");
+        assert!(
+            !shown.contains("0900") && !shown.contains("000 03"),
+            "{lead}: {shown}"
+        );
+        assert_eq!(
+            shown.matches("[số").count(),
+            token.find_iter(&shown).count(),
+            "{lead}: {shown}"
+        );
+        assert!(!shown.ends_with("[số"), "{lead}");
+    }
 }

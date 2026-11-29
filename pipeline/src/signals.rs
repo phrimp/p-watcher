@@ -3,7 +3,7 @@
 //! the only thing the pipeline writes back to ingestion's source state.
 //!
 //! A tick, at time `now`:
-//! 1. **Heat** of each cell: for every item whose time (published, else fetched) is within
+//! 1. **Heat** of each cell: for every news item whose time (published, else fetched) is within
 //!    the window before `now`, each of its placed mentions with a counted role adds
 //!    1 / (the item's number of such mentions) to the cell holding the mention's place (an
 //!    area counts at its centre). One post naming five places adds 1 in all, not 5.
@@ -157,8 +157,10 @@ pub struct Tick {
 
 /// The placed mentions of items whose time is in `(from, to]`, as (cell, source, weight).
 /// Only items past resolve count: one a replay sent back (or quarantined) keeps its old
-/// mention rows until it is resolved again. The time filter is per item, so it can sit
-/// before the per-item count.
+/// mention rows until it is resolved again. Only news counts (docs/specs/categories.md,
+/// "Signals"): an item understood in another group (a listing, something to go to) never
+/// makes an area hot, nor links its source to one. The time filter is per item, so it can
+/// sit before the per-item count.
 const MENTIONS: &str = "
     WITH placed AS (
         SELECT m.raw_item_id, r.source_id, p.geom,
@@ -169,6 +171,9 @@ const MENTIONS: &str = "
           JOIN pipeline.item_states s ON s.raw_item_id = m.raw_item_id
          WHERE m.outcome = 'place' AND m.role = ANY($1)
            AND s.state IN ('resolved', 'assembled', 'published')
+           AND NOT EXISTS (SELECT 1 FROM pipeline.understandings u
+                            WHERE u.raw_item_id = m.raw_item_id
+                              AND pipeline.category_group(u.category) <> 'news')
            AND coalesce(r.published_at, r.fetched_at) > $3
            AND coalesce(r.published_at, r.fetched_at) <= $4
     )

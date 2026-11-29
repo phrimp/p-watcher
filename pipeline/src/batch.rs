@@ -8,8 +8,9 @@
 //!   asked exactly as the stage would ask it ([`crate::stages::Understand::question`]), in
 //!   one batch; nothing is reset yet. With no question to ask, the replay runs at once. A
 //!   range open at its end is closed at sending. The batch is refused if the day's spending
-//!   plus its estimated cost (the model's latest live calls' average, at the batch price)
-//!   passes the daily cap; its cost is recorded on the day it is collected.
+//!   plus its estimated cost ([`cost_basis`]: the live calls' average for the prompt
+//!   asked, at the batch price) passes the daily cap; its cost is recorded on the day it is
+//!   collected.
 //! - [`collect`]: for each batch sent, when it has ended: its results are read, every
 //!   call is recorded in `llm_calls` (task `understand-batch`, its batch, its cost at the
 //!   batch price) with the outcome the stage's checks give, and then the range is reset.
@@ -17,6 +18,11 @@
 //!   answer (the same validation, the threshold in force): a sure answer decides the item,
 //!   an unsure one goes to a person as a suggestion, and a refused, invalid or failed one
 //!   is asked live (with the refusal fallback and the retry a batch can't give).
+//!
+//! A range may name a part of the categories backfill ([`crate::replay::Selection`], K.5):
+//! it replays from that part's stage (the gate, the duplicate detector or understand) and
+//! only that part's items; the questions are still the understand stage's, asked as it
+//! would ask them now. The part is kept with the batch, so `collect` replays the same items.
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -35,8 +41,12 @@ pub const BATCH_TASK: &str = "understand-batch";
 /// Why a batch replay could not be sent or collected.
 #[derive(Debug, thiserror::Error)]
 pub enum BatchError {
-    #[error("batch replays run the understand stage only (asked: {0})")]
+    #[error(
+        "batch replays run the understand stage only, or a subset's own stage (a part of the categories backfill; asked: {0})"
+    )]
     Stage(String),
+    #[error("batch {batch}: unknown selection {selection:?} (a backfill part, or proposers:<category>)")]
+    Selection { batch: String, selection: String },
     #[error("the LLM is off: {0}")]
     LlmOff(String),
     #[error("llm.yaml has no batch section (batch.price_share): batch replays are off")]
@@ -100,9 +110,12 @@ pub async fn submit(
     range: &ReplayRange<'_>,
     clock: &dyn Clock,
 ) -> Result<Submitted, BatchError> {
-    if range.stage != "understand" {
+    // A backfill part replays from its own stage (checked with the range): its items come
+    // to understand through the stages before it, and its questions are understand's.
+    if range.selection.is_none() && range.stage != "understand" {
         return Err(BatchError::Stage(range.stage.to_string()));
     }
+    crate::replay::check(range)?;
     let mut lock = pool.acquire().await?;
     let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtext($1))")
         .bind(SUBMIT_LOCK)
@@ -187,22 +200,21 @@ async fn submit_locked(
     // yet), plus what this batch will cost at the average of the model's latest live calls
     // (with none to go by, only what is spent counts). Its calls are recorded on this day.
     let spent = crate::llm::spent_today(pool, now).await?;
-    let average: Option<f64> = sqlx::query_scalar(
-        "SELECT avg(cost_usd) FROM (SELECT cost_usd FROM pipeline.llm_calls
-          WHERE task = 'understand' AND model = $1 AND outcome <> 'error'
-          ORDER BY called_at DESC LIMIT 200) c",
-    )
-    .bind(&settings.understand.model)
-    .fetch_one(pool)
-    .await?;
-    if average.is_none() {
-        tracing::warn!(
+    let basis = cost_basis(pool, &settings.understand.model, &settings.understand_version()).await?;
+    match &basis {
+        // A plain replay may go on without one (only what is spent counts); the backfill
+        // refuses before it gets here.
+        None => tracing::warn!(
             model = settings.understand.model,
             "no live calls of this model to estimate the batch's cost from"
-        );
+        ),
+        Some(basis) if basis.from_older_prompts => {
+            tracing::warn!(%basis, "batch estimate from older prompts' calls")
+        }
+        Some(_) => {}
     }
     #[allow(clippy::cast_precision_loss)] // at most MAX_REQUESTS questions
-    let estimate = average.unwrap_or(0.0) * share * questions.len() as f64;
+    let estimate = basis.map_or(0.0, |b| b.per_question_usd) * share * questions.len() as f64;
     if spent >= settings.daily_spend_cap_usd || spent + estimate > settings.daily_spend_cap_usd {
         return Err(BatchError::Budget {
             spent,
@@ -223,8 +235,8 @@ async fn submit_locked(
     let mut tx = pool.begin().await.map_err(unrecorded)?;
     sqlx::query(
         "INSERT INTO pipeline.llm_batches (id, task, model, prompt_version, stage, source_id, since, until, reason,
-             requests, state, submitted_at, price_share, estimate_usd)
-         VALUES ($1, 'understand', $2, $3, $4, $5, $6, $7, $8, $9, 'submitted', $10, $11, $12)",
+             requests, state, submitted_at, price_share, estimate_usd, selection)
+         VALUES ($1, 'understand', $2, $3, $4, $5, $6, $7, $8, $9, 'submitted', $10, $11, $12, $13)",
     )
     .bind(&batch.id)
     .bind(&settings.understand.model)
@@ -239,6 +251,7 @@ async fn submit_locked(
     .bind(now)
     .bind(share)
     .bind(estimate)
+    .bind(range.selection.map(|s| s.name()))
     .execute(&mut *tx)
     .await
     .map_err(unrecorded)?;
@@ -266,6 +279,88 @@ async fn submit_locked(
     Ok(Submitted::Sent {
         batch_id: batch.id,
         requests: questions.len(),
+    })
+}
+
+/// The live calls of a prompt it takes before their own average is the estimate.
+pub const COST_BASIS_CALLS: i64 = 20;
+/// Until then, older prompts' average stands in, raised by this much: a new prompt's answer
+/// is longer (`understand/5` adds people and proposals).
+pub const OLDER_PROMPT_FACTOR: f64 = 1.5;
+
+/// What one understand question is estimated to cost live, and what that comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CostBasis {
+    /// At the live price.
+    pub per_question_usd: f64,
+    /// The prompt asked (`understand/5`).
+    pub prompt_version: String,
+    /// How many live calls the average is of (at most 200, the latest).
+    pub calls: i64,
+    /// From older prompts' calls, times [`OLDER_PROMPT_FACTOR`]: the prompt asked had fewer
+    /// than [`COST_BASIS_CALLS`].
+    pub from_older_prompts: bool,
+}
+
+impl std::fmt::Display for CostBasis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.from_older_prompts {
+            write!(
+                f,
+                "{:.5} US$ a question live: fewer than {COST_BASIS_CALLS} live calls of {}, so older prompts' average over {} calls × {OLDER_PROMPT_FACTOR}",
+                self.per_question_usd, self.prompt_version, self.calls
+            )
+        } else {
+            write!(
+                f,
+                "{:.5} US$ a question live: the average of {} live calls of {}",
+                self.per_question_usd, self.calls, self.prompt_version
+            )
+        }
+    }
+}
+
+/// The cost basis of a batch (or the backfill) asking `prompt_version` with `model`: the
+/// average of the latest 200 live understand calls of that model and prompt that didn't fail,
+/// once there are [`COST_BASIS_CALLS`]; before that, the average of the model's calls of other
+/// prompts times [`OLDER_PROMPT_FACTOR`]; with none of those, the prompt's own few; with no
+/// call at all, `None`.
+pub async fn cost_basis(
+    pool: &PgPool,
+    model: &str,
+    prompt_version: &str,
+) -> Result<Option<CostBasis>, sqlx::Error> {
+    let average = |own: bool| {
+        sqlx::query_as::<_, (Option<f64>, i64)>(if own {
+            "SELECT avg(cost_usd), count(*) FROM (SELECT cost_usd FROM pipeline.llm_calls
+              WHERE task = 'understand' AND model = $1 AND prompt_version = $2 AND outcome <> 'error'
+              ORDER BY called_at DESC LIMIT 200) c"
+        } else {
+            "SELECT avg(cost_usd), count(*) FROM (SELECT cost_usd FROM pipeline.llm_calls
+              WHERE task = 'understand' AND model = $1 AND prompt_version <> $2 AND outcome <> 'error'
+              ORDER BY called_at DESC LIMIT 200) c"
+        })
+        .bind(model)
+        .bind(prompt_version)
+        .fetch_one(pool)
+    };
+    let basis = |per_question_usd: f64, calls: i64, from_older_prompts: bool| CostBasis {
+        per_question_usd,
+        prompt_version: prompt_version.to_string(),
+        calls,
+        from_older_prompts,
+    };
+    let (own, own_calls) = average(true).await?;
+    if let Some(own) = own
+        && own_calls >= COST_BASIS_CALLS
+    {
+        return Ok(Some(basis(own, own_calls, false)));
+    }
+    let (older, older_calls) = average(false).await?;
+    Ok(match (older, own) {
+        (Some(older), _) => Some(basis(older * OLDER_PROMPT_FACTOR, older_calls, true)),
+        (None, Some(own)) => Some(basis(own, own_calls, false)),
+        (None, None) => None,
     })
 }
 
@@ -303,6 +398,8 @@ struct OpenBatch {
     since: DateTime<Utc>,
     until: Option<DateTime<Utc>>,
     reason: String,
+    /// The backfill part it is for (`None`: the whole range).
+    selection: Option<String>,
     /// submitted | answered
     state: String,
     /// The price share when it was sent.
@@ -341,7 +438,7 @@ pub async fn collect(
     clock: &dyn Clock,
 ) -> Result<Vec<Collected>, BatchError> {
     let open: Vec<OpenBatch> = sqlx::query_as(
-        "SELECT id, stage, source_id, since, until, reason, state, price_share, submitted_at FROM pipeline.llm_batches
+        "SELECT id, stage, source_id, since, until, reason, selection, state, price_share, submitted_at FROM pipeline.llm_batches
           WHERE state IN ('submitted', 'answered') ORDER BY submitted_at, id",
     )
     .fetch_all(pool)
@@ -378,6 +475,15 @@ async fn collect_one(
     clock: &dyn Clock,
 ) -> Result<Collected, BatchError> {
     let now = clock.now();
+    let selection = match batch.selection.as_deref() {
+        None => None,
+        Some(name) => Some(
+            crate::replay::Subset::parse(name).ok_or_else(|| BatchError::Selection {
+                batch: batch.id.clone(),
+                selection: name.to_string(),
+            })?,
+        ),
+    };
     let mut answers = 0;
     if batch.state == "submitted" {
         let sent = client.batch(settings, &batch.id).await?;
@@ -400,6 +506,7 @@ async fn collect_one(
         since: batch.since,
         until: batch.until,
         reason: &reason,
+        selection,
     };
     let reset = crate::replay::replay(pipeline, pool, &range, clock).await?;
     sqlx::query(
@@ -565,11 +672,12 @@ pub async fn list(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error>
         DateTime<Utc>,
         Option<DateTime<Utc>>,
         String,
+        Option<String>,
         DateTime<Utc>,
         f64,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT b.id, b.state, b.requests, b.source_id, b.since, b.until, b.reason, b.submitted_at,
+        "SELECT b.id, b.state, b.requests, b.source_id, b.since, b.until, b.reason, b.selection, b.submitted_at,
                 coalesce((SELECT sum(cost_usd) FROM pipeline.llm_calls c WHERE c.batch_id = b.id), 0)
            FROM pipeline.llm_batches b ORDER BY b.submitted_at DESC, b.id DESC LIMIT $1",
     )
@@ -579,10 +687,11 @@ pub async fn list(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error>
     Ok(rows
         .into_iter()
         .map(
-            |(id, state, requests, source, since, until, reason, submitted, cost)| {
+            |(id, state, requests, source, since, until, reason, selection, submitted, cost)| {
                 let until = until.map_or_else(|| "now".to_string(), |u| u.to_rfc3339());
+                let part = selection.map_or_else(String::new, |s| format!(" ({s})"));
                 format!(
-                    "{id} {state} {requests} questions | {} {}..{until} | sent {} | {cost:.4} US$ | {reason}",
+                    "{id} {state} {requests} questions | {}{part} {}..{until} | sent {} | {cost:.4} US$ | {reason}",
                     source.as_deref().unwrap_or("every source"),
                     since.to_rfc3339(),
                     submitted.to_rfc3339(),

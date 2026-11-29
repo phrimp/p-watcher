@@ -224,7 +224,10 @@ func readManifest(path string) (Manifest, error) {
 // snapshotTables are loaded in this order (foreign keys), each from <name>.jsonl. The
 // snapshot holds only what the views show: `fill` gives the columns it leaves out neutral
 // values (a jsonb expression of the row, $1, and the capture time, $2), under the row's own.
+// Categories (read.categories_v1, slice K.1) come with snapshots captured since; one
+// captured before has none.
 var snapshotTables = []struct{ file, table, fill string }{
+	{"categories", "pipeline.categories", `'{}'::jsonb`},
 	{"places", "pipeline.places", `jsonb_build_object('types', '[]'::jsonb, 'created_at', $2::timestamptz, 'updated_at', $2::timestamptz)`},
 	{"stories", "pipeline.stories", `jsonb_build_object('summary', '', 'placed', false, 'stage_version', 'snapshot',
 		'created_at', $1::jsonb->'first_seen', 'updated_at', $1::jsonb->'last_seen')`},
@@ -292,8 +295,19 @@ func (d *DB) load(t testing.TB, name string, asOf *time.Time) Manifest {
 // Load loads the snapshot in `root` into the database `admin` (a superuser) reaches: as at
 // capture, or as of `asOf` (see LoadSnapshotAt), in one transaction. Outside tests, the
 // end-to-end stack's seeding (cmd/observe-testdata) uses it.
+//
+// A folder with an `overlay.yaml` instead of a `snapshot.yaml` is an overlay: rows of the
+// same files, each optional, loaded after its `base` snapshot (a sibling folder) in the
+// same transaction and shifted with it, so their times read as at the base's capture. The
+// manifest is the base's.
 func Load(ctx context.Context, admin *pgxpool.Pool, root string, asOf *time.Time) (_ Manifest, err error) {
-	manifest, err := readManifest(filepath.Join(root, "snapshot.yaml"))
+	dirs := []string{root}
+	if base, ok, err := readOverlay(filepath.Join(root, "overlay.yaml")); err != nil {
+		return Manifest{}, fmt.Errorf("overlay: %w", err)
+	} else if ok {
+		dirs = []string{filepath.Join(filepath.Dir(root), base), root}
+	}
+	manifest, err := readManifest(filepath.Join(dirs[0], "snapshot.yaml"))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("manifest: %w", err)
 	}
@@ -307,42 +321,9 @@ func Load(ctx context.Context, admin *pgxpool.Pool, root string, asOf *time.Time
 			err = errors.Join(err, fmt.Errorf("rollback: %w", rbErr))
 		}
 	}()
-	err = lines(filepath.Join(root, "published_items.jsonl"), func(line []byte) error {
-		var item struct {
-			ID       int64     `json:"raw_item_id"`
-			SourceID string    `json:"source_id"`
-			URL      string    `json:"url"`
-			ItemTime time.Time `json:"item_time"`
-		}
-		if err := json.Unmarshal(line, &item); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO ingest.raw_items (id, schema_version, source_id, item_kind, external_id, url, fetched_at,
-			     content_hash, version, first_seen_at)
-			 OVERRIDING SYSTEM VALUE
-			 VALUES ($1, 1, $2, 'post', $5, $3, $4, 'snapshot', 1, $4)`,
-			item.ID, item.SourceID, item.URL, item.ItemTime, fmt.Sprintf("snapshot-%d", item.ID)); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx,
-			`INSERT INTO pipeline.item_states (raw_item_id, state, updated_at) VALUES ($1, 'published', $2)`,
-			item.ID, item.ItemTime)
-		return err
-	})
-	if err != nil {
-		return Manifest{}, fmt.Errorf("items: %w", err)
-	}
-	for _, s := range snapshotTables {
-		// Every statement names both parameters (a fill may use neither): their types are then known.
-		insert := fmt.Sprintf(`INSERT INTO %s SELECT * FROM jsonb_populate_record(NULL::%s, (%s) || $1::jsonb)
-			WHERE $2::timestamptz IS NOT NULL`, s.table, s.table, s.fill)
-		err := lines(filepath.Join(root, s.file+".jsonl"), func(line []byte) error {
-			_, err := tx.Exec(ctx, insert, string(line), manifest.CapturedAt)
-			return err
-		})
-		if err != nil {
-			return Manifest{}, fmt.Errorf("%s: %w", s.file, err)
+	for i, dir := range dirs {
+		if err := loadRows(ctx, tx, dir, manifest.CapturedAt, i > 0); err != nil {
+			return Manifest{}, err
 		}
 	}
 	var now time.Time
@@ -369,6 +350,84 @@ func Load(ctx context.Context, admin *pgxpool.Pool, root string, asOf *time.Time
 		return Manifest{}, fmt.Errorf("commit: %w", err)
 	}
 	return manifest, nil
+}
+
+// loadRows loads one folder's rows (a snapshot's, or an overlay's: `optional`, any file may
+// be missing) in tx, standing in the inbox rows the published items need.
+func loadRows(ctx context.Context, tx pgx.Tx, dir string, capturedAt time.Time, optional bool) error {
+	// Missing: an overlay without this file, or a snapshot captured before the table existed.
+	missing := func(path string, mayMiss bool) bool {
+		_, err := os.Stat(path)
+		return mayMiss && errors.Is(err, os.ErrNotExist)
+	}
+	items := filepath.Join(dir, "published_items.jsonl")
+	if missing(items, optional) {
+		items = os.DevNull // no items: nothing to stand in
+	}
+	err := lines(items, func(line []byte) error {
+		var item struct {
+			ID       int64     `json:"raw_item_id"`
+			SourceID string    `json:"source_id"`
+			URL      string    `json:"url"`
+			ItemTime time.Time `json:"item_time"`
+		}
+		if err := json.Unmarshal(line, &item); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO ingest.raw_items (id, schema_version, source_id, item_kind, external_id, url, fetched_at,
+			     content_hash, version, first_seen_at)
+			 OVERRIDING SYSTEM VALUE
+			 VALUES ($1, 1, $2, 'post', $5, $3, $4, 'snapshot', 1, $4)`,
+			item.ID, item.SourceID, item.URL, item.ItemTime, fmt.Sprintf("snapshot-%d", item.ID)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx,
+			`INSERT INTO pipeline.item_states (raw_item_id, state, updated_at) VALUES ($1, 'published', $2)`,
+			item.ID, item.ItemTime)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("items: %w", err)
+	}
+	for _, s := range snapshotTables {
+		// Every statement names both parameters (a fill may use neither): their types are then known.
+		insert := fmt.Sprintf(`INSERT INTO %s SELECT * FROM jsonb_populate_record(NULL::%s, (%s) || $1::jsonb)
+			WHERE $2::timestamptz IS NOT NULL`, s.table, s.table, s.fill)
+		path := filepath.Join(dir, s.file+".jsonl")
+		if missing(path, optional || s.file == "categories") {
+			continue
+		}
+		err := lines(path, func(line []byte) error {
+			_, err := tx.Exec(ctx, insert, string(line), capturedAt)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.file, err)
+		}
+	}
+	return nil
+}
+
+// readOverlay reads an overlay.yaml: the base snapshot's folder name (ok false: no such file).
+func readOverlay(path string) (string, bool, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), ":"); ok && key == "base" {
+			base := strings.Trim(strings.TrimSpace(value), `"`)
+			if base == "" || strings.ContainsAny(base, "/\\") {
+				return "", false, fmt.Errorf("%s: base must name a sibling snapshot folder", path)
+			}
+			return base, true, nil
+		}
+	}
+	return "", false, fmt.Errorf("%s: no base", path)
 }
 
 // shiftTimes moves every timestamp of the snapshot's tables by `by`.

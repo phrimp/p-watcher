@@ -7,7 +7,7 @@
 - text: '🌊 ⚠️ CẢNH BÁO LŨ TRÊN CÁC SÔNG Ở HUẾ'
   rule: understand.official.flood-warning
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo lũ trên các sông: Huế'
     mentions: [{place: Huế, role: area, district: ''}]
     status: ongoing
@@ -16,7 +16,7 @@
 - text: '‼️ CẢNH BÁO LŨ TRÊN CÁC SÔNG TỪ QUẢNG TRỊ ĐẾN ĐẮK LẮK'
   rule: understand.official.flood-warning
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo lũ trên các sông: Quảng Trị, Đắk Lắk'
     mentions: [{place: Quảng Trị, role: area, district: ''}, {place: Đắk Lắk, role: area, district: ''}]
     status: ongoing
@@ -25,7 +25,7 @@
 - text: '🌊 Cảnh báo lũ trên các sông thành phố Đà Nẵng'
   rule: understand.official.flood-warning
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo lũ trên các sông: Đà Nẵng'
     mentions: [{place: Đà Nẵng, role: area, district: ''}]
     status: ongoing
@@ -37,7 +37,7 @@
 - text: '⏰ 🌊 LỆNH VẬN HÀNH'
   rule: understand.official.reservoir-release
   output:
-    category: notice
+    category: news/notice
     summary: 'Lệnh vận hành: tăng lưu lượng điều tiết hồ chứa Hương Điền'
     mentions: [{place: hồ chứa Hương Điền, role: site, district: ''}]
     status: ongoing
@@ -46,7 +46,7 @@
 - text: '🌊 LỆNH VẬN HÀNH ⏰'
   rule: understand.official.reservoir-release
   output:
-    category: notice
+    category: news/notice
     summary: 'Lệnh vận hành: tăng lưu lượng điều tiết hồ chứa Tả Trạch'
     mentions: [{place: hồ chứa Tả Trạch, role: site, district: ''}]
     status: ongoing
@@ -55,7 +55,7 @@
 - text: '🌊 📈 AI ĐANG Ở THANH HÓA CHÚ Ý!'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Thanh Hóa'
     mentions: [{place: Thanh Hóa, role: area, district: ''}]
     status: ongoing
@@ -64,7 +64,7 @@
 - text: '📢 Bà con đang ở Sơn La'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Sơn La, Phú Thọ, Lào Cai, Thanh Hóa, Nghệ An, Hà Tĩnh, Quảng Trị, Huế'
     mentions:
       - {place: Sơn La, role: area, district: ''}
@@ -81,7 +81,7 @@
 - text: '📢🆘 Bà con đang ở Phú Thọ'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Phú Thọ, Thanh Hóa, Nghệ An, Hà Tĩnh, Quảng Trị, Huế, Đà Nẵng, Quảng Ngãi, Gia Lai, Đắk Lắk, Khánh Hòa'
     mentions:
       - {place: Phú Thọ, role: area, district: ''}
@@ -101,7 +101,7 @@
 - text: '📣 BÀ CON AI ĐANG Ở ĐẮK LẮK CHÚ Ý!'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Đắk Lắk'
     mentions: [{place: Đắk Lắk, role: area, district: ''}]
     status: ongoing
@@ -110,7 +110,7 @@
 - text: '📢 BÀ CON AI ĐANG Ở GIA LAI CHÚ Ý'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Gia Lai'
     mentions: [{place: Gia Lai, role: area, district: ''}]
     status: ongoing
@@ -119,7 +119,7 @@
 - text: '📣 BÀ CON AI ĐANG Ở HUẾ CHÚ Ý'
   rule: understand.official.residents-alert
   output:
-    category: weather
+    category: news/weather
     summary: 'Cảnh báo cho bà con đang ở Huế'
     mentions: [{place: Huế, role: area, district: ''}]
     status: ongoing

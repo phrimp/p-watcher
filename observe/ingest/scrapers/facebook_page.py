@@ -1,7 +1,15 @@
-"""facebook_page scraper program: read a page's timeline with a leased Facebook account.
+"""facebook_page scraper program: read a page's timeline logged out, or with a leased
+Facebook account.
 
 ``python -m observe.ingest.scrapers.facebook_page --ref USERNAME --output PATH
---credentials COOKIES.json [--cursor CURSOR]``
+--credentials FILE.json [--cursor CURSOR]``
+
+Mode (docs/specs/facebook-anonymous.md): the leased credential file decides. An egress file
+(``{"egress": "direct"}``, the ``facebook_anon`` pool's one "account") reads logged out:
+``FacebookContext()`` with no cookie file, its state (doc ids only) in
+``anonymous-<egress file stem>.state.json``. A cookie file (a ``facebook_page`` account)
+reads logged in, as below. A run is always one mode; the job falls back to an account when
+a logged-out run exits 3.
 
 Uses facebook-gql-scraper (pinned, reviewed commit; see pyproject.toml) the way the
 prototype's timeline probe did: ``Profile.from_username(ctx, ref).get_posts()``, with
@@ -38,13 +46,26 @@ fails while setting up the library, the count is unknown and nothing is written.
 request is sent past ``$OBSERVE_REQUEST_BUDGET`` (default ``DEFAULT_BUDGET``): reading stops
 there. Requests are spaced by a jittered delay.
 
+Logged out, every way Facebook refuses the read exits 3 (``_logged_out_refusal``): a
+GraphQL "Unauthorized logged out query" (``LoginRequiredError``) or "Rate limit exceeded"
+(code 1675004 included, until the trial shows whether it is permanent), HTTP 429, a
+checkpoint, a redirect to the login page, a login page or the security interstitial served
+as HTTP 200, or HTML where GraphQL answers JSON. So does a timeline that ends before the
+stored posts when there is a stored cursor: what Facebook serves logged out may stop at the
+newest post, so its end isn't the timeline's; and so does a read that wrote no post at all
+(kind ``empty``, or ``budget_spent`` when the budget ran out first: the library retries a
+refused request until it does). Each prints ``observe-warning: <ref>:
+anonymous read refused (<kind>): <Facebook's error text and code>`` (kinds:
+``REFUSAL_KINDS``; ``observe.ingest.refusals`` says which cool the egress), keeps the posts already written and writes no cursor line: the account
+run reads from the top and ingest drops the duplicates.
+
 Exit codes (scraper contract):
 - 0: the read ended normally, including a stop at the post limit or a spent budget (even
   before any post: running out of budget is not an account error or a failed run);
 - 2: the session expired (``SessionExpiredError``): the account is marked dead;
-- 3: rate limited or blocked: HTTP 429, a GraphQL rate-limit/block error, or a
-  redirect to a checkpoint page (from any host, the script host included), also when the
-  library swallowed it during operation discovery;
+- 3: rate limited or blocked: HTTP 429, a GraphQL rate-limit/block error (the library's
+  ``RateLimitExceededError`` too), or a redirect to a checkpoint page (from any host, the
+  script host included), also when the library swallowed it during operation discovery;
 - 4: the page was not found (``ProfileNotFoundError``);
 - 1: any other library error, HTTP/network error, bad cookie file, local error, or the
   script download cap hit during discovery (the message says so).
@@ -68,6 +89,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+from observe.ingest.egress import EgressError, load_egress
+from observe.ingest.refusals import ADDRESS_KINDS, PAGE_KINDS, warning
 from observe.ingest.platforms.facebook_page import raw_item
 
 EXIT_OK, EXIT_ERROR, EXIT_SESSION_EXPIRED, EXIT_RATE_LIMITED, EXIT_SOURCE_UNAVAILABLE = 0, 1, 2, 3, 4
@@ -82,12 +105,23 @@ REQUEST_DELAY_SECONDS = 2.0
 _STATIC_HOST_SUFFIX = ".fbcdn.net"
 MAX_STATIC_DOWNLOADS = 300
 
+# What an anonymous read's refusal warning says before its kind: "<ref>: anonymous read refused
+# (<kind>): <Facebook's words>". Status counts fallbacks by kind from it.
+REFUSAL_KINDS = ADDRESS_KINDS + PAGE_KINDS
+
 # GraphQL error codes Facebook uses for "rate limit exceeded" and "temporarily blocked".
 _BLOCKED_CODES = re.compile(r'"code"\s*:\s*(1675004|368)\b')
 
 
 class RateLimited(RuntimeError):
-    """Facebook answered with a rate-limit or block response."""
+    """Facebook answered with a rate-limit or block response, or (logged out) refused the
+    read. ``kind`` names the refusal for the trial's counts (``REFUSAL_KINDS``), ``detail`` is
+    Facebook's own error text and code, or what was seen instead."""
+
+    def __init__(self, message: str, kind: str = "blocked", detail: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.detail = detail or message
 
 
 class BudgetSpent(RuntimeError):
@@ -110,8 +144,9 @@ class RequestCounter:
     send raises it again without sending: a flagged account makes no further request.
     """
 
-    def __init__(self, session: requests.Session, budget: int, delay: float) -> None:
+    def __init__(self, session: requests.Session, budget: int, delay: float, anonymous: bool = False) -> None:
         self.used = 0
+        self.anonymous = anonymous
         self.static_downloads = 0
         self.stopped: BudgetSpent | RateLimited | StaticDownloadLimit | None = None
         self._budget = budget
@@ -134,25 +169,116 @@ class RequestCounter:
             if self.static_downloads >= MAX_STATIC_DOWNLOADS:
                 raise StaticDownloadLimit(f"the cap of {MAX_STATIC_DOWNLOADS} script downloads was hit")
             self.static_downloads += 1
-            return _check(self._send(request, **kwargs))
+            return _check(self._send(request, **kwargs), static=True)
         if self.used >= self._budget:
             raise BudgetSpent(f"request budget of {self._budget} spent")
         if self.used and self._delay:
             # Jitter so requests don't arrive on a fixed beat.
             time.sleep(self._delay * random.uniform(0.7, 1.5))
         self.used += 1
-        return _check(self._send(request, **kwargs))
+        return _check(self._send(request, **kwargs), anonymous=self.anonymous)
 
 
-def _check(response):
-    """Raises RateLimited when Facebook answered with a rate limit, block or checkpoint."""
+def _check(response, *, anonymous: bool = False, static: bool = False):
+    """Raises RateLimited when Facebook answered with a rate limit, block or checkpoint, and,
+    reading logged out, when it refused the read (``_logged_out_refusal``)."""
     if response.status_code == 429:
-        raise RateLimited(f"HTTP 429 from {response.url}")
-    if "/checkpoint/" in (response.headers.get("location") or "") or "/checkpoint/" in response.url:
-        raise RateLimited(f"account sent to a checkpoint ({response.url})")
+        raise RateLimited(f"HTTP 429 from {response.url}", "http_429", "HTTP 429")
+    location = response.headers.get("location") or ""
+    if "/checkpoint/" in location or "/checkpoint/" in response.url:
+        raise RateLimited(f"account sent to a checkpoint ({response.url})", "checkpoint",
+                          f"checkpoint {location or response.url}")
+    if anonymous and not static:
+        _logged_out_refusal(response, location)
     if "/api/graphql/" in response.url and _BLOCKED_CODES.search(response.text):
-        raise RateLimited(f"GraphQL rate-limit or block error from {response.url}")
+        detail = _graphql_error_detail(response.text) or "a GraphQL rate-limit or block code"
+        kind = "blocked" if re.search(r'"code"\s*:\s*368\b', response.text) else "rate_limit"
+        raise RateLimited(f"GraphQL rate-limit or block error from {response.url}: {detail}", kind, detail)
     return response
+
+
+# The security interstitial, served as HTTP 200 (tamnd/facebook-cli, fb/page.go).
+_INTERSTITIAL = "blocked by our security systems"
+_LOGIN_FORM_QUERY = "useCometLogInFormQuery"
+# Operations a real page, post or video page carries beside the login form logged out.
+_CONTENT_QUERIES = ("ProfileComet", "CometSinglePost", "CometVideo", "CometPhoto")
+
+
+def _is_login_path(path: str) -> bool:
+    # Not a page whose username starts with "login" (/loginvn).
+    return path in ("/login", "/login.php") or path.startswith("/login/")
+
+
+def _is_html(response, text: str) -> bool:
+    content_type = (response.headers.get("content-type") or "").lower()
+    return "text/html" in content_type or text.lstrip().startswith("<")
+
+
+def _logged_out_refusal(response, location: str) -> None:
+    """Facebook's ways of refusing a logged-out reader (docs/specs/facebook-anonymous.md):
+    a GraphQL "Unauthorized logged out query" or "Rate limit exceeded", a "Your request
+    couldn't be processed" error summary (the library would retry it until the budget is
+    spent), a redirect to the login page, a login page or the security interstitial served as
+    HTTP 200, or HTML where the GraphQL endpoint answers JSON. Raises RateLimited."""
+    url = response.url or ""
+    for where in (location, url):
+        path = urlsplit(where).path
+        if _is_login_path(path):
+            raise RateLimited(f"sent to the login page ({where})", "login_wall", f"redirect to {path}")
+    text = response.text or ""
+    html = _is_html(response, text)
+    if html and _INTERSTITIAL in text:
+        raise RateLimited(f"security interstitial at {url}", "blocked", f"page says {_INTERSTITIAL!r}")
+    if "/api/graphql/" in url:
+        if text.lstrip().startswith("<"):
+            raise RateLimited(f"login wall at {url}", "login_wall", "HTML where JSON was expected")
+        summary = _error_summary(text)
+        if summary is not None:
+            raise RateLimited(f"request refused at {url}: {summary}", "request_refused", summary)
+        detail = _graphql_error_detail(text)
+        if detail and "Unauthorized logged out query" in detail:
+            raise RateLimited(f"logged-out query refused at {url}: {detail}", "login_required", detail)
+        if detail and "Rate limit exceeded" in detail:
+            raise RateLimited(f"logged-out rate limit at {url}: {detail}", "rate_limit", detail)
+        return
+    # A page answered with the login form alone: the login wall at the page's own URL.
+    if (urlsplit(url).path.strip("/") and _LOGIN_FORM_QUERY in text
+            and not any(query in text for query in _CONTENT_QUERIES)):
+        raise RateLimited(f"login wall at {url}", "login_wall", "a login page instead of the page")
+
+
+def _error_summary(text: str) -> str | None:
+    """Facebook's "Your request couldn't be processed" answer (``for (;;);{"error": N,
+    "errorSummary": ...}``), which the library takes for a stale token and retries without
+    limit logged out, as "summary (error N)"; None for anything else."""
+    if not text.startswith("for (;;);"):
+        return None
+    try:
+        data = json.loads(text.removeprefix("for (;;);"))
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("errorSummary") != "Your request couldn't be processed":
+        return None
+    code = data.get("error")
+    return f"{data['errorSummary']} (error {code})" if code is not None else str(data["errorSummary"])
+
+
+def _graphql_error_detail(text: str) -> str | None:
+    """The first GraphQL error's message and code, as "message (code N)"; None when the body
+    holds none. Facebook can prefix ``for (;;);`` and stream several JSON lines."""
+    body = text.removeprefix("for (;;);").strip()
+    for candidate in (body, body.split("\n", 1)[0]):
+        try:
+            data = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        errors = data.get("errors") if isinstance(data, dict) else None
+        if not isinstance(errors, list) or not errors or not isinstance(errors[0], dict):
+            return None
+        message = str(errors[0].get("message") or errors[0].get("summary") or "no message")
+        code = errors[0].get("code")
+        return f"{message} (code {code})" if code is not None else message
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -173,21 +299,35 @@ def main(argv: list[str] | None = None) -> int:
 
     credentials = args.credentials
     try:
+        egress = _egress_of(credentials)
+    except EgressError as exc:
+        _report_requests(0)  # read before anything is sent
+        return _fail(str(exc))
+    try:
         import facebook_gql_scraper as fgs
 
         state_dir = _state_dir()
         state_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            state_name = _state_file_name(credentials)
-        except OSError as exc:
-            _report_requests(0)  # read before anything is sent
-            return _fail(f"cannot load cookies: {exc}")
-        ctx = fgs.FacebookContext(
-            cookies_file=str(credentials),
-            state_file=str(state_dir / state_name),
-            quiet=True,
-            debug=False,
-        )
+        if egress is not None:
+            # Logged out: no cookies; the state holds only doc ids, shared by every
+            # anonymous read through this egress.
+            ctx = fgs.FacebookContext(
+                state_file=str(state_dir / anonymous_state_file_name(credentials)),
+                quiet=True,
+                debug=False,
+            )
+        else:
+            try:
+                state_name = _state_file_name(credentials)
+            except OSError as exc:
+                _report_requests(0)  # read before anything is sent
+                return _fail(f"cannot load cookies: {exc}")
+            ctx = fgs.FacebookContext(
+                cookies_file=str(credentials),
+                state_file=str(state_dir / state_name),
+                quiet=True,
+                debug=False,
+            )
     except (FileNotFoundError, ValueError) as exc:  # missing or malformed cookie file
         _report_requests(0)  # read before anything is sent
         return _fail(f"cannot load cookies: {exc}")
@@ -196,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         # whole budget.
         return _fail(f"{args.ref}: cannot set up the library: {type(exc).__name__}: {exc}")
 
-    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS)
+    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS, anonymous=egress is not None)
     try:
         with args.output.open("w", encoding="utf-8") as out:
             return _scrape(fgs, ctx, counter, args.ref, since, out)
@@ -206,12 +346,34 @@ def main(argv: list[str] | None = None) -> int:
         _report_requests(counter.used)
 
 
+def _egress_of(credentials: Path) -> str | None:
+    """The egress the leased credential file names, or None for a cookie file (logged in).
+    An egress file is a JSON object with an "egress" key (``observe.ingest.egress``); anything
+    else is left to the library to load as cookies, as before. Raises EgressError for an
+    egress file this program can't use."""
+    try:
+        value = json.loads(credentials.read_text("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None  # the library reports it as a cookie file it can't load
+    if isinstance(value, dict) and "egress" in value:
+        return load_egress(credentials)
+    return None
+
+
+def anonymous_state_file_name(credentials: Path) -> str:
+    """The anonymous state file: ``anonymous-<egress label>.state.json``, the label being the
+    egress file's stem (``/secrets/facebook_anon/<label>.json``)."""
+    return f"anonymous-{credentials.stem}.state.json"
+
+
 def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None, out) -> int:
     """Read the timeline into ``out``. Returns the exit code."""
     newest = since
     written = old_in_a_row = 0
+    reached_stored = False
     budget_spent: str | None = None
     post_limit_hit = False
+    anonymous = counter.anonymous
     try:
         profile = fgs.Profile.from_username(ctx, username=ref)
         for post in profile.get_posts():
@@ -220,6 +382,7 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
             data = post._data
             created_at = _created_at(data.get("creation_time"))
             stored = since is not None and created_at is not None and created_at <= since
+            reached_stored = reached_stored or stored
             old_in_a_row = old_in_a_row + 1 if stored else 0
             out.write(json.dumps({"item": raw_item(data)}, ensure_ascii=False) + "\n")
             out.flush()
@@ -236,7 +399,13 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
     except fgs.SessionExpiredError as exc:
         return _fail(f"{ref}: session expired: {exc}", EXIT_SESSION_EXPIRED)
     except RateLimited as exc:
-        return _fail(f"{ref}: rate limited or blocked: {exc}", EXIT_RATE_LIMITED)
+        return _rate_limited(ref, exc, anonymous, written)
+    except fgs.RateLimitExceededError as exc:
+        return _rate_limited(ref, RateLimited(str(exc), "rate_limit", f"library: {exc}"), anonymous, written)
+    except fgs.LoginRequiredError as exc:
+        if not anonymous:
+            return _fail(f"{ref}: facebook-gql-scraper failed: {type(exc).__name__}: {exc}")
+        return _rate_limited(ref, RateLimited(str(exc), "login_required", f"library: {exc}"), anonymous, written)
     except fgs.ProfileNotFoundError as exc:
         return _fail(f"{ref}: page not found: {exc}", EXIT_SOURCE_UNAVAILABLE)
     except fgs.FacebookGqlScraperException as exc:
@@ -244,20 +413,40 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
     except requests.exceptions.RequestException as exc:
         # The library's session has no error handling around its HTTP calls.
         return _fail(f"{ref}: request failed: {type(exc).__name__}: {exc}")
-    except (LookupError, TypeError) as exc:
+    except (LookupError, TypeError, ValueError) as exc:
         # Operation discovery swallows errors per script, our stops included, and then
-        # raises LookupError: the stop is the real reason.
+        # raises LookupError: the stop is the real reason. A refusal the library swallowed
+        # or tripped over (it parses whatever came back) is the real reason too.
         stop = counter.stopped
         if isinstance(stop, BudgetSpent):
             budget_spent = f"request budget spent during discovery: {exc}"
         elif isinstance(stop, RateLimited):
-            return _fail(f"{ref}: rate limited or blocked during discovery: {stop}", EXIT_RATE_LIMITED)
+            return _rate_limited(ref, stop, anonymous, written, "during discovery")
         elif isinstance(stop, StaticDownloadLimit):
             return _fail(f"{ref}: operation discovery stopped, {stop}: {exc}")
         else:
             # The library also indexes Facebook's responses without checks, so a changed
             # response shape surfaces here too.
             return _fail(f"{ref}: unexpected Facebook response: {type(exc).__name__}: {exc}")
+
+    if anonymous and written == 0 and budget_spent is not None:
+        # Logged out, a budget spent before any post was read is what the library's retries
+        # of a refused request look like: the account run reads instead.
+        return _rate_limited(ref, RateLimited(
+            "the budget was spent before any post", "budget_spent", f"{budget_spent}, no post read",
+        ), anonymous, written)
+    if anonymous and written == 0 and not post_limit_hit:
+        # Logged out, no post at all, first run or not: the account run reads.
+        return _rate_limited(ref, RateLimited("the timeline was empty", "empty", "no post served"),
+                             anonymous, written)
+    if (anonymous and since is not None and budget_spent is None and not post_limit_hit
+            and not reached_stored):
+        # Logged out, the timeline's end may only be the end of what Facebook serves to a
+        # logged-out reader (the newest post or two): the account run reads the rest.
+        return _rate_limited(ref, RateLimited(
+            "the timeline ended before the stored posts", "timeline_ended",
+            f"timeline ended after {written} posts, none of them stored yet",
+        ), anonymous, written)
 
     # A first run has nothing to resume, so any stop sets the cursor: no backfill. With a
     # stored cursor, a spent budget keeps it (budgets refill hourly, the next run retries).
@@ -278,10 +467,21 @@ def _scrape(fgs, ctx, counter: RequestCounter, ref: str, since: datetime | None,
         )
     print(
         f"facebook_page scraper: {ref}: {written} posts, {counter.used} requests,"
-        f" {counter.static_downloads} script downloads",
+        f" {counter.static_downloads} script downloads"
+        + (" (logged out)" if anonymous else ""),
         file=sys.stderr,
     )
     return EXIT_OK
+
+
+def _rate_limited(ref: str, stop: RateLimited, anonymous: bool, written: int, when: str = "") -> int:
+    """Exit 3. The posts already written stay in the output and no cursor line is written:
+    the next run (the account's, when this one read logged out) reads from the top. Logged
+    out, an ``observe-warning:`` line names the refusal's kind and Facebook's own words, so
+    the trial can count them (``observe.ingest.refusals``)."""
+    if anonymous:
+        print(warning(ref, stop.kind, stop.detail, f"{written} posts kept, cursor not moved"), file=sys.stderr)
+    return _fail(f"{ref}: rate limited or blocked{' ' + when if when else ''}: {stop}", EXIT_RATE_LIMITED)
 
 
 def _created_at(created: object) -> datetime | None:

@@ -12,9 +12,8 @@ export const locales = Object.keys(messages) as Locale[];
 export const defaultLocale: Locale = 'vi';
 /** The BCP 47 tags Intl formats with. */
 const localeTags: Record<Locale, string> = { vi: 'vi-VN', en: 'en-GB' };
-/** The read model's categories and states (server-go.md, "story object"). */
-export const CATEGORIES = ['incident', 'traffic', 'utilities', 'notice', 'weather', 'infrastructure', 'community', 'other'] as const;
-export type Category = (typeof CATEGORIES)[number];
+/** The read model's states (server-go.md, "story object"). Categories and their labels come
+ * from the server (`/v1/categories`; see groups.ts). */
 export const STATES = ['emerging', 'confirmed', 'updating', 'resolving', 'resolved'] as const;
 export const CITY_ZONE = 'Asia/Ho_Chi_Minh';
 
@@ -26,10 +25,10 @@ function isLocale(value: string | null | undefined): value is Locale {
 
 /** A message in `locale`, its {placeholders} filled from `params` (left as they are when
  * missing, so a gap shows), its plural form chosen by `params.count`. */
-export function translate(locale: Locale, key: MessageKey | `category.${string}` | `state.${string}`, params: Params = {}): string {
+export function translate(locale: Locale, key: MessageKey | `state.${string}`, params: Params = {}): string {
   const table = messages[locale] as Record<string, Message>;
   const message = table[key];
-  if (message === undefined) return key; // an unknown category or state from the server: shown as sent
+  if (message === undefined) return key; // an unknown state from the server: shown as sent
   const text = typeof message === 'string' ? message : pick(localeTags[locale], message, Number(params.count ?? 0));
   return fill(text, params);
 }

@@ -22,7 +22,7 @@ rules:
         split: '\s*(?:,|\bđến\b|\bvà\b)\s*'
         case: title
     output:
-      category: weather
+      category: news/weather
       status: ongoing
       needs_location: false
       summary: 'Cảnh báo lũ trên các sông: {places}'
@@ -40,7 +40,7 @@ rules:
         regex: 'hồ chứa (?:thủy điện |nước )?(?P<v>[^\n.!]+?)[\s!.]*$'
         case: title
     output:
-      category: notice
+      category: news/notice
       status: ongoing
       needs_location: false
       summary: 'Lệnh vận hành: tăng lưu lượng điều tiết hồ chứa {reservoir}'
@@ -60,7 +60,7 @@ rules:
         split: '\s*,\s*'
         case: title
     output:
-      category: weather
+      category: news/weather
       status: ongoing
       needs_location: false
       summary: 'Cảnh báo cho bà con đang ở {places}'

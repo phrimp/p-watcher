@@ -8,6 +8,10 @@
 //! are left alone. Reset items start again with no attempts and no error, and lose the
 //! version stamps of the stages they will go through again. Each replay is
 //! logged in `pipeline.replays` with its reason and item count.
+//!
+//! A range may name a [`Subset`] of its items (logged with them): one part of the
+//! categories backfill ([`Selection`]), or the items that proposed a category (K.6,
+//! [`crate::proposals`]).
 
 use std::collections::HashSet;
 
@@ -28,6 +32,158 @@ pub struct ReplayRange<'a> {
     pub until: Option<DateTime<Utc>>,
     /// Why: kept in the replay log. Required.
     pub reason: &'a str,
+    /// `None`: every item of the range past the stage's input. Some: only some of them, from
+    /// the subset's own stage.
+    pub selection: Option<Subset<'a>>,
+}
+
+/// Some of a range's items: replayed from the subset's own stage, and only those of the
+/// range past that stage's input that it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Subset<'a> {
+    /// One part of the categories backfill (K.5).
+    Part(Selection),
+    /// The items understood under a group's `other` that proposed this category (`group/slug`,
+    /// K.6): replayed from understand once the operator approved the proposal or merged it
+    /// into another category.
+    Proposers(&'a str),
+}
+
+/// How a proposers' subset is named in `pipeline.replays` and `pipeline.llm_batches`.
+const PROPOSERS: &str = "proposers:";
+
+impl<'a> Subset<'a> {
+    /// Its name in `pipeline.replays` and `pipeline.llm_batches`: a part's name, or
+    /// `proposers:<group>/<slug>`.
+    pub fn name(&self) -> String {
+        match self {
+            Subset::Part(part) => part.as_str().to_string(),
+            Subset::Proposers(id) => format!("{PROPOSERS}{id}"),
+        }
+    }
+
+    /// A name as [`Subset::name`] writes it; a proposed id must be a category id of a group
+    /// (not its `other`), so it is safe to write into the selection's SQL.
+    pub fn parse(name: &'a str) -> Option<Subset<'a>> {
+        match name.strip_prefix(PROPOSERS) {
+            Some(id) => {
+                let named = crate::categories::check_id(id).is_ok()
+                    && id.split_once('/').is_some_and(|(_, slug)| slug != "other");
+                named.then_some(Subset::Proposers(id))
+            }
+            None => Selection::parse(name).map(Subset::Part),
+        }
+    }
+
+    /// The stage it replays from.
+    pub fn stage(&self) -> &'static str {
+        match self {
+            Subset::Part(part) => part.stage(),
+            Subset::Proposers(_) => "understand",
+        }
+    }
+
+    /// The condition on `s` (pipeline.item_states) it adds to the range's.
+    fn condition(&self) -> Result<String, ReplayError> {
+        match self {
+            Subset::Part(part) => Ok(part.condition()),
+            Subset::Proposers(id) => {
+                // Checked here too (not only by `parse`): the id is written into the SQL.
+                let (group, slug) = match (crate::categories::check_id(id), id.split_once('/')) {
+                    (Ok(group), Some((_, slug))) if slug != "other" => (group, slug),
+                    _ => return Err(ReplayError::Proposal((*id).to_string())),
+                };
+                Ok(format!(
+                    "EXISTS (SELECT 1 FROM pipeline.understandings u
+                             WHERE u.raw_item_id = s.raw_item_id AND u.category = '{}/other'
+                               AND u.proposed_category->>'slug' = '{slug}')",
+                    group.id()
+                ))
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Subset<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name())
+    }
+}
+
+/// The items of a range one part of the categories backfill (K.5, [`crate::backfill`])
+/// replays: each from its own stage, and only those of the range past that stage's input
+/// that it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Selection {
+    /// Quarantined by the gate for `ad` and for nothing else: replayed from the gate.
+    AdOnly,
+    /// Understood as `news/other` (or the bare `other` a pipeline built before the groups,
+    /// left running through K.1's migration, may still have stored): replayed from
+    /// understand. Not an item already answered by a prompt that knows the groups (an LLM
+    /// answer of `understand/5` or later: a re-run would only reuse it), nor one a person
+    /// answered (reused too), nor one with an open understand question (a person is on it).
+    NewsOther,
+    /// Understood into `whats_on` or `classified`, and assembled by `assemble-1`, the
+    /// assembler of before the groups' rules: replayed from the duplicate detector, so reposts
+    /// and stories follow those rules (K.4).
+    Regroup,
+}
+
+impl Selection {
+    pub const ALL: [Selection; 3] = [Selection::AdOnly, Selection::NewsOther, Selection::Regroup];
+
+    /// Its name in `pipeline.replays` and `pipeline.llm_batches`, and on the command line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Selection::AdOnly => "ad_only",
+            Selection::NewsOther => "news_other",
+            Selection::Regroup => "regroup",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Selection> {
+        Selection::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+
+    /// The stage it replays from.
+    pub fn stage(self) -> &'static str {
+        match self {
+            Selection::AdOnly => "gate",
+            Selection::NewsOther => "understand",
+            Selection::Regroup => "dedupe",
+        }
+    }
+
+    /// The condition on `s` (pipeline.item_states) it adds to the range's.
+    fn condition(self) -> String {
+        match self {
+            Selection::AdOnly => "s.state = 'quarantined'
+                AND EXISTS (SELECT 1 FROM pipeline.quality_verdicts q
+                             WHERE q.raw_item_id = s.raw_item_id AND q.reasons = ARRAY['ad']::text[])"
+                .to_string(),
+            // Prompts numbered 5 or more must list the categories (llm.yaml refuses them
+            // otherwise): their answers already know the groups.
+            Selection::NewsOther => "EXISTS (SELECT 1 FROM pipeline.understandings u
+                             WHERE u.raw_item_id = s.raw_item_id AND u.category IN ('news/other', 'other')
+                               AND u.decided_by NOT LIKE 'human:%'
+                               AND u.decided_by !~ '^llm:.*@understand/0*([5-9]|[1-9][0-9]+)$')
+                AND NOT EXISTS (SELECT 1 FROM pipeline.review_queue r
+                                 WHERE r.raw_item_id = s.raw_item_id AND r.task = 'understand'
+                                   AND r.answered_at IS NULL AND r.withdrawn_at IS NULL)"
+                .to_string(),
+            Selection::Regroup => "split_part(s.stage_versions->>'assemble', '+', 1) = 'assemble-1'
+                AND EXISTS (SELECT 1 FROM pipeline.understandings u
+                             WHERE u.raw_item_id = s.raw_item_id
+                               AND pipeline.category_group(u.category) IN ('whats_on', 'classified'))"
+                .to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for Selection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -41,16 +197,34 @@ pub enum ReplayError {
         since: DateTime<Utc>,
         until: DateTime<Utc>,
     },
+    #[error("{selection} replays from {expected}, not from {asked}")]
+    SelectionStage {
+        selection: String,
+        expected: &'static str,
+        asked: String,
+    },
+    #[error("{0:?} is not a category a proposal can name (group/name, not other)")]
+    Proposal(String),
     #[error("{0} items is more than the replay log can count")]
     TooMany(u64),
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
 }
 
-/// Checks a range before anything is done with it: a reason, and an end after its start.
+/// Checks a range before anything is done with it: a reason, an end after its start, and a
+/// selection's own stage.
 pub fn check(range: &ReplayRange<'_>) -> Result<(), ReplayError> {
     if range.reason.trim().is_empty() {
         return Err(ReplayError::NoReason);
+    }
+    if let Some(selection) = range.selection
+        && selection.stage() != range.stage
+    {
+        return Err(ReplayError::SelectionStage {
+            selection: selection.name(),
+            expected: selection.stage(),
+            asked: range.stage.to_string(),
+        });
     }
     if let Some(until) = range.until
         && until < range.since
@@ -98,13 +272,19 @@ async fn selected(
     lock: bool,
 ) -> Result<Vec<i64>, ReplayError> {
     let (past_states, past_stages) = past(pipeline, range.stage)?;
+    let condition = match range.selection {
+        Some(selection) => format!("AND {}", selection.condition()?),
+        None => String::new(),
+    };
     let sql = format!(
         "SELECT s.raw_item_id FROM pipeline.item_states s JOIN ingest.raw_items r ON r.id = s.raw_item_id
           WHERE ($1::text IS NULL OR r.source_id = $1)
             AND r.first_seen_at >= $2
             AND ($3::timestamptz IS NULL OR r.first_seen_at < $3)
             AND (s.state = ANY($4) OR (s.state = 'dead' AND s.dead_stage = ANY($5)))
+            {}
           ORDER BY s.raw_item_id {}",
+        condition,
         if lock { "FOR UPDATE OF s" } else { "" }
     );
     Ok(sqlx::query_scalar(&sql)
@@ -145,8 +325,8 @@ pub async fn replay(
     .await?
     .rows_affected();
     sqlx::query(
-        "INSERT INTO pipeline.replays (stage, source_id, since, until, reason, items, replayed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO pipeline.replays (stage, source_id, since, until, reason, items, replayed_at, selection)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(stage.name())
     .bind(range.source_id)
@@ -155,6 +335,7 @@ pub async fn replay(
     .bind(range.reason.trim())
     .bind(i64::try_from(reset).map_err(|_| ReplayError::TooMany(reset))?)
     .bind(now)
+    .bind(range.selection.map(|s| s.name()))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -163,6 +344,7 @@ pub async fn replay(
         source_id = range.source_id,
         reset,
         reason = range.reason,
+        selection = range.selection.map(|s| s.name()),
         "replay"
     );
     Ok(reset)

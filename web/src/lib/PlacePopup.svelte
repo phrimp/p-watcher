@@ -1,19 +1,22 @@
 <!-- A place's popup: its name, then its stories, first as the map gave them, then in full
-     (with sources) once the place detail answers. -->
+     (with sources) once the place detail answers, of the same groups and categories. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type PlaceProperties, type Story } from './api';
+  import { api, type Filter, type PlaceProperties, type Story } from './api';
   import StoryCard from './StoryCard.svelte';
   import { t } from './i18n';
 
-  let { place }: { place: PlaceProperties } = $props();
+  let { place, filter }: { place: PlaceProperties; filter: Filter } = $props();
   let full = $state<Story[] | null>(null);
 
   onMount(() => {
+    // The place detail takes groups only: the categories' groups, then those categories kept.
+    const chosen = filter.categories ? new Set(filter.categories.split(',')) : null;
+    const groups = filter.groups ?? [...new Set([...(chosen ?? [])].map((c) => c.split('/')[0]))].join(',');
     const controller = new AbortController();
     api
-      .place(place.place_id, controller.signal)
-      .then((answer) => (full = answer.stories))
+      .place(place.place_id, groups, controller.signal)
+      .then((answer) => (full = chosen ? answer.stories.filter((s) => chosen.has(s.category)) : answer.stories))
       .catch((err: unknown) => {
         // The short list stays: the popup is still useful without the sources.
         if (!controller.signal.aborted) console.error('place detail', err);

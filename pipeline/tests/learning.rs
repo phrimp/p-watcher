@@ -211,6 +211,7 @@ async fn a_rule_that_doesnt_reproduce_its_examples_or_the_golden_set_is_retired(
         folded: "ba con ai dang o lam dong chu y".into(),
         expanded: "bà con ai đang ở lâm đồng chú ý".into(),
         has_admin_names: true,
+        tokens: Default::default(),
     };
     let mut label = observe_pipeline::understanding::Understanding::from_answer(&answer("Lâm Đồng")).unwrap();
     label.category = "notice".into();
@@ -451,4 +452,211 @@ async fn an_answer_given_with_context_is_not_an_example_for_a_rule() {
     let items: Vec<i64> = groups.values().flatten().map(|e| e.raw_item_id).collect();
     assert_eq!(items.len(), ids.len() - 1);
     assert!(!items.contains(&ids[0]));
+}
+
+#[test]
+fn a_plate_or_phone_in_an_examples_folded_text_is_masked_like_in_its_expanded_text() {
+    // The plate post's wording in the shape of the read model's scene (format: a plate and
+    // a reserved number); folded, the plate is in lower case.
+    let expanded = "Xe ô tô biển số 51F-123.45 va chạm trên đường Nguyễn Hữu Cảnh, gọi 0900 000 016";
+    let example = observe_pipeline::learner::Example {
+        id: 1,
+        raw_item_id: 1,
+        output: serde_json::from_value(json!({"category": "news/traffic", "summary": "Va chạm",
+            "mentions": [], "status": "info", "needs_location": false}))
+        .unwrap(),
+        source_id: "fb.sgct1".into(),
+        platform: "facebook_page".into(),
+        folded: observe_pipeline::normalize::fold(expanded),
+        expanded: expanded.into(),
+        display: expanded.into(),
+        has_admin_names: false,
+    };
+
+    let block = observe_pipeline::learner::examples_block(&[example]);
+
+    assert!(!block.contains("123") && !block.contains("0900"), "{block}");
+    assert!(block.contains("folded: xe o to bien so [bien so 1]"), "{block}");
+    assert!(block.contains("expanded: Xe ô tô biển số [biển số 1]"), "{block}");
+}
+
+/// A room listing in the Threads trial's shape (format item: reserved numbers, invented
+/// name and address), and its answer as `understand/5` gives it.
+const ROOM: &str = "Phòng trọ trống ở phường Bình Thạnh, có máy lạnh. Gọi chị Lan 0900 000 021, \
+                    thư về phongtro.lan@example.vn";
+
+fn room_answer() -> Value {
+    json!({"group": "classified", "category": "classified/rental", "summary": "Phòng trọ cho thuê",
+           "mentions": [], "status": "info", "needs_location": false,
+           "people": [{"name": "Chị Lan", "role": "landlord", "contacts": [
+               {"kind": "phone", "value": "[số điện thoại 1]"},
+               {"kind": "email", "value": "[email 1]"}]}]})
+}
+
+/// A listing rule, its people's contacts as given.
+fn room_rule(contacts: Value) -> observe_pipeline::rules::Rule {
+    serde_json::from_value(json!({
+        "id": "learned.threads.rooms", "task": "understand", "scope": {"source": "threads.recent-tphcm"},
+        "confidence": 0.9,
+        "match": {"contains": ["phong tro trong"]},
+        "extract": {"owner": {"regex": "gọi (?P<v>chị [^ ]+)", "case": "title"}},
+        "output": {"category": "classified/rental", "status": "info", "needs_location": false,
+                   "summary": "Phòng trọ cho thuê", "mentions": [],
+                   "people": [{"name": "{owner}", "role": "landlord", "contacts": contacts}]}
+    }))
+    .unwrap()
+}
+
+fn room_example() -> observe_pipeline::learner::Example {
+    let normalizer =
+        observe_pipeline::normalize::Normalizer::from_file(&common::config_dir().join("normalizer.yaml"))
+            .unwrap();
+    let n = normalizer.normalize(&observe_pipeline::normalize::Input {
+        title: None,
+        text: Some(ROOM),
+        published_at: None,
+        fetched_at: soak_now(),
+    });
+    observe_pipeline::learner::Example {
+        id: 1,
+        raw_item_id: 1,
+        output: observe_pipeline::understanding::Understanding::from_answer(&room_answer()).unwrap(),
+        source_id: "threads.recent-tphcm".into(),
+        platform: "threads".into(),
+        folded: n.folded_text,
+        expanded: n.expanded_text,
+        display: n.display_text,
+        has_admin_names: false,
+    }
+}
+
+#[test]
+fn a_listing_rule_must_give_its_examples_people_and_contacts() {
+    let both = json!([{"every": "phone", "kind": "phone"}, {"every": "email", "kind": "email"}]);
+    let phone_only = json!([{"every": "phone", "kind": "phone"}]);
+
+    let kept = observe_pipeline::learner::validate(&room_rule(both), &[room_example()], &[]).unwrap();
+    let dropped =
+        observe_pipeline::learner::validate(&room_rule(phone_only), &[room_example()], &[]).unwrap();
+
+    assert_eq!(kept, None);
+    assert!(
+        dropped
+            .unwrap()
+            .contains("does not reproduce 1 of its 1 examples")
+    );
+}
+
+#[test]
+fn the_golden_check_compares_people() {
+    let phone_only = room_rule(json!([{"every": "phone", "kind": "phone"}]));
+    let example = room_example();
+    // The rule's own example, answered without the email, passes; the golden label of the
+    // same listing, with the email, doesn't.
+    let mut example_without_email = example.clone();
+    let mut answer = room_answer();
+    answer["people"][0]["contacts"] = json!([{"kind": "phone", "value": "[số điện thoại 1]"}]);
+    example_without_email.output =
+        observe_pipeline::understanding::Understanding::from_answer(&answer).unwrap();
+    // The golden item as the validator reads it: its inbox row normalized and masked.
+    let golden_item = observe_pipeline::eval::GoldenItem {
+        fixture: "threads-format".into(),
+        reference: json!(1),
+        title: "a room listing (format item)".into(),
+        human_checked: true,
+        in_hcmc: true,
+        label: example.output.clone(),
+        private: false,
+        row: observe_pipeline::eval::InboxRow {
+            source_id: example.source_id.clone(),
+            title: None,
+            text: Some(ROOM.into()),
+            published_at: None,
+            fetched_at: soak_now(),
+            golden_fixture: "threads-format".into(),
+            golden_item: json!(1),
+        },
+    };
+    let normalizer =
+        observe_pipeline::normalize::Normalizer::from_file(&common::config_dir().join("normalizer.yaml"))
+            .unwrap();
+    let golden = observe_pipeline::learner::golden_inputs(&[golden_item], &normalizer, &registry());
+
+    let failure =
+        observe_pipeline::learner::validate(&phone_only, &[example_without_email], &golden).unwrap();
+
+    let failure = failure.unwrap();
+    assert!(
+        failure.contains("disagrees with the golden set on 1"),
+        "{failure}"
+    );
+    assert!(failure.contains("people"), "{failure}");
+}
+
+#[test]
+fn a_learned_template_for_classified_without_people_extraction_fails_validation() {
+    let mut rule = room_rule(json!([]));
+    rule.output.as_object_mut().unwrap().remove("people");
+
+    let err = observe_pipeline::learner::validate(&rule, &[room_example()], &[]).unwrap_err();
+
+    assert!(err.to_string().contains("must extract people"), "{err}");
+}
+
+#[test]
+fn a_rule_never_reproduces_an_answer_that_proposes_a_category() {
+    // A rule for the group's other learned from answers that propose a category would
+    // file such items there for good, the proposal lost.
+    let mut answer = room_answer();
+    answer["category"] = json!("classified/other");
+    answer["proposed_category"] = json!({"slug": "pet_care", "label_vi": "Thú cưng", "label_en": "Pet care"});
+    let mut example = room_example();
+    example.output = observe_pipeline::understanding::Understanding::from_answer(&answer).unwrap();
+    let mut rule =
+        room_rule(json!([{"every": "phone", "kind": "phone"}, {"every": "email", "kind": "email"}]));
+    rule.output["category"] = json!("classified/other");
+
+    let failure = observe_pipeline::learner::validate(&rule, &[example.clone()], &[]).unwrap();
+
+    assert!(
+        failure
+            .unwrap()
+            .contains("does not reproduce 1 of its 1 examples")
+    );
+    // Without the proposal, the same rule reproduces it.
+    example.output.proposed_category = None;
+    assert_eq!(
+        observe_pipeline::learner::validate(&rule, &[example], &[]).unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_proposes_a_category_is_not_an_example_for_a_rule() {
+    let db = TestDb::new().await;
+    let clock = FakeClock::at(soak_now());
+    let ids = alerts(&db, &clock).await;
+    // The four answered as one listing format filed under classified/other; three of them
+    // propose a category (waiting on the operator), one doesn't.
+    let listing = |proposes: bool| {
+        json!({"group": "classified", "category": "classified/other",
+               "proposed_category": if proposes {
+                   json!({"slug": "pet_care", "label_vi": "Thú cưng", "label_en": "Pet care"})
+               } else { Value::Null },
+               "summary": "Tin rao vặt", "mentions": [], "status": "info", "needs_location": false,
+               "people": []})
+    };
+    examples(
+        &db,
+        &ids,
+        &[listing(true), listing(true), listing(true), listing(false)],
+    )
+    .await;
+
+    let groups = observe_pipeline::learner::candidates(&db.pipeline, &learning(1))
+        .await
+        .unwrap();
+
+    let items: Vec<i64> = groups.values().flatten().map(|e| e.raw_item_id).collect();
+    assert_eq!(items, [ids[3]]);
 }

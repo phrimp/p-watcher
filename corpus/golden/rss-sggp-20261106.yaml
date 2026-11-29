@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Bắt 2 đối tượng vụ đâm chết người sau ăn nhậu ở xã Nhà Bè
     mentions:
     - place: xã Nhà Bè
@@ -23,7 +23,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Xử lý lạng lách, đánh võng ở Khánh Hòa, Đồng Nai
     mentions: []
     status: resolved
@@ -35,7 +35,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khởi tố Giám đốc Công ty Hiến Tài tội trốn thuế
     mentions: []
     status: info
@@ -47,7 +47,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Bắt chủ tài khoản "Thanh Thật Thà" đăng tin sai sự thật
     mentions: []
     status: info
@@ -59,7 +59,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Công an xã Củ Chi xác minh clip lan truyền trên mạng
     mentions:
     - place: xã Củ Chi
@@ -74,7 +74,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thông tin đường dây lừa đảo liên quan 113 người nước ngoài
     mentions: []
     status: info
@@ -86,7 +86,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đà Nẵng triệt phá đường dây lừa đảo hơn 100 tỷ đồng
     mentions: []
     status: info
@@ -98,7 +98,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Xác định người phụ nữ ném đồ vào xe trên cao tốc Liên Khương - Prenn
     mentions:
     - place: cao tốc Liên Khương - Prenn
@@ -113,7 +113,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Khởi tố 7 bị can dùng xuồng máy trộm, cướp tài sản ven sông Đồng Nai
     mentions:
     - place: sông Đồng Nai
@@ -128,7 +128,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Công an TPHCM xử lý kẻ trộm tiền du khách, minh oan cho thanh niên bị khống chế nhầm
     mentions: []
     status: resolved
@@ -140,7 +140,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Người đàn ông xịt sơn, đổ keo vào ổ khóa nhà dân ở phường Bàn Cờ để đòi nợ
     mentions:
     - place: phường Bàn Cờ
@@ -155,7 +155,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Công an TPHCM phá đường dây phân bón giả, thu hơn 2.000 tấn
     mentions: []
     status: info
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Khởi tố 23 người tổ chức sử dụng ma túy ở chung cư phường Vũng Tàu
     mentions:
     - place: phường Vũng Tàu
@@ -182,7 +182,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nạn nhân chuyển gần 2 tỷ đồng cho nhóm bắt cóc online
     mentions: []
     status: info
@@ -194,7 +194,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Công an TPHCM triệt phá đường dây làm giả bằng cấp, chứng chỉ
     mentions: []
     status: info
@@ -206,7 +206,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Đối tượng truy nã vụ Phan Công Khanh về nước đầu thú
     mentions: []
     status: info
@@ -218,7 +218,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khánh Hòa làm việc với người đăng tin sai về phạm nhân trốn trại
     mentions: []
     status: info
@@ -230,7 +230,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Bắt thêm một phạm nhân trốn khỏi Trại giam A2
     mentions:
     - place: Trại giam A2
@@ -245,7 +245,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Lạng Sơn khởi tố 3 bị can tham ô hơn 18 tỷ đồng
     mentions: []
     status: info
@@ -257,7 +257,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Khởi tố vụ giết người trong vụ cháy làm 2 cha con chết ở Gia Lai
     mentions: []
     status: resolved
@@ -269,7 +269,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Cháy nhà làm hai cha con tử vong ở xã Vĩnh Thịnh, Gia Lai
     mentions:
     - place: xã Vĩnh Thịnh
@@ -284,7 +284,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Truy bắt người rượt chém người dân ở xã Hóc Môn
     mentions:
     - place: xã Hóc Môn
@@ -299,7 +299,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Triệt phá nhóm cho vay lãi nặng núp bóng cho thuê vàng
     mentions: []
     status: info
@@ -311,7 +311,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Công an TPHCM khen thưởng chuyên án thu giữ 176kg cần sa
     mentions: []
     status: info
@@ -323,7 +323,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Bắt tạm giam người dùng gậy đập phá xe tải ở xã Vĩnh Lộc
     mentions:
     - place: xã Vĩnh Lộc
@@ -338,7 +338,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Truy bắt 4 phạm nhân trốn khỏi Trại giam A2
     mentions:
     - place: Trại giam A2
@@ -353,7 +353,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Công nhân xây mộ bị đồng nghiệp đâm tử vong tại Trung tâm hỏa táng Long Hương
     mentions:
     - place: Trung tâm hỏa táng Long Hương
@@ -368,7 +368,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Tin sập cầu Ông Cốm ở Vĩnh Long là thất thiệt
     mentions:
     - place: cầu Ông Cốm
@@ -383,7 +383,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Bắt nam sinh hành hung cô giáo ở xã Nội Bài
     mentions:
     - place: Trường THPT Mạc Đĩnh Chi
@@ -398,7 +398,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khánh Hòa bắt đối tượng giết người sau gần 7 năm truy nã
     mentions: []
     status: info
@@ -410,7 +410,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thu giữ 30 tấn pháo lậu ở biên giới Việt - Lào
     mentions: []
     status: info
@@ -422,7 +422,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Bắt nghi phạm đâm tài xế ô tô tử vong trên phố Bắc Cầu, Hà Nội
     mentions:
     - place: phố Bắc Cầu
@@ -437,7 +437,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Bắt nhóm đập kính nhiều ô tô ở Nghệ An
     mentions: []
     status: resolved
@@ -449,7 +449,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Ẩu đả trong quán karaoke ở Cần Thơ, 1 người tử vong
     mentions: []
     status: resolved
@@ -461,7 +461,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Triệu tập người dùng gậy đập kính xe tải trên đường Quách Điêu
     mentions:
     - place: đường Quách Điêu
@@ -476,7 +476,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Điều tra vụ 2 người tử vong tại hồ điều hòa Định Công
     mentions:
     - place: hồ điều hòa Định Công
@@ -491,7 +491,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: traffic
+    category: news/traffic
     summary: Hai tài xế xe đầu kéo ẩu đả giữa Quốc lộ 51, giao thông ùn tắc cục bộ
     mentions:
     - place: Quốc lộ 51
@@ -506,7 +506,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Xác minh hình ảnh 2 trẻ ngồi trên dải phân cách cao tốc Biên Hòa - Vũng Tàu
     mentions:
     - place: cao tốc Biên Hòa - Vũng Tàu
@@ -521,7 +521,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: traffic
+    category: news/traffic
     summary: Tịch thu xe điện của nam sinh điều khiển bằng chân ở xã Hồ Tràm
     mentions:
     - place: xã Hồ Tràm
@@ -536,7 +536,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Công an TPHCM tìm thêm bị hại vụ xâm hại trẻ em
     mentions: []
     status: ongoing
@@ -548,7 +548,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Tài xế đăng tin sai về CSGT Rạch Chiếc bị mời làm việc
     mentions: []
     status: info
@@ -560,7 +560,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: traffic
+    category: news/traffic
     summary: Xe giường nằm mất phanh tông liên hoàn trên đường Đỗ Mười trước chợ đầu mối Thủ Đức
     mentions:
     - place: đường Đỗ Mười
@@ -578,7 +578,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Tài xế gây tai nạn làm nữ sinh ở Vĩnh Long tử vong lãnh 30 tháng tù
     mentions: []
     status: info
@@ -590,7 +590,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Khởi tố Ngọc "Rambo" cùng 5 người về tội đánh bạc
     mentions: []
     status: info
@@ -602,7 +602,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Thanh niên vi phạm nồng độ cồn dùng dao đâm CSGT
     mentions: []
     status: resolved
@@ -614,7 +614,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Ninh Bình khởi tố Thắng "Ật" tội gây rối
     mentions: []
     status: info
@@ -626,7 +626,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Phường Tam Long phạt người đăng tin xuyên tạc 12,5 triệu đồng
     mentions: []
     status: info
@@ -638,7 +638,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Khởi tố 5 vụ án làm giả kết quả quan trắc môi trường
     mentions: []
     status: info
@@ -650,7 +650,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Đà Nẵng phạt chủ xe bán tải lắp đèn trên nóc
     mentions: []
     status: resolved
@@ -662,7 +662,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Đồng Nai kiểm tra 717 phương tiện trên quốc lộ 1, gần 500 vi phạm
     mentions:
     - place: quốc lộ 1

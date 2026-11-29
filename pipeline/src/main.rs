@@ -176,6 +176,89 @@ enum RulesAction {
     },
 }
 
+/// Which items the categories backfill covers.
+#[derive(clap::Args)]
+struct BackfillScope {
+    /// Only this source (default: every source).
+    #[arg(long)]
+    source: Option<String>,
+    /// Only this part (repeatable; default: all three): ad_only, news_other, regroup.
+    #[arg(long = "part", value_parser = parse_part)]
+    parts: Vec<observe_pipeline::backfill::Selection>,
+    /// Inbox rows first seen at or after this time (RFC 3339; default: 14 × 24 h before now).
+    /// Give the same one to every run of a backfill split over days.
+    #[arg(long)]
+    since: Option<DateTime<Utc>>,
+}
+
+fn parse_part(name: &str) -> Result<observe_pipeline::backfill::Selection, String> {
+    observe_pipeline::backfill::Selection::parse(name)
+        .ok_or_else(|| format!("{name:?}: the parts are ad_only, news_other and regroup"))
+}
+
+#[derive(Subcommand)]
+enum BackfillAction {
+    /// What the backfill would do now: each part's items and LLM questions, the estimated
+    /// cost against today's cap, and the preconditions not met. Sends and changes nothing.
+    DryRun {
+        #[command(flatten)]
+        scope: BackfillScope,
+    },
+    /// Send the parts as batch replays (refused until llm.yaml asks understand/5 with a batch
+    /// section and quality.yaml no longer quarantines ads); `batch collect` replays them.
+    Run {
+        #[command(flatten)]
+        scope: BackfillScope,
+    },
+}
+
+#[derive(Subcommand)]
+enum CategoriesAction {
+    /// Categories proposed for at least --min items in the last --days, with sample summaries
+    /// (not those approved, merged or rejected already).
+    Proposals {
+        #[arg(long, default_value_t = observe_pipeline::proposals::DAYS, value_parser = clap::value_parser!(i64).range(1..))]
+        days: i64,
+        #[arg(long, default_value_t = observe_pipeline::proposals::MIN_ITEMS, value_parser = clap::value_parser!(i64).range(1..))]
+        min: i64,
+    },
+    /// Approve a proposal: write it into categories.yaml and understand its proposers again
+    /// (through a batch above 50 items). With --into, file them under an existing category of
+    /// the group instead (and don't list the proposal again).
+    Approve {
+        /// The proposed category, group/slug.
+        id: String,
+        /// The Vietnamese label (required unless --into).
+        #[arg(long, required_unless_present = "into")]
+        vi: Option<String>,
+        /// The English label (required unless --into).
+        #[arg(long, required_unless_present = "into")]
+        en: Option<String>,
+        /// The pin colour, #rrggbb (default: its group's other's).
+        #[arg(long, conflicts_with = "into")]
+        colour: Option<String>,
+        /// One line for the understand prompt saying what the category covers (default: the
+        /// prompt shows the English label).
+        #[arg(long, conflicts_with = "into")]
+        definition: Option<String>,
+        /// An existing category of the group to put the proposers in instead.
+        #[arg(long, conflicts_with_all = ["vi", "en"])]
+        into: Option<String>,
+    },
+    /// Reject a proposal: recorded, so it isn't listed again; its items stay under other.
+    Reject {
+        /// The proposed category, group/slug.
+        id: String,
+    },
+    /// Recurring flagged items the LLM decided (no spam pattern caught them), by signature.
+    Flagged {
+        #[arg(long, default_value_t = observe_pipeline::proposals::DAYS, value_parser = clap::value_parser!(i64).range(1..))]
+        days: i64,
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(i64).range(1..))]
+        min: i64,
+    },
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Run intake and the stage workers until stopped (SIGTERM or Ctrl-C).
@@ -209,6 +292,18 @@ enum Command {
         #[arg(long)]
         batch: bool,
     },
+    /// The categories backfill (K.5): the last 14 days' ad-only quarantines from the gate,
+    /// news/other from understand, and listings assembled before the groups' rules from the
+    /// duplicate detector, as batch replays under the daily cap.
+    Backfill {
+        #[command(subcommand)]
+        action: BackfillAction,
+    },
+    /// Category proposals (approve, merge, reject) and recurring flagged items.
+    Categories {
+        #[command(subcommand)]
+        action: CategoriesAction,
+    },
     /// Batch replays sent with `replay --batch`.
     Batch {
         #[command(subcommand)]
@@ -234,7 +329,8 @@ enum Command {
         #[command(subcommand)]
         action: RulesAction,
     },
-    /// Per-source figures: accepted share and quarantine reasons.
+    /// Per-source figures: accepted share, spam share and quarantine reasons; and how many
+    /// people and contacts the private schema holds (counts only).
     Metrics {
         /// Days to cover, today included (Ho Chi Minh City days); at least 1.
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i32).range(1..))]
@@ -278,6 +374,7 @@ fn main() -> ExitCode {
 fn understand_stage(config_dir: &Path) -> anyhow::Result<observe_pipeline::stages::Understand> {
     Ok(observe_pipeline::stages::Understand::load(
         &config_dir.join("engine.yaml"),
+        &config_dir.join("categories.yaml"),
         &config_dir.join("sources.yaml"),
         &config_dir.join("llm.yaml"),
     )?)
@@ -343,6 +440,7 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                 since,
                 until,
                 reason: &reason,
+                selection: None,
             };
             let pipeline = Pipeline::with_config(config_dir)?;
             if !batch {
@@ -371,6 +469,51 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                 ),
             }
             Ok(())
+        }
+        Command::Backfill { action } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            let backfill = observe_pipeline::backfill::Backfill::load(config_dir)?;
+            match action {
+                BackfillAction::DryRun { scope } => {
+                    let options = observe_pipeline::backfill::Options {
+                        source_id: scope.source.as_deref(),
+                        parts: &scope.parts,
+                        since: scope.since,
+                    };
+                    let plan = backfill.plan(&pool, &options, chrono::Utc::now()).await?;
+                    print!("{plan}");
+                }
+                BackfillAction::Run { scope } => {
+                    let options = observe_pipeline::backfill::Options {
+                        source_id: scope.source.as_deref(),
+                        parts: &scope.parts,
+                        since: scope.since,
+                    };
+                    let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+                    let sent = backfill.run(&pool, &client, &options, &SystemClock).await?;
+                    if sent.is_empty() {
+                        println!("observe-pipeline: the backfill has no item to replay");
+                    }
+                    for part in &sent {
+                        println!("observe-pipeline: {part}");
+                    }
+                    if sent
+                        .iter()
+                        .any(|p| matches!(p.submitted, batch::Submitted::Sent { .. }))
+                    {
+                        println!(
+                            "observe-pipeline: run `observe-pipeline batch collect` to replay the parts sent once their batches have ended"
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        Command::Categories { action } => {
+            let pool = connect_from_env(2).await?;
+            check_schema(&pool).await?;
+            categories_command(action, config_dir, &pool).await
         }
         Command::Batch { action } => {
             let pool = connect_from_env(2).await?;
@@ -437,12 +580,35 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                 }
                 ReviewAction::Show { id } => {
                     let q = review::get(&pool, id).await?;
+                    // The answer form of understand/5 (docs/understand-guide.md): the
+                    // categories in force, by group, and people for every group but news.
+                    let categories = observe_pipeline::categories::Categories::from_file(
+                        &config_dir.join("categories.yaml"),
+                    )?;
+                    let by_group: serde_json::Map<String, serde_json::Value> =
+                        observe_pipeline::categories::Group::ALL
+                            .iter()
+                            .map(|g| {
+                                let ids: Vec<&str> = categories
+                                    .all()
+                                    .iter()
+                                    .filter(|c| c.group == *g)
+                                    .map(|c| c.id.as_str())
+                                    .collect();
+                                (g.id().to_string(), serde_json::json!(ids.join(" ")))
+                            })
+                            .collect();
                     let template = serde_json::json!({
-                        "category": "one of: incident traffic utilities notice weather infrastructure community other",
-                        "summary": "one sentence",
+                        "group": "news | whats_on | classified | flagged",
+                        "category": by_group,
+                        "proposed_category": "null, or {\"slug\": ..., \"label_vi\": ..., \"label_en\": ...} with the category <group>/other",
+                        "summary": "one sentence; no phone number, handle, email or contact wording",
                         "mentions": [{"place": "the place as written", "role": "site | area | segment_start | segment_end | reference", "district": ""}],
                         "status": "info | planned | ongoing | resolved",
-                        "needs_location": false
+                        "needs_location": false,
+                        "people": [{"name": "as written, or \"\" when unclear", "role": observe_pipeline::people::ROLES.join(" | "),
+                                    "contacts": [{"kind": observe_pipeline::people::KINDS.join(" | "), "value": "a token as shown ([số điện thoại 1]), or a handle or link as written"}]}],
+                        "people_note": "people: [] for news; required (possibly empty) for the other groups"
                     });
                     println!(
                         "{}",
@@ -462,6 +628,18 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
                     };
                     let answer: serde_json::Value =
                         serde_json::from_str(&text).context("the answer is not JSON")?;
+                    // The category must be in the list in force (review::answer checks its form).
+                    if review::get(&pool, id).await?.task == "understand"
+                        && let Ok(understanding) =
+                            observe_pipeline::understanding::Understanding::from_answer(&answer)
+                    {
+                        let categories = observe_pipeline::categories::Categories::from_file(
+                            &config_dir.join("categories.yaml"),
+                        )?;
+                        categories
+                            .check(&understanding.category)
+                            .map_err(|problem| anyhow::anyhow!("not a valid understand answer: {problem}"))?;
+                    }
                     review::answer(
                         &pool,
                         id,
@@ -676,6 +854,18 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             check_schema(&pool).await?;
             let figures = observe_pipeline::metrics::source_figures(&pool, days).await?;
             print!("{}", observe_pipeline::metrics::render(&figures, days));
+            // Counts only: the values are the admin role's to read.
+            let (people, contacts) = observe_pipeline::people::counts(&pool).await?;
+            println!("people data (private schema, all time): {people} people, {contacts} contacts");
+            // The gate's switch against the prompt (categories spec, "Built so far (slice K.5)").
+            if let Ok(gate) = observe_pipeline::quality::Gate::from_file(&config_dir.join("quality.yaml")) {
+                let llm = std::fs::read(config_dir.join("llm.yaml")).ok().map(|bytes| {
+                    observe_pipeline::llm::LlmSettings::state(&config_dir.join("llm.yaml"), bytes)
+                });
+                if let Some(warning) = observe_pipeline::quality::ad_switch_warning(&gate, llm.as_ref()) {
+                    println!("warning: {warning}");
+                }
+            }
             Ok(())
         }
         Command::Health => {
@@ -684,6 +874,124 @@ async fn run(command: Command, config_dir: &Path) -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+async fn categories_command(
+    action: CategoriesAction,
+    config_dir: &Path,
+    pool: &sqlx::PgPool,
+) -> anyhow::Result<()> {
+    use observe_pipeline::proposals;
+    match action {
+        CategoriesAction::Proposals { days, min } => {
+            let list =
+                observe_pipeline::categories::Categories::from_file(&config_dir.join("categories.yaml"))?;
+            let found = proposals::list(pool, &list, Utc::now(), days, min).await?;
+            if found.is_empty() {
+                println!("observe-pipeline: no category proposed for {min} items or more in {days} days");
+            }
+            for proposal in found {
+                print!("{proposal}");
+            }
+        }
+        CategoriesAction::Approve {
+            id,
+            vi,
+            en,
+            colour,
+            definition,
+            into,
+        } => {
+            let pipeline = Pipeline::with_config(config_dir)?;
+            let client = observe_pipeline::llm::ClaudeClient::new().context("the HTTP client")?;
+            let ops = proposals::Ops {
+                pipeline: &pipeline,
+                pool,
+                config_dir,
+                client: &client,
+                clock: &SystemClock,
+                reload_wait: (observe_pipeline::reload::CHECK_EVERY + chrono::Duration::seconds(5))
+                    .to_std()
+                    .unwrap_or(Duration::from_secs(65)),
+                batch_above: proposals::BATCH_ABOVE,
+            };
+            let (approved, done) = if let Some(into) = &into {
+                (
+                    proposals::merge(&ops, &id, into).await?,
+                    format!("merged into {into}"),
+                )
+            } else {
+                let (Some(vi), Some(en)) = (vi, en) else {
+                    anyhow::bail!("give both labels: --vi and --en");
+                };
+                let new = observe_pipeline::categories::NewCategory {
+                    id: &id,
+                    label_vi: &vi,
+                    label_en: &en,
+                    colour: colour.as_deref(),
+                    definition: definition.as_deref(),
+                };
+                if !new_is_listed(config_dir, &id)? {
+                    println!(
+                        "observe-pipeline: writing {id} into categories.yaml; with items to replay live, waiting a \
+                         minute for the workers to re-read it"
+                    );
+                }
+                let approved = proposals::approve(&ops, &new).await?;
+                let written = if approved.written {
+                    "written into categories.yaml"
+                } else {
+                    "already in categories.yaml"
+                };
+                (approved, written.to_string())
+            };
+            match approved.replayed {
+                proposals::Replayed::Now { reset } => {
+                    println!("observe-pipeline: {id} {done}; {reset} items understood again")
+                }
+                proposals::Replayed::Batch(batch::Submitted::Sent { batch_id, requests }) => println!(
+                    "observe-pipeline: {id} {done}; batch {batch_id} sent with {requests} questions; \
+                     run `observe-pipeline batch collect` to replay once it has ended"
+                ),
+                proposals::Replayed::Batch(batch::Submitted::Replayed { reset }) => println!(
+                    "observe-pipeline: {id} {done}; no item needs the LLM; {reset} items understood again"
+                ),
+            }
+            println!(
+                "observe-pipeline: {} items still propose {id} (the workers move them as they understand them again)",
+                approved.still_proposing
+            );
+            if into.is_none() {
+                println!(
+                    "observe-pipeline: commit config/categories.yaml, or a pull or reset of the checkout reverts it"
+                );
+            }
+        }
+        CategoriesAction::Reject { id } => {
+            let list =
+                observe_pipeline::categories::Categories::from_file(&config_dir.join("categories.yaml"))?;
+            proposals::reject(pool, &list, &id, Utc::now()).await?;
+            println!("observe-pipeline: {id} rejected; it isn't listed again");
+        }
+        CategoriesAction::Flagged { days, min } => {
+            let found = proposals::flagged(pool, Utc::now(), days, min).await?;
+            if found.is_empty() {
+                println!("observe-pipeline: no flagged signature with {min} items or more in {days} days");
+            }
+            for row in found {
+                println!("{row}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `categories.yaml` lists `id` already (an approval run again writes nothing).
+fn new_is_listed(config_dir: &Path, id: &str) -> anyhow::Result<bool> {
+    Ok(
+        observe_pipeline::categories::Categories::from_file(&config_dir.join("categories.yaml"))?
+            .contains(id),
+    )
 }
 
 /// Returns when SIGTERM or Ctrl-C arrives. A signal it can't listen for is logged and

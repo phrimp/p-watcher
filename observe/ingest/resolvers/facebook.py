@@ -2,6 +2,14 @@
 comments, and Facebook posts by link, through the leased account (facebook-gql-scraper,
 checked live 2026-11-12 at afe9492: comments about 4 requests a post, a post by link 4).
 
+Logged out first (docs/specs/facebook-anonymous.md, slice F.4): the context job leases the
+``facebook_anon`` egress identity, and the leased file decides the mode as for the page
+scraper. Logged out, a refusal (``LoginRequiredError``, a rate limit, a login wall: see
+``observe.ingest.scrapers.facebook_page``) exits 3 with an ``observe-warning:`` line naming
+its kind, and the requests not done are deferred; the context job then runs them on a
+``facebook_page`` account. A short comment list (about 20 logged out) is an answer, not a
+refusal.
+
 Run in resolve mode (the scraper contract with an input file of requests; see
 ``observe.ingest.resolvers``), with ``--credentials`` and the account's request budget like
 the page scraper (``observe.ingest.scrapers.facebook_page``: the same session-state file,
@@ -40,6 +48,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+from observe.ingest.egress import EgressError
+from observe.ingest.refusals import warning
 from observe.ingest.scrapers.facebook_page import (
     EXIT_ERROR,
     EXIT_OK,
@@ -51,9 +61,11 @@ from observe.ingest.scrapers.facebook_page import (
     RequestCounter,
     StaticDownloadLimit,
     _budget,
+    _egress_of,
     _report_requests,
     _state_dir,
     _state_file_name,
+    anonymous_state_file_name,
 )
 
 MAX_COMMENTS = 50
@@ -66,11 +78,12 @@ _PFBID = re.compile(r"^pfbid[0-9A-Za-z]+$")
 
 
 class _Stop(Exception):
-    """Ends the run: (exit code, message)."""
+    """Ends the run: (exit code, message, and for a refusal the RateLimited saying which)."""
 
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, refusal: RateLimited | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.refusal = refusal
 
 
 def post_key(url: str) -> tuple[str, str] | None:
@@ -151,7 +164,7 @@ def _raise_stop(stop: Exception | None, cause: Exception | None = None) -> None:
     """Ends the run for a stop the request counter recorded (the budget, a limit, discovery
     running out); nothing when there is none."""
     if isinstance(stop, RateLimited):
-        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {stop}") from cause or stop
+        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {stop}", stop) from cause or stop
     if isinstance(stop, BudgetSpent):
         raise _Stop(EXIT_OK, f"request budget spent: {stop}") from cause or stop
     if isinstance(stop, StaticDownloadLimit):
@@ -180,6 +193,17 @@ def _read_target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tu
     except (RateLimited, BudgetSpent, StaticDownloadLimit) as exc:
         _raise_stop(exc)
         raise  # not reached: _raise_stop raises for each of these
+    except fgs.RateLimitExceededError as exc:
+        # The library's own "Rate limit exceeded" (aee8650), when no code the counter knows.
+        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {exc}",
+                    RateLimited(str(exc), "rate_limit", f"library: {exc}")) from exc
+    except fgs.LoginRequiredError as exc:
+        # Logged out, "Unauthorized logged out query": an account may read it. Logged in, it
+        # is the post's own restriction, as below.
+        if not getattr(counter, "anonymous", False):
+            return "private", f"{type(exc).__name__}: {exc}", []
+        raise _Stop(EXIT_RATE_LIMITED, f"rate limited or blocked: {exc}",
+                    RateLimited(str(exc), "login_required", f"library: {exc}")) from exc
     except fgs.FacebookNotFoundError as exc:
         return "gone", f"{type(exc).__name__}: {exc}", []
     except fgs.FacebookAccessException as exc:
@@ -196,7 +220,9 @@ def _read_target(fgs: Any, ctx: Any, counter: RequestCounter, offer: dict) -> tu
 def resolve(fgs: Any, ctx: Any, counter: RequestCounter, requests_in: list[dict], out: TextIO) -> int:
     """Answers the requests in order into ``out``; the exit code. A request's lines are
     written when it is done; when the run stops (the budget, the session, a limit), the
-    request in hand and the later ones are deferred: not tried, so no attempt counts."""
+    request in hand and the later ones are deferred: not tried, so no attempt counts.
+    Logged out, a refusal prints an ``observe-warning:`` line naming its kind (as the page
+    scraper does) and the deferred requests go to an account (the context job's fallback)."""
     for position, request in enumerate(requests_in):
         lines: list[dict] = []
         results = []
@@ -208,9 +234,22 @@ def resolve(fgs: Any, ctx: Any, counter: RequestCounter, requests_in: list[dict]
         except _Stop as stop:
             for later in requests_in[position:]:
                 out.write(json.dumps({"defer": later["request"], "reason": str(stop)}, ensure_ascii=False) + "\n")
+            anonymous = getattr(counter, "anonymous", False)
+            if stop.code == EXIT_OK and anonymous and position == 0:
+                # Logged out, a budget spent before any request was answered is what the
+                # library's retries of a refused request look like: an account reads instead.
+                stop = _Stop(EXIT_RATE_LIMITED, str(stop),
+                             RateLimited(str(stop), "budget_spent", f"{stop}, no request answered"))
             if stop.code == EXIT_OK:
                 print(f"observe-warning: facebook resolver: {stop}; the remaining requests wait", file=sys.stderr)
                 return EXIT_OK
+            if stop.code == EXIT_RATE_LIMITED and anonymous:
+                refusal = stop.refusal or RateLimited(str(stop))
+                # A post that needs a login is that post's refusal, not the address's
+                # (docs/specs/facebook-anonymous.md, decided 2026-11-28): the egress isn't cooled.
+                kind = "post_login_required" if refusal.kind == "login_required" else refusal.kind
+                print(warning("facebook resolver", kind, refusal.detail,
+                              "the remaining requests wait for an account"), file=sys.stderr)
             return _fail(str(stop), stop.code)
         lines.append({"answer": request["request"], "targets": results})
         for line in lines:
@@ -235,17 +274,28 @@ def main(argv: list[str] | None = None) -> int:
         _report_requests(0)  # nothing sent
         return _fail(str(exc))
     try:
+        egress = _egress_of(args.credentials)
+    except EgressError as exc:
+        _report_requests(0)  # read before anything is sent
+        return _fail(str(exc))
+    try:
         import facebook_gql_scraper as fgs
 
         state_dir = _state_dir()
         state_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            state_name = _state_file_name(args.credentials)
-        except OSError as exc:
-            _report_requests(0)  # read before anything is sent
-            return _fail(f"cannot load cookies: {exc}")
-        ctx = fgs.FacebookContext(cookies_file=str(args.credentials), state_file=str(state_dir / state_name),
-                                  quiet=True, debug=False)
+        if egress is not None:
+            # Logged out (the facebook_anon pool's egress file): no cookies, the shared
+            # anonymous state.
+            ctx = fgs.FacebookContext(state_file=str(state_dir / anonymous_state_file_name(args.credentials)),
+                                      quiet=True, debug=False)
+        else:
+            try:
+                state_name = _state_file_name(args.credentials)
+            except OSError as exc:
+                _report_requests(0)  # read before anything is sent
+                return _fail(f"cannot load cookies: {exc}")
+            ctx = fgs.FacebookContext(cookies_file=str(args.credentials), state_file=str(state_dir / state_name),
+                                      quiet=True, debug=False)
     except (FileNotFoundError, ValueError) as exc:  # missing or malformed cookie file
         _report_requests(0)
         return _fail(f"cannot load cookies: {exc}")
@@ -253,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         # It may have sent requests no counter saw: report nothing, the job charges the
         # whole budget.
         return _fail(f"cannot set up the library: {type(exc).__name__}: {exc}")
-    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS)
+    counter = RequestCounter(ctx.session, budget, REQUEST_DELAY_SECONDS, anonymous=egress is not None)
     try:
         with args.output.open("w", encoding="utf-8") as out:
             return resolve(fgs, ctx, counter, requests_in, out)

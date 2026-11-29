@@ -1,10 +1,10 @@
 // The Go server's /v1 interface (docs/specs/server-go.md), as the website calls it: same
 // origin, nginx adds the API key. Every answer is JSON; an error carries a stable code.
-import type { Category } from './i18n';
-
 export interface StoryBrief {
   story_id: number;
-  category: Category;
+  /** The full id, `group/name` (docs/specs/categories.md). */
+  category: string;
+  group: string;
   state: string;
   summary: string;
   last_updated: string;
@@ -57,7 +57,8 @@ export interface ClusterProperties {
   type: 'cluster';
   places: number;
   stories: number;
-  categories: Partial<Record<Category, number>>;
+  /** Stories per category id. */
+  categories: Record<string, number>;
 }
 
 export type MapFeature =
@@ -103,17 +104,30 @@ async function get<T>(path: string, params: Record<string, string | undefined>, 
   return body as T;
 }
 
-/** The categories as the server takes them: all of them is no filter. */
-export function categoriesParam(selected: ReadonlySet<Category>, all: readonly Category[]): string | undefined {
-  return selected.size === all.length ? undefined : [...selected].join(',');
+/** A published category (`/v1/categories`). */
+export interface CategoryInfo {
+  id: string;
+  group: string;
+  label_vi: string;
+  label_en: string;
+  colour: string;
+  shown_by_default: boolean;
+}
+
+/** What the map and the feed ask for: groups (comma-separated), or categories (full ids,
+ * each implying its group). */
+export interface Filter {
+  groups?: string;
+  categories?: string;
 }
 
 export const api = {
-  map: (bbox: [number, number, number, number], zoom: number, categories?: string, signal?: AbortSignal) =>
-    get<MapAnswer>('map', { bbox: bbox.map((n) => n.toFixed(5)).join(','), zoom: String(zoom), categories }, signal),
+  map: (bbox: [number, number, number, number], zoom: number, filter: Filter, signal?: AbortSignal) =>
+    get<MapAnswer>('map', { bbox: bbox.map((n) => n.toFixed(5)).join(','), zoom: String(zoom), ...filter }, signal),
   story: (id: number, signal?: AbortSignal) => get<{ story: Story }>(`stories/${id}`, {}, signal),
-  feed: (categories?: string, cursor?: string, signal?: AbortSignal) =>
-    get<{ stories: Story[]; next_cursor: string | null }>('feed', { categories, cursor }, signal),
-  place: (id: string, signal?: AbortSignal) =>
-    get<{ place: PlaceRef & { live_stories: number }; stories: Story[] }>(`places/${encodeURIComponent(id)}`, {}, signal),
+  feed: (filter: Filter, cursor?: string, signal?: AbortSignal) =>
+    get<{ stories: Story[]; next_cursor: string | null }>('feed', { ...filter, cursor }, signal),
+  place: (id: string, groups: string, signal?: AbortSignal) =>
+    get<{ place: PlaceRef & { live_stories: number }; stories: Story[] }>(`places/${encodeURIComponent(id)}`, { groups }, signal),
+  categories: (signal?: AbortSignal) => get<{ categories: CategoryInfo[] }>('categories', {}, signal),
 };

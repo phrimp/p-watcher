@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đà Nẵng giao thanh tra kiểm tra vụ di dời mộ
     mentions: []
     status: info
@@ -20,7 +20,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Phát hiện thi thể người đàn ông sau vụ cháy rừng ở Đà Nẵng
     mentions: []
     status: resolved
@@ -32,7 +32,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Chế tài với người trốn tránh phạt nguội
     mentions: []
     status: info
@@ -44,7 +44,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: TPHCM miễn phí vé 134 tuyến xe buýt từ 1-7
     mentions: []
     status: planned
@@ -56,7 +56,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Tạm dừng đón khách tham quan "Mỏm đá sống ảo" ở Mã Pì Lèng từ 1-7
     mentions:
     - place: Mỏm đá sống ảo
@@ -71,7 +71,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Xe bồn chở xăng bốc cháy trên cao tốc Đà Nẵng - Quảng Ngãi
     mentions:
     - place: cao tốc Đà Nẵng - Quảng Ngãi
@@ -86,7 +86,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: CITENCO tổ chức hiến máu, tiếp nhận 140 đơn vị máu
     mentions: []
     status: resolved
@@ -98,7 +98,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Phường Hòa Hưng tổng kết năm đầu hoạt động
     mentions:
     - place: phường Hòa Hưng
@@ -113,7 +113,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Tổng Bí thư: thu hút đầu tư nước ngoài để làm mạnh nội lực'
     mentions: []
     status: info
@@ -125,7 +125,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: incident
+    category: news/incident
     summary: Cháy nhà ở phường Hiệp Bình, cảnh sát nhanh chóng dập lửa
     mentions:
     - place: phường Hiệp Bình
@@ -140,7 +140,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Phường Diên Hồng khởi công cải tạo 6 trường học
     mentions:
     - place: phường Diên Hồng
@@ -155,7 +155,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Chuyến bay đặc biệt thứ hai chở hàng hỗ trợ tới Venezuela
     mentions: []
     status: info
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -179,7 +179,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -191,7 +191,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -203,7 +203,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thư Ban Biên tập Báo Người Lao Động gửi bạn đọc
     mentions: []
     status: info
@@ -215,7 +215,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -227,7 +227,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Báo Người Lao Động khép lại tên báo
     mentions: []
     status: info
@@ -239,7 +239,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Phóng sự ảnh về hoạt động của Báo Người Lao Động
     mentions: []
     status: info
@@ -251,7 +251,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -263,7 +263,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -275,7 +275,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -287,7 +287,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -299,7 +299,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -311,7 +311,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -323,7 +323,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết chia tay Báo Người Lao Động
     mentions: []
     status: info
@@ -335,7 +335,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Giới thiệu Mega story về 51 năm Báo Người Lao Động
     mentions: []
     status: info
@@ -347,7 +347,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Phường Diên Hồng khám sức khỏe định kỳ miễn phí cho người dân
     mentions:
     - place: phường Diên Hồng
@@ -362,7 +362,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Thảo Cầm Viên tổ chức chương trình "Gia đình yêu thương"
     mentions:
     - place: Thảo Cầm Viên
@@ -377,7 +377,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Công an Tây Ninh xác minh vụ trình báo mất ô tô ở phường Tân Ninh
     mentions:
     - place: phường Tân Ninh
@@ -392,7 +392,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Hà Nội công bố Quy hoạch tổng thể Thủ đô tầm nhìn 100 năm
     mentions: []
     status: info
@@ -404,7 +404,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Chính trị yêu cầu sửa đổi chính sách hình sự trong lĩnh vực kinh tế
     mentions: []
     status: info
@@ -416,7 +416,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: Tuyến xe buýt 2 tầng DL06 khai thác từ 4-7, nối trung tâm với Bình Trưng
     mentions:
     - place: Bình Trưng
@@ -431,7 +431,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bài viết về phong trào học tập theo Bác
     mentions: []
     status: info
@@ -443,7 +443,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Tây Ninh kiểm tra vụ tượng "Nữ thần khai phóng"
     mentions:
     - place: E.City Tân Đức
@@ -458,7 +458,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Chuyến bay đưa lực lượng hỗ trợ tới Venezuela
     mentions: []
     status: info
@@ -470,7 +470,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: 'Vành đai 4: chi tiền bồi thường ở Tân An Hội, Hiệp Phước từ 1-7'
     mentions:
     - place: đường Vành đai 4
@@ -491,7 +491,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nhiều chính sách mới có hiệu lực từ 1-7
     mentions: []
     status: planned
@@ -503,7 +503,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đoàn QĐND, CAND lên đường khắc phục hậu quả động đất ở Venezuela
     mentions: []
     status: info
@@ -515,7 +515,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: TPHCM kỷ niệm 50 năm mang tên Bác
     mentions: []
     status: info
@@ -527,7 +527,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: utilities
+    category: news/utilities
     summary: Điều chỉnh khung giờ cao điểm, thấp điểm giá điện
     mentions: []
     status: planned
@@ -539,7 +539,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Tìm kiếm hài cốt liệt sĩ giữa đại ngàn Trường Sơn
     mentions: []
     status: ongoing
@@ -551,7 +551,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Tuyên dương các gia đình tiêu biểu
     mentions: []
     status: info
@@ -563,7 +563,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Xã Bình Chánh ra quân vệ sinh môi trường
     mentions:
     - place: xã Bình Chánh
@@ -578,7 +578,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: incident
+    category: news/incident
     summary: Hai du khách mắc kẹt thang máy khách sạn ở Sầm Sơn
     mentions:
     - place: Sầm Sơn
@@ -593,7 +593,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: traffic
+    category: news/traffic
     summary: Xe khách giường nằm bốc cháy trên cao tốc Bắc - Nam qua Thanh Hóa
     mentions:
     - place: cao tốc Bắc - Nam
@@ -608,7 +608,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đoàn QĐND tham gia khắc phục hậu quả động đất ở Venezuela
     mentions: []
     status: info
@@ -620,7 +620,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Phường Chợ Lớn phát động hoạt động chào mừng 50 năm thành phố mang tên Bác
     mentions:
     - place: phường Chợ Lớn
@@ -635,7 +635,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Phường Trung Mỹ Tây chăm lo người dân khó khăn
     mentions:
     - place: phường Trung Mỹ Tây
@@ -650,7 +650,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Lập biên bản vi phạm công trình tượng "Nữ thần khai phóng" ở Tây Ninh
     mentions: []
     status: resolved

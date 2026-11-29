@@ -365,6 +365,40 @@ fixtures:
     id: snapshot-read-20261113-story-changes
     path: snapshots/read-20261113/story_changes.jsonl
     quirks: ["319 recorded changes (new / updated / removed)"]
+  # --- Groups fixture (docs/specs/categories.md, slices K.7 and K.8): an overlay on the
+  # 2026-11-13 snapshot (overlay.yaml names its base), loaded in the same transaction and time
+  # shift. Invented rows, not a capture: they stand in for the backfill's snapshot (K.5) until
+  # it is taken. Community sources, so no title or label; a phone only as the publisher's
+  # placeholder.
+  - &groups_overlay
+    id: snapshot-read-20261113-groups-overlay
+    kind: cases
+    path: snapshots/read-20261113-groups/overlay.yaml
+    platform: read_model
+    source: {name: observe groups fixture (invented), url: "https://localhost/read-model"}
+    captured_at: "2026-11-13T02:24:48Z"
+    privacy: public
+    quirks: ["an overlay: names its base snapshot (read-20261113); every file of it is optional"]
+  - <<: *groups_overlay
+    id: snapshot-read-20261113-groups-categories
+    path: snapshots/read-20261113-groups/categories.jsonl
+    quirks: ["the 15 published categories as K.1's publisher writes config/categories.yaml (flagged never listed)"]
+  - <<: *groups_overlay
+    id: snapshot-read-20261113-groups-stories
+    path: snapshots/read-20261113-groups/stories.jsonl
+    quirks: ["4 stories: 9001 classified/rental, 9002 classified/job, 9003 whats_on/event, 9004 classified/for_sale"]
+  - <<: *groups_overlay
+    id: snapshot-read-20261113-groups-published-items
+    path: snapshots/read-20261113-groups/published_items.jsonl
+    quirks: ["one item per story, community trust (no title, no label), Threads-shaped fixture links; 9001's summary carries the masked [số điện thoại]"]
+  - <<: *groups_overlay
+    id: snapshot-read-20261113-groups-mentions
+    path: snapshots/read-20261113-groups/mentions.jsonl
+    quirks: ["3 site mentions: 9002 has none (city-wide); 9004 at the snapshot's Ga Metro Bến Thành, beside news story 223"]
+  - <<: *groups_overlay
+    id: snapshot-read-20261113-groups-places
+    path: snapshots/read-20261113-groups/places.jsonl
+    quirks: ["2 new points: Chợ Bà Chiểu and Bảo tàng Mỹ thuật TP.HCM"]
   # --- Threads: upstream's recorded payloads of public accounts, from the vendored scraper's
   # repo (observe/ingest/vendor/threads_scraper/VENDORED.md). Captured by upstream, not by us:
   # the logged-out GraphQL `data` objects, lists trimmed and tracking tokens blanked by upstream.

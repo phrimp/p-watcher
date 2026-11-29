@@ -34,3 +34,7 @@ policy:
   - resolver: threads
     produces: [post]
     daily_cap: 100
+
+# Whose unplaced items may ask, by group (docs/specs/categories.md): news, whats_on,
+# classified; every one of them when left out. Flagged items never ask (never published).
+groups: [news, whats_on, classified]

@@ -13,7 +13,7 @@ export CORPUS_LOCAL ?= $(CURDIR)/corpus-local
 TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 	$(if $(wildcard $(CORPUS_LOCAL)/manifest.yaml),-f compose.corpus-local.yaml)
 
-.PHONY: build up cron down ops db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust test-go test-web web-lock web-up go-tidy go-fmt server-up read-snapshot rust-volumes rust-lock rust-fmt smoke ops-check lock
+.PHONY: build up cron down ops secrets-folders db-migrate db-users db-reset psql backup-now backup-list restore pipeline-up pipeline test test-python test-rust test-go test-web web-lock web-up go-tidy go-fmt server-up read-snapshot rust-volumes rust-lock rust-fmt smoke ops-check lock
 
 ## Build the images.
 build:
@@ -23,14 +23,14 @@ build:
 ## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it,
 ## and `make pipeline-up` the pipeline. STACK=base starts both. Nothing waits on backup: its health needs a first dump, which
 ## can take a while on a big database; `docker compose ps` shows it once there.
-up: build
+up: build secrets-folders
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) run --rm db-init
 	$(COMPOSE) up -d backup
 	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron pipeline)
 
 ## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
-cron:
+cron: secrets-folders
 	$(COMPOSE) up -d --wait --build ingest-cron
 
 ## Start the pipeline's stage workers (built from the working tree).
@@ -47,8 +47,14 @@ down:
 	$(COMPOSE) down
 
 ## An operator command in the ops container: make ops CMD="observe-status"
-ops:
+ops: secrets-folders
 	$(COMPOSE) --profile tools run --rm ops $(CMD)
+
+# The credential folders ingest-cron and ops mount (compose.yaml: create_host_path false). An
+# empty one is fine; a missing one fails the mount. facebook_anon came with the Facebook
+# anonymous mode (docs/specs/facebook-anonymous.md). Overridden folders are the operator's.
+secrets-folders:
+	mkdir -p secrets/facebook secrets/threads secrets/facebook_anon
 
 ## Apply new migrations to the running stack.
 db-migrate:

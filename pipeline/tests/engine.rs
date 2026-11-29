@@ -7,7 +7,7 @@ mod common;
 
 use chrono::Utc;
 use observe_pipeline::engine::{EngineSettings, RuleSet, UnderstandInput, signature};
-use observe_pipeline::normalize::{Input, Normalized, Normalizer};
+use observe_pipeline::normalize::{Input, Masker, Normalized, Normalizer, TokenMap};
 use observe_pipeline::rules::{Rule, RuleFile};
 use observe_pipeline::understanding::Understanding;
 use serde::Deserialize;
@@ -56,6 +56,7 @@ fn input<'a>(n: &'a Normalized, source_id: &'a str, platform: &'a str) -> Unders
         folded_text: &n.folded_text,
         expanded_text: &n.expanded_text,
         has_admin_names: !n.admin_names.is_empty(),
+        tokens: TokenMap::empty(),
     }
 }
 
@@ -247,5 +248,217 @@ fn an_answer_must_fit_the_understand_output() {
     ] {
         let err = Understanding::from_answer(&bad).unwrap_err().to_string();
         assert!(err.contains(why), "{err}");
+    }
+}
+
+#[test]
+fn a_category_is_a_group_and_a_name_and_the_old_bare_ids_are_news() {
+    let answer = |category: &str| {
+        serde_json::json!({"category": category, "summary": "Kẹt xe", "status": "ongoing",
+            "needs_location": false, "mentions": []})
+    };
+    // understand/4 and the answers recorded before the groups give the 8 bare ids.
+    for (given, stored) in [
+        ("traffic", "news/traffic"),
+        ("other", "news/other"),
+        ("news/traffic", "news/traffic"),
+    ] {
+        assert_eq!(
+            Understanding::from_answer(&answer(given)).unwrap().category,
+            stored
+        );
+    }
+    // Another group's answer lists its people (understand/5), possibly none; its group
+    // is its category's.
+    let mut listing = answer("classified/rental");
+    listing["people"] = serde_json::json!([]);
+    let listing = Understanding::from_answer(&listing).unwrap();
+    assert_eq!(
+        (listing.group.id(), listing.category.as_str()),
+        ("classified", "classified/rental")
+    );
+    for bad in [
+        "rental",
+        "gossip/rental",
+        "news/",
+        "news/Traffic",
+        "news/traffic jam",
+    ] {
+        let err = Understanding::from_answer(&answer(bad)).unwrap_err().to_string();
+        assert!(err.contains("category"), "{bad}: {err}");
+    }
+}
+
+/// A room listing in the Threads trial's shape (format item: reserved number, invented
+/// name and address).
+const ROOM: &str = "Phòng trọ trống ở phường Bình Thạnh, có máy lạnh. Gọi chị Lan 0900 000 021 \
+                    hoặc 0900 000 022, thư về phongtro.lan@example.vn";
+
+const ROOMS: &str = "
+id: test.rooms
+task: understand
+scope: global
+confidence: 0.9
+match: {contains: [phong tro trong]}
+extract: {owner: {regex: 'gọi (?P<v>chị [^ ]+)', case: title}}
+output: {category: classified/rental, status: info, needs_location: false,
+         summary: 'Phòng trọ cho thuê ở phường Bình Thạnh', mentions: []}
+";
+
+const ROOMS_PEOPLE: &str = "
+         people: [{name: '{owner}', role: landlord,
+                   contacts: [{every: phone, kind: phone}, {every: phone, kind: zalo}, {every: email, kind: email}]}]}
+";
+
+fn with_people(rule_yaml: &str, people: &str) -> String {
+    rule_yaml.replace("mentions: []}\n", &format!("mentions: [],{people}"))
+}
+
+/// The listing as the understand stage gives it to a rule: normalized, and its tokens as
+/// the LLM's masking numbers them.
+fn room() -> (Normalized, TokenMap) {
+    let n = normalized(ROOM);
+    let mut masker = Masker::default();
+    masker.mask(&n.display_text);
+    (n, masker.into_tokens())
+}
+
+#[test]
+fn a_template_for_a_people_group_without_people_extraction_is_refused() {
+    let err = RuleSet::new(vec![rule(ROOMS)], 0.8).unwrap_err().to_string();
+    assert!(err.contains("test.rooms") && err.contains("people"), "{err}");
+    for category in ["whats_on/event", "flagged/scam"] {
+        let other = rule(&ROOMS.replace("classified/rental", category));
+        let err = RuleSet::new(vec![other], 0.8).unwrap_err().to_string();
+        assert!(err.contains("people"), "{category}: {err}");
+    }
+    // And news never extracts people.
+    let news = rule(&with_people(ROOMS, ROOMS_PEOPLE).replace("classified/rental", "news/other"));
+    let err = RuleSet::new(vec![news], 0.8).unwrap_err().to_string();
+    assert!(err.contains("people"), "{err}");
+}
+
+#[test]
+fn a_listing_template_gives_the_poster_every_phone_and_email_token_of_the_item() {
+    let (n, tokens) = room();
+    let set = RuleSet::new(vec![rule(&with_people(ROOMS, ROOMS_PEOPLE))], 0.8).unwrap();
+    let mut input = input(&n, "threads.recent-tphcm", "threads");
+    input.tokens = &tokens;
+
+    let decided = set.decide(&input).unwrap();
+
+    let people = serde_json::to_value(decided.output.people.unwrap()).unwrap();
+    assert_eq!(
+        people,
+        serde_json::json!([{"name": "Chị Lan", "role": "landlord", "contacts": [
+            {"kind": "phone", "value": "[số điện thoại 1]"},
+            {"kind": "phone", "value": "[số điện thoại 2]"},
+            {"kind": "zalo", "value": "[số điện thoại 1]"},
+            {"kind": "zalo", "value": "[số điện thoại 2]"},
+            {"kind": "email", "value": "[email 1]"}
+        ]}])
+    );
+    assert_eq!(decided.output.category, "classified/rental");
+}
+
+#[test]
+fn a_template_value_that_would_carry_a_real_contact_makes_the_rule_not_apply() {
+    let (n, tokens) = room();
+    // A Facebook "handle" captured from the text: `fb` is a real phone number, `page` a
+    // word of the post.
+    let with_fb = |value: &str| {
+        with_people(
+            &ROOMS.replace(
+                "extract: {owner: {regex: 'gọi (?P<v>chị [^ ]+)', case: title}}",
+                "extract: {owner: {regex: 'gọi (?P<v>chị [^ ]+)', case: title}, \
+                 fb: {regex: 'hoặc (?P<v>[0-9 ]+)'}, page: {regex: 'có (?P<v>máy lạnh)'}}",
+            ),
+            &format!(
+                "
+         people: [{{name: '{{owner}}', role: landlord, contacts: [{{kind: facebook, value: '{value}'}}]}}]}}
+"
+            ),
+        )
+    };
+    let decide = |yaml: &str| {
+        let set = RuleSet::new(vec![rule(yaml)], 0.8).unwrap();
+        let mut input = input(&n, "threads.recent-tphcm", "threads");
+        input.tokens = &tokens;
+        set.decide(&input)
+    };
+
+    // The same rule with a value that is no contact applies: what stops the other is the
+    // phone number in it.
+    let control = decide(&with_fb("{page}")).unwrap();
+    assert_eq!(
+        serde_json::to_value(&control.output.people.unwrap()[0].contacts).unwrap(),
+        serde_json::json!([{"kind": "facebook", "value": "máy lạnh"}])
+    );
+    assert!(decide(&with_fb("{fb}")).is_none());
+}
+
+#[test]
+fn a_summary_or_mention_that_would_carry_a_real_contact_makes_the_rule_not_apply() {
+    let (n, tokens) = room();
+    let rooms = with_people(
+        &ROOMS.replace(
+            "extract: {owner: {regex: 'gọi (?P<v>chị [^ ]+)', case: title}}",
+            "extract: {owner: {regex: 'gọi (?P<v>chị [^ ]+)', case: title}, \
+             phone: {regex: 'lan (?P<v>[0-9 ]+)'}, ward: {regex: 'phường (?P<v>bình thạnh)', case: title}}",
+        ),
+        ROOMS_PEOPLE,
+    );
+    let decide = |yaml: &str| {
+        let set = RuleSet::new(vec![rule(yaml)], 0.8).unwrap();
+        let mut input = input(&n, "threads.recent-tphcm", "threads");
+        input.tokens = &tokens;
+        set.decide(&input)
+    };
+    let with_mention = |place: &str, district: &str| {
+        rooms.replace(
+            "mentions: [],",
+            &format!("mentions: [{{place: '{place}', role: area, district: '{district}'}}],"),
+        )
+    };
+
+    // Control: the ward as a mention applies.
+    assert_eq!(
+        decide(&with_mention("phường {ward}", ""))
+            .unwrap()
+            .output
+            .mentions[0]
+            .place,
+        "phường Bình Thạnh"
+    );
+    for leaky in [
+        rooms.replace(
+            "summary: 'Phòng trọ cho thuê ở phường Bình Thạnh'",
+            "summary: 'Phòng trọ, gọi {phone}'",
+        ),
+        with_mention("{phone}", ""),
+        with_mention("phường {ward}", "{phone}"),
+    ] {
+        assert!(decide(&leaky).is_none(), "{leaky}");
+    }
+}
+
+#[test]
+fn a_contact_shape_no_answer_can_hold_is_refused() {
+    for (contact, why) in [
+        ("{every: phone, kind: email}", "every phone"),
+        ("{every: email, kind: zalo}", "every email"),
+        ("{kind: phone, value: '{owner}'}", "tokens"),
+        ("{kind: email, value: '{owner}'}", "tokens"),
+    ] {
+        let yaml = with_people(
+            ROOMS,
+            &format!(
+                "
+         people: [{{name: '{{owner}}', role: landlord, contacts: [{contact}]}}]}}
+"
+            ),
+        );
+        let err = RuleSet::new(vec![rule(&yaml)], 0.8).unwrap_err().to_string();
+        assert!(err.contains(why), "{contact}: {err}");
     }
 }

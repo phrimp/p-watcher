@@ -6,16 +6,11 @@ version: 1
 # area) or has a point this close to one of its points.
 near_m: 300
 
-# Categories that may share a story besides each with itself.
+# Categories that may share a story besides each with itself (news categories: only news
+# stories take more than one item). How far a story reaches in time (`window_hours`) and
+# how long it stays live (`lifetime_minutes`) are per category, in categories.yaml.
 compatible:
-  - [incident, traffic]
-
-# The item must fall within this many hours of the story's reports (before its first or
-# after its last), by the story's category.
-window_hours:
-  incident: 6
-  traffic: 6
-  default: 24
+  - [news/incident, news/traffic]
 
 # Character-trigram similarity (Jaccard, folded text) of the item to the closest of the
 # story's latest `members_compared` items. At or above `same`: the same story; below
@@ -28,15 +23,3 @@ similarity:
   members_compared: 20
   placed: {same: 0.30, new: 0.12}
   city: {same: 0.45, new: 0.25}
-
-# How long a story stays live after its last report (or, once resolving, after the
-# report that said it was over), by its category. Minutes.
-lifetime_minutes:
-  incident: 180
-  traffic: 90
-  utilities: 720
-  notice: 4320
-  weather: 360
-  infrastructure: 4320
-  community: 1440
-  other: 1440

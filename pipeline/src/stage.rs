@@ -80,6 +80,10 @@ pub trait Stage: Send + Sync {
     fn input(&self) -> State;
     fn outputs(&self) -> &[State];
 
+    /// What the stage keeps up to date apart from its items, run when its worker finds no
+    /// item ready (a worker starts that way). Errors are the stage's to log: nothing fails.
+    async fn idle(&self, _pool: &sqlx::PgPool, _now: chrono::DateTime<chrono::Utc>) {}
+
     /// Process one item inside the runner's transaction (`conn`): write the stage's output
     /// keyed by the item, and return the state to move it to (one of `outputs`) with the
     /// version that decided it. Whatever it wrote is rolled back if it returns an error or

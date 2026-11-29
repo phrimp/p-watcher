@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 
+use crate::categories::Group;
 use crate::config::{ConfigFileError, decode_yaml};
 
 /// How long before a target that went nowhere (no resolver, not in the policy, the cap) is
@@ -63,6 +64,14 @@ pub struct ContextSettings {
     pub max_age_hours: u32,
     pub max_depth: u32,
     pub policy: Vec<PolicyEntry>,
+    /// Whose unplaced items may ask (docs/specs/categories.md, "Story assembly, lifetimes
+    /// and publishing"): groups that are published; every one of them when left out.
+    #[serde(default = "published_groups")]
+    pub groups: Vec<Group>,
+}
+
+fn published_groups() -> Vec<Group> {
+    Group::ALL.into_iter().filter(|g| g.published()).collect()
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -94,6 +103,17 @@ impl ContextSettings {
                 "interval_seconds and max_age_hours must be at least 1".into(),
             ));
         }
+        if settings.groups.is_empty() {
+            return Err(invalid(
+                "groups: name at least one group (leave the line out for every published group)".into(),
+            ));
+        }
+        if let Some(group) = settings.groups.iter().find(|g| !g.published()) {
+            return Err(invalid(format!(
+                "groups: {} items are never published, so they never ask",
+                group.id()
+            )));
+        }
         for (i, entry) in settings.policy.iter().enumerate() {
             if entry.resolver.trim().is_empty() || entry.produces.is_empty() || entry.daily_cap < 0 {
                 return Err(invalid(format!(
@@ -103,6 +123,10 @@ impl ContextSettings {
             }
         }
         Ok(settings)
+    }
+
+    fn group_ids(&self) -> Vec<&'static str> {
+        self.groups.iter().map(|g| g.id()).collect()
     }
 
     fn max_age(&self) -> Duration {
@@ -479,6 +503,7 @@ async fn request_round0(
            JOIN pipeline.understandings u ON u.raw_item_id = s.raw_item_id
            JOIN ingest.raw_items r ON r.id = s.raw_item_id
           WHERE s.state IN ('resolved', 'assembled', 'published') AND u.needs_location
+            AND pipeline.category_group(u.category) = ANY($2)
             AND r.parent_external_id IS NULL
             -- not asked yet; or asked nothing, for reasons that may change (no target yet:
             -- offers come with a later fetch; no resolver in the catalog yet, not in the
@@ -491,6 +516,7 @@ async fn request_round0(
           LIMIT 200",
     )
     .bind(now - RECONSIDER)
+    .bind(settings.group_ids())
     .fetch_all(&mut *conn)
     .await?;
     for (raw_item_id, url, title, text, offers, item_time) in items {
@@ -524,6 +550,7 @@ async fn request_follow_ups(
            JOIN LATERAL (SELECT max(round) AS round, max(attached_at) AS attached_at FROM pipeline.item_contexts
                           WHERE raw_item_id = s.raw_item_id) c ON c.round IS NOT NULL
           WHERE s.state IN ('resolved', 'assembled', 'published') AND u.needs_location
+            AND pipeline.category_group(u.category) = ANY($2)
             -- understood with every context it has (not by a run that started before one came)
             AND u.contexts_through >= c.attached_at
             -- the next round not yet asked; or asked nothing for reasons that may change,
@@ -536,6 +563,7 @@ async fn request_follow_ups(
           LIMIT 200",
     )
     .bind(now - RECONSIDER)
+    .bind(settings.group_ids())
     .fetch_all(&mut *conn)
     .await?;
     for (raw_item_id, round, url, item_time) in items {

@@ -10,7 +10,7 @@ dependencies = [
     "pyyaml>=6.0",  # sources.yaml, corpus manifest, quality config
     # Pinned to the exact commit that was reviewed before handing it Facebook cookies.
     # Do not bump without re-reviewing: this code holds a logged-in session.
-    "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@afe9492e6e6d10855e48bc5d692490f08b861eca",
+    "facebook-gql-scraper @ git+https://github.com/XD-MHLOO/facebook-gql-scraper@aee865001d31cf86869a07471f1135ef71a53b16",
     # curl_cffi (the vendored Threads scraper's) is locked with hashes on its own:
     # requirements-threads.in -> requirements-threads.lock, installed by the Dockerfile.
 ]

@@ -31,6 +31,8 @@ pub enum ReviewError {
     Answer(#[from] AnswerError),
     #[error("an answer needs who gave it (human:<name>)")]
     NoAuthor,
+    #[error("the item can't be read: {0}")]
+    Item(String),
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
 }
@@ -142,8 +144,15 @@ pub async fn answer(
     };
     let back_to = stage_input(&task).ok_or_else(|| ReviewError::UnknownTask(task.clone()))?;
     let checked = match task.as_str() {
-        "understand" => serde_json::to_value(Understanding::from_answer(answer)?)
-            .map_err(|e| AnswerError(e.to_string()))?,
+        "understand" => {
+            let understanding = Understanding::from_answer(answer)?;
+            // The reviewer saw the masked text: the people's tokens must be the item's.
+            let tokens = crate::stages::understand_tokens(&mut tx, raw_item_id)
+                .await
+                .map_err(|err| ReviewError::Item(err.to_string()))?;
+            understanding.check_tokens(&tokens).map_err(AnswerError)?;
+            serde_json::to_value(understanding).map_err(|e| AnswerError(e.to_string()))?
+        }
         // {"answer": "candidate", "candidate": n} (n from the question's list), or
         // {"answer": "none"} / {"answer": "not_in_city"}.
         "pick_candidate" => {

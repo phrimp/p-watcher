@@ -136,7 +136,7 @@ services:
       target: dev
     user: "${OBSERVE_UID:-1000}:${OBSERVE_GID:-1000}"
     working_dir: /src/server
-    command: ["sh", "-c", "mkdir -p /cache/gotmp && go run ./cmd/observe-testdata seed --database e2e --snapshot /src/corpus/snapshots/read-20261113 --role observe_server_e2e --password e2e"]
+    command: ["sh", "-c", "mkdir -p /cache/gotmp && go run ./cmd/observe-testdata seed --database e2e --snapshot /src/corpus/snapshots/read-20261113-groups --role observe_server_e2e --password e2e"]
     environment:
       HOME: /tmp
       GOTMPDIR: /cache/gotmp

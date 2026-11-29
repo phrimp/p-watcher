@@ -72,14 +72,14 @@ func TestPagingThroughTheCityFeedGivesEveryStoryExactlyOnce(t *testing.T) {
 	}
 
 	// Each category, paged by 3, gives its count, and only its stories.
-	for category, want := range map[string]int{"community": 4, "infrastructure": 13, "notice": 6, "other": 21} {
+	for category, want := range map[string]int{"news/community": 4, "news/infrastructure": 13, "news/notice": 6, "news/other": 21} {
 		ids, _ := pages(t, base, "&categories="+category, 3)
 		if len(ids) != want {
 			t.Errorf("%s: %d stories, want %d", category, len(ids), want)
 		}
 	}
-	for _, s := range stories(t, okBody(t, base+"/v1/feed?categories=notice")) {
-		if s["category"] != "notice" {
+	for _, s := range stories(t, okBody(t, base+"/v1/feed?categories=news/notice")) {
+		if s["category"] != "news/notice" || s["group"] != "news" {
 			t.Errorf("not a notice: %v", s)
 		}
 	}
@@ -114,7 +114,7 @@ func TestBadFeedQueriesAreRefused(t *testing.T) {
 		"cursor=" + base64.RawURLEncoding.EncodeToString([]byte("v1:9000000000000000:5")),
 		"cursor=" + base64.RawURLEncoding.EncodeToString([]byte("v1:-9223372036854775000:5")),
 		"cursor=" + base64.RawURLEncoding.EncodeToString([]byte("v1:1794536000000000:0")),
-		"categories=gossip",
+		"categories=gossip", "categories=news/gossip", "groups=gossip", "groups=flagged",
 	} {
 		resp, body := get(t, "GET", base+"/v1/feed?"+query, nil)
 		if resp.StatusCode != 400 || code(body) != "bad_request" {
@@ -184,5 +184,61 @@ func TestHotAreasAreTheirCellsWithHeat(t *testing.T) {
 	resp, b := get(t, "GET", base+"/v1/hot?bbox=1,2,3", nil)
 	if resp.StatusCode != 400 || code(b) != "bad_request" {
 		t.Errorf("bad bbox: %d %v", resp.StatusCode, b)
+	}
+}
+
+// Since the groups (docs/specs/categories.md, slice K.1) the pipeline files the news
+// categories as `news/<name>`; the snapshot was taken before, with the bare names. Filed
+// either way, clients get the full ids (slice K.7), and may still ask with the bare names
+// for one release (with a Deprecation header).
+func TestNewsCategoriesStoredEitherWayAreAnsweredAsFullIDs(t *testing.T) {
+	for _, stored := range []string{"bare", "news/"} {
+		t.Run(stored, func(t *testing.T) {
+			d := testdb.New(t)
+			d.LoadSnapshotAt(t, snapshot, capture)
+			if stored == "news/" {
+				if _, err := d.Admin.Exec(context.Background(),
+					`UPDATE pipeline.stories SET category = 'news/' || category WHERE strpos(category, '/') = 0`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			srv, _ := serverOn(t, d.ServerURL(t))
+			base := srv.URL
+
+			// The feed: each category's count as on the snapshot (see the file's comment),
+			// asked for by its full id and by its bare name.
+			for category, want := range map[string]int{"community": 4, "infrastructure": 13, "notice": 6, "other": 21} {
+				for _, asked := range []string{"news/" + category, category} {
+					ids, _ := pages(t, base, "&categories="+asked, 10)
+					if len(ids) != want {
+						t.Errorf("%s: %d stories, want %d", asked, len(ids), want)
+					}
+				}
+			}
+			for _, s := range stories(t, okBody(t, base+"/v1/feed?categories=notice")) {
+				if s["category"] != "news/notice" || s["group"] != "news" {
+					t.Errorf("not answered as news/notice: %v %v", s["category"], s["group"])
+				}
+			}
+			// A story (the metro exits, 223), a place's stories and the map's clusters.
+			if story := field[map[string]any](t, okBody(t, base+"/v1/stories/223"), "story"); story["category"] != "news/infrastructure" {
+				t.Errorf("story 223: %v", story["category"])
+			}
+			for _, s := range stories(t, okBody(t, base+"/v1/places/places:ChIJ13L4cyMvdTERwD4OQFnGwCE")) {
+				if !strings.HasPrefix(fmt.Sprint(s["category"]), "news/") {
+					t.Errorf("place story %v: %v", s["story_id"], s["category"])
+				}
+			}
+			_, body := get(t, "GET", base+"/v1/map?bbox=106.35,10.35,107.15,11.15&categories=news/notice", nil)
+			clusters := features(t, body)
+			if len(clusters) == 0 {
+				t.Fatal("no notice clusters")
+			}
+			for _, f := range clusters {
+				if cats := props(f)["categories"].(map[string]any); len(cats) != 1 || cats["news/notice"] == nil {
+					t.Errorf("cluster categories %v", cats)
+				}
+			}
+		})
 	}
 }

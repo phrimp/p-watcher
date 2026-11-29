@@ -30,7 +30,9 @@ use unicode_normalization::char::is_combining_mark;
 use crate::admin::{AdminError, AdminName, AdminUnits, Expect};
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 
-pub const CODE_VERSION: &str = "normalize-1";
+/// 2: phones written `84…` or with hyphens, and an email's name is no phone (categories
+/// slice K.2).
+pub const CODE_VERSION: &str = "normalize-2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Flag {
@@ -186,10 +188,18 @@ static HASHTAG: LazyLock<Regex> =
 static EMOJI_DEBRIS: LazyLock<Regex> = LazyLock::new(|| compile(r"[\x{FE0F}\x{200D}]"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| compile(r"[^\S\n]+"));
 static BLANK_LINES: LazyLock<Regex> = LazyLock::new(|| compile(r"\n\s*\n\s*"));
-/// Mobiles (03/05/07/08/09 + 8 digits, or +84 + 9 digits), 02x landlines (11 digits) and
-/// 1800/1900 hotlines, with spaces or dots between digit groups.
+/// Mobiles (03/05/07/08/09 + 8 digits, or +84 or 84 + 9 digits), 02x landlines (11 digits)
+/// and 1800/1900 hotlines. A space, dot or hyphen counts only between the groups numbers
+/// are written in (0912 345 678, 091 234 5678, 0912.345678, +84 912 345 678,
+/// +84 9123 45678, 028 3829 1234, 0283 829 1234), never between pairs of digits: a date
+/// (07-11-2026 09:30, 08.11.2026) is no phone.
 static PHONE: LazyLock<Regex> = LazyLock::new(|| {
-    compile(r"(?:\+84[ .]?|\b0)[35789](?:[ .]?\d){8}\b|\b02\d(?:[ .]?\d){8}\b|\b1[89]00(?:[ .]?\d){4,6}\b")
+    compile(concat!(
+        r"\b0[35789](?:\d{8}|\d{2}[ .-]\d{3}[ .-]\d{3}|\d[ .-]\d{3}[ .-]\d{4}|\d{2}[ .-]\d{6})\b",
+        r"|(?:\+84[ .-]?|\b84)[35789](?:\d{8}|\d{2}[ .-]\d{3}[ .-]\d{3}|\d{3}[ .-]\d{5}|\d[ .-]\d{3}[ .-]\d{4})\b",
+        r"|\b02\d(?:\d{8}|[ .-]\d{4}[ .-]\d{4}|\d[ .-]\d{3}[ .-]\d{4}|\d[ .-]\d{7})\b",
+        r"|\b1[89]00(?:[ .]?\d){4,6}\b",
+    ))
 });
 /// Plates: province code, series (letter, optional letter or digit), then 3 + 2 digits, or
 /// 4–5 digits; the last two may be masked with x ("74A-143.xx").
@@ -348,7 +358,8 @@ impl Normalizer {
                 flags.insert(Flag::Stale);
             }
         }
-        if PHONE.is_match(&display_text) {
+        // An email named with a phone number (0900…@gmail.com) is no phone.
+        if PHONE.is_match(&EMAIL.replace_all(&display_text, " ")) {
             flags.insert(Flag::PhoneNumber);
         }
         if PLATE.is_match(&display_text) {
@@ -387,12 +398,215 @@ fn tidy(text: &str) -> String {
 static EMAIL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+").expect("built-in pattern"));
 
-/// The text with phone numbers, licence plates and emails masked: what may leave for an
-/// outside service (the LLM). The same patterns as the normalizer's flags.
+/// The text with phone numbers, licence plates and emails masked by numbered tokens
+/// (`[số điện thoại 1]`, `[biển số 1]`, `[email 1]`): what may leave for an outside service
+/// (the LLM). One text on its own; [`Masker`] masks several texts of one item with one set
+/// of tokens. The same patterns as the normalizer's flags.
 pub fn mask_personal(text: &str) -> String {
-    let masked = PHONE.replace_all(text, "[số điện thoại]");
-    let masked = PLATE.replace_all(&masked, "[biển số]");
-    EMAIL.replace_all(&masked, "[email]").into_owned()
+    Masker::default().mask(text)
+}
+
+/// The text with phone numbers, licence plates and emails replaced by plain placeholders
+/// (`[số điện thoại]`, `[biển số]`, `[email]`): for what is published, where a numbered
+/// token would mean nothing to a reader.
+pub fn scrub_personal(text: &str) -> String {
+    // A numbered token an answer echoes back says nothing to a reader either.
+    let masked = NUMBERED_TOKEN.replace_all(text, "[$1]");
+    let masked = EMAIL.replace_all(&masked, "[email]");
+    let masked = PHONE.replace_all(&masked, "[số điện thoại]");
+    PLATE.replace_all(&masked, "[biển số]").into_owned()
+}
+
+/// A link in a text: `http(s)://…`, `www.…`, or a short link to a contact (`zalo.me/…`,
+/// `t.me/…`, `m.me/…`, `fb.com/…`, `bit.ly/…`) written without its scheme.
+static LINK: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"(?i)\b(?:https?://|www\.)[^\s<>()\[\]]+|\b(?:zalo\.me|t\.me|m\.me|fb\.com|fb\.me|bit\.ly)/[^\s<>()\[\]]*",
+    )
+});
+/// A handle: `@name` at the start of a word (not inside an email, which is masked).
+static HANDLE: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:^|[\s(,;:])(@[\w.]{2,})"));
+
+/// The first link or `@handle` in a text (a listing's summary must have none).
+pub fn link_or_handle(text: &str) -> Option<String> {
+    LINK.find(text).map(|m| m.as_str().to_string()).or_else(|| {
+        HANDLE
+            .captures(text)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string())
+    })
+}
+
+/// [`scrub_personal`], and for the summary of an item outside news (a listing, something
+/// to go to) also its links and `@handles` removed: readers reach a seller through the
+/// source post's link only. The second line of defence after the answer's own check.
+pub fn scrub_listing(text: &str) -> String {
+    let text = scrub_personal(text);
+    // A link's trailing punctuation is the sentence's: kept.
+    let text = LINK.replace_all(&text, |caps: &regex::Captures<'_>| {
+        let link = &caps[0];
+        link[link.trim_end_matches(['.', ',', ';', ':', '!', '?']).len()..].to_string()
+    });
+    let text = HANDLE.replace_all(&text, |caps: &regex::Captures<'_>| {
+        // Keep what came before the handle (a space, a bracket) and its trailing full stop.
+        let whole = &caps[0];
+        let handle = &caps[1];
+        let kept = &handle[handle.trim_end_matches('.').len()..];
+        format!("{}{kept}", &whole[..whole.len() - handle.len()])
+    });
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // No space left before punctuation where something was taken out.
+    [" ,", " .", " ;", " :", " !", " ?"]
+        .iter()
+        .fold(text, |text, gap| text.replace(gap, &gap[1..]))
+}
+
+/// A contact token the masker writes.
+static NUMBERED_TOKEN: LazyLock<Regex> = LazyLock::new(|| compile(r"\[(số điện thoại|email|biển số) \d+\]"));
+/// Text already shaped like a token (numbered or not, any case), in what an item says:
+/// written with round brackets before masking, so only the masker's tokens look like tokens.
+static TOKEN_SHAPED: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?i)\[((?:số điện thoại|email|biển số)(?: \d+)?)\]"));
+
+/// The first `max_chars` characters of masked text, cut before a token the limit would
+/// split (so no token is left half-written).
+pub fn truncate_masked(text: &str, max_chars: usize) -> &str {
+    let end = text.char_indices().nth(max_chars).map_or(text.len(), |(i, _)| i);
+    let end = NUMBERED_TOKEN
+        .find_iter(text)
+        .find(|m| m.start() < end && end < m.end())
+        .map_or(end, |m| m.start());
+    &text[..end]
+}
+
+/// What a contact token stands for: token (`[số điện thoại 1]`) → value, normalised (a
+/// phone as `+84…`, an email in lower case, a plate in capitals without separators). Built
+/// again from the item's texts whenever it is needed, never stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenMap(std::collections::BTreeMap<String, String>);
+
+/// No token at all: an item with nothing masked.
+static NO_TOKENS: TokenMap = TokenMap(std::collections::BTreeMap::new());
+
+impl TokenMap {
+    /// The map of an item with nothing masked.
+    pub fn empty() -> &'static TokenMap {
+        &NO_TOKENS
+    }
+
+    /// The tokens of one kind (a token label: [`PHONE_TOKEN`], [`EMAIL_TOKEN`]) in the
+    /// order the masker numbered them.
+    pub fn of_kind(&self, label: &str) -> Vec<&str> {
+        let prefix = format!("[{label} ");
+        let mut found: Vec<(u64, &str)> = self
+            .0
+            .keys()
+            .filter_map(|token| {
+                let number = token.strip_prefix(&prefix)?.strip_suffix(']')?.parse().ok()?;
+                Some((number, token.as_str()))
+            })
+            .collect();
+        found.sort_unstable();
+        found.into_iter().map(|(_, token)| token).collect()
+    }
+
+    pub fn get(&self, token: &str) -> Option<&str> {
+        self.0.get(token).map(String::as_str)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// Masks the texts of one item (its text, then its contexts in inbox order, each whole)
+/// with numbered tokens: each kind is numbered from 1 in order of first appearance, and
+/// the same value (a phone compared by its `+84` form, an email ignoring case, a plate
+/// ignoring separators) gets the same token wherever it appears. Deterministic: the same
+/// texts in the same order give the same tokens.
+#[derive(Debug, Clone, Default)]
+pub struct Masker {
+    tokens: TokenMap,
+    /// (kind label, normalised value) → token
+    seen: std::collections::HashMap<(&'static str, String), String>,
+    counts: std::collections::HashMap<&'static str, usize>,
+}
+
+/// The token labels.
+pub const PHONE_TOKEN: &str = "số điện thoại";
+pub const PLATE_TOKEN: &str = "biển số";
+pub const EMAIL_TOKEN: &str = "email";
+
+impl Masker {
+    pub fn mask(&mut self, text: &str) -> String {
+        let text = TOKEN_SHAPED.replace_all(text, "($1)");
+        // Emails first: one named with a phone number (0900…@gmail.com) stays an email.
+        let masked = self.replace(&EMAIL, EMAIL_TOKEN, &text, |e| e.to_lowercase());
+        let masked = self.replace(&PHONE, PHONE_TOKEN, &masked, normalise_phone);
+        self.replace(&PLATE, PLATE_TOKEN, &masked, normalise_plate)
+    }
+
+    pub fn tokens(&self) -> &TokenMap {
+        &self.tokens
+    }
+
+    pub fn into_tokens(self) -> TokenMap {
+        self.tokens
+    }
+
+    fn replace(
+        &mut self,
+        pattern: &Regex,
+        label: &'static str,
+        text: &str,
+        normalise: fn(&str) -> String,
+    ) -> String {
+        pattern
+            .replace_all(text, |caps: &regex::Captures<'_>| {
+                let value = normalise(&caps[0]);
+                if let Some(token) = self.seen.get(&(label, value.clone())) {
+                    return token.clone();
+                }
+                let count = self.counts.entry(label).or_insert(0);
+                *count += 1;
+                let token = format!("[{label} {count}]");
+                self.seen.insert((label, value.clone()), token.clone());
+                self.tokens.0.insert(token.clone(), value);
+                token
+            })
+            .into_owned()
+    }
+}
+
+/// A phone number as `+84` and its digits (a 0 prefix dropped; `84…` written without the
+/// plus gains it); a 1800/1900 hotline as its digits.
+pub fn normalise_phone(written: &str) -> String {
+    let digits: String = written.chars().filter(char::is_ascii_digit).collect();
+    if written.trim_start().starts_with('+') {
+        format!("+{digits}")
+    } else if let Some(rest) = digits.strip_prefix('0') {
+        format!("+84{rest}")
+    } else if digits.len() == 11 && digits.starts_with("84") {
+        format!("+{digits}")
+    } else {
+        digits
+    }
+}
+
+fn normalise_plate(written: &str) -> String {
+    written
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
 }
 
 /// Lower case, accents removed, `đ` → `d`.

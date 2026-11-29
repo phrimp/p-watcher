@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Tổng Bí thư, Chủ tịch nước: chuẩn bị cơ sở sửa đổi tổng thể Hiến pháp'
     mentions: []
     status: info
@@ -20,7 +20,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đẩy nhanh giải phóng mặt bằng dự án nâng cấp quốc lộ 22
     mentions:
     - place: quốc lộ 22
@@ -44,7 +44,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu lo đánh thuế 0,2% cả đất bỏ hoang vì thiên tai
     mentions: []
     status: info
@@ -56,7 +56,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Kiến nghị cho ông bà nhận cháu làm con nuôi
     mentions: []
     status: info
@@ -68,7 +68,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Dự tính năm 2027 di dời dân khỏi chung cư Kim Văn - Kim Lũ
     mentions:
     - place: chung cư Kim Văn - Kim Lũ
@@ -83,7 +83,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Công an đến nhà lấy mẫu ADN thân nhân liệt sĩ ở Nghệ An
     mentions: []
     status: ongoing
@@ -95,7 +95,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nhà cung cấp giải thích thịt lợn nhũn ở trường mầm non Phương Liệt
     mentions:
     - place: trường mầm non Phương Liệt
@@ -110,7 +110,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: traffic
+    category: news/traffic
     summary: Phạt tài xế xe tải chạy trên vỉa hè đường Lê Đức Anh
     mentions:
     - place: đường Lê Đức Anh
@@ -125,7 +125,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Quy hoạch tổng thể TP.HCM 2025-2050, tầm nhìn 100 năm
     mentions: []
     status: planned
@@ -137,7 +137,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: 6 con hươu vàng rời Thảo cầm viên về Vườn quốc gia Cát Tiên
     mentions:
     - place: Thảo cầm viên
@@ -152,7 +152,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Gần 3.000 học sinh THCS Kim Liên học online sau vụ cháy
     mentions:
     - place: trường THCS Kim Liên
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Giám đốc Sở Tài chính TP.HCM nói về thưởng vốn giải ngân tốt
     mentions: []
     status: info
@@ -179,7 +179,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: weather
+    category: news/weather
     summary: 'Thời tiết 6-11: Bắc Bộ mưa lạnh, Nam Bộ nắng oi'
     mentions: []
     status: ongoing
@@ -191,7 +191,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Tin tức sáng 6-11: Hà Nội tặng quà Tết cho 65.000 người lao động'
     mentions: []
     status: info
@@ -203,7 +203,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Bí thư Thành ủy TP.HCM trao Huy hiệu 80 năm tuổi Đảng ở Đồng Tháp
     mentions: []
     status: resolved
@@ -215,7 +215,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Đoàn cán bộ Lào đến TP.HCM tìm hiểu thu hút đầu tư
     mentions: []
     status: info
@@ -227,7 +227,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: TP.HCM dự kiến hỗ trợ 1-6 tỉ đồng để người dân tự lo tái định cư
     mentions: []
     status: planned
@@ -239,7 +239,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bổ nhiệm 2 Tổng lãnh sự Việt Nam tại Mỹ và Nga
     mentions: []
     status: info
@@ -251,7 +251,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Thủ tướng chỉ đạo điều tra vụ cháy trường THCS Kim Liên
     mentions:
     - place: trường THCS Kim Liên
@@ -266,7 +266,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: Kế hoạch tìm kiếm hài cốt liệt sĩ giai đoạn 2 ở công viên Lê Thị Riêng
     mentions:
     - place: công viên Lê Thị Riêng
@@ -281,7 +281,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Đà Nẵng công bố đường dây nóng phản ánh dạy thêm sai quy định
     mentions: []
     status: info
@@ -293,7 +293,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: HĐND TP.HCM khảo sát chính sách miễn vé xe buýt
     mentions: []
     status: info
@@ -305,7 +305,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thương mại Việt Nam - Nhật Bản có thể đạt 75 tỉ USD năm 2030
     mentions: []
     status: info
@@ -317,7 +317,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Buộc thôi việc Thứ trưởng Bộ Y tế Trần Văn Thuấn
     mentions: []
     status: info
@@ -329,7 +329,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Nghiên cứu gọt hạ núi Một tại Quy Nhơn chống sạt lở
     mentions:
     - place: núi Một
@@ -344,7 +344,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: Sáp nhập Trung tâm Y tế khu vực Phú Mỹ vào BV Nhân dân Gia Định từ 1-1-2027
     mentions:
     - place: Trung tâm Y tế khu vực Phú Mỹ
@@ -362,7 +362,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Phường Tân Sơn Nhì trao Huy hiệu Đảng cho 35 đảng viên
     mentions:
     - place: phường Tân Sơn Nhì
@@ -377,7 +377,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Grab giải thích tiền thực nhận thấp của cuốc xe ngắn
     mentions: []
     status: info
@@ -389,7 +389,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Chủ tịch TP.HCM chỉ đạo lập kế hoạch khám sức khỏe đến từng doanh nghiệp
     mentions: []
     status: planned
@@ -401,7 +401,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Phú Thọ chốt thời điểm xây cầu Hai Bà Trưng qua sông Lô
     mentions:
     - place: cầu Hai Bà Trưng
@@ -416,7 +416,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: notice
+    category: news/notice
     summary: CSGT TP.HCM hướng dẫn chủ cũ khi xe đã bán vẫn nhận phạt nguội
     mentions: []
     status: info
@@ -428,7 +428,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: community
+    category: news/community
     summary: Tìm thấy thêm 17 bộ hài cốt liệt sĩ ở công viên Lê Thị Riêng
     mentions:
     - place: công viên Lê Thị Riêng
@@ -443,7 +443,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Cơ quan báo chí TP.HCM tiếp đoàn Tạp chí Cầu Thị
     mentions: []
     status: info
@@ -455,7 +455,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Bộ Y tế làm việc với các bệnh viện tại TP.HCM về chuyển giao kỹ thuật
     mentions: []
     status: info
@@ -467,7 +467,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Sớm đưa vào hoạt động BV Chấn thương chỉnh hình Trung ương Cần Thơ
     mentions: []
     status: planned
@@ -479,7 +479,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: notice
+    category: news/notice
     summary: Chủ tịch Hà Nội chỉ đạo điều tra vụ cháy trường THCS Kim Liên
     mentions:
     - place: trường THCS Kim Liên
@@ -494,7 +494,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Ngoại giao về đàm phán thương mại sau bầu cử giữa kỳ Mỹ
     mentions: []
     status: info
@@ -506,7 +506,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: Chủ tịch TP.HCM gắn KPI tăng trưởng với phó chủ tịch, giám đốc sở
     mentions: []
     status: info
@@ -518,7 +518,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Cienco 4 sửa quốc lộ 1 qua Hà Tĩnh sau khi bị dừng thu phí BOT
     mentions:
     - place: quốc lộ 1
@@ -533,7 +533,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Đồng Nai rà soát giao thông kết nối sân bay Long Thành
     mentions:
     - place: sân bay Long Thành
@@ -548,7 +548,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đại biểu đề nghị làm rõ trách nhiệm khi quyết định ngân sách
     mentions: []
     status: info
@@ -560,7 +560,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: infrastructure
+    category: news/infrastructure
     summary: Dân bàn giao mặt bằng mở rộng quốc lộ 1 (đường Lê Khả Phiêu) lên 60m
     mentions:
     - place: quốc lộ 1
@@ -578,7 +578,7 @@ items:
   human_checked: false
   in_hcmc: true
   label:
-    category: other
+    category: news/other
     summary: TP.HCM yêu cầu sớm hoàn tất thủ tục thanh toán tiền bồi thường
     mentions: []
     status: info
@@ -590,7 +590,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: 'Gia Lai: bánh mì khó an toàn quá 2 giờ ngoài nắng'
     mentions: []
     status: info
@@ -602,7 +602,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Công an Khánh Hòa đặt 9 trạm thu mẫu ADN thân nhân liệt sĩ
     mentions: []
     status: planned
@@ -614,7 +614,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Sở ở Đà Nẵng cấp sổ đỏ cho doanh nghiệp sau chỉ đạo
     mentions: []
     status: info
@@ -626,7 +626,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Gia Lai yêu cầu trả nợ tiền làm đường trước 15-11
     mentions: []
     status: info
@@ -638,7 +638,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Hội thảo tái hoang dã rừng Nam Trường Sơn
     mentions: []
     status: info
@@ -650,7 +650,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Nông dân Đồng Tháp thu hoạch cá đồng
     mentions: []
     status: info
@@ -662,7 +662,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ Ngoại giao về khuyến cáo chuẩn bị nhu yếu phẩm
     mentions: []
     status: info

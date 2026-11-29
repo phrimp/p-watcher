@@ -561,3 +561,58 @@ fn a_threads_or_facebook_post_link_in_a_text_is_a_post_and_other_links_are_artic
         ]
     );
 }
+
+/// The repo's context.yaml with its `groups` line replaced by `groups` (none: left out).
+fn settings_with_groups(name: &str, groups: Option<&str>) -> Result<ContextSettings, String> {
+    let text = std::fs::read_to_string(common::config_dir().join("context.yaml")).unwrap();
+    let kept: Vec<&str> = text.lines().filter(|l| !l.starts_with("groups:")).collect();
+    let mut text = kept.join("\n");
+    if let Some(groups) = groups {
+        text.push_str(&format!("\ngroups: {groups}\n"));
+    }
+    let path = std::env::temp_dir().join(format!("context-{name}-{}.yaml", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    ContextSettings::from_file(&path).map_err(|e| e.to_string())
+}
+
+#[test]
+fn unplaced_items_of_every_published_group_ask_unless_the_policy_names_fewer() {
+    use observe_pipeline::categories::Group;
+    let all = [Group::News, Group::WhatsOn, Group::Classified];
+    assert_eq!(settings().groups, all, "the repo's policy");
+    assert_eq!(settings_with_groups("default", None).unwrap().groups, all);
+    assert_eq!(
+        settings_with_groups("news", Some("[news]")).unwrap().groups,
+        [Group::News]
+    );
+    let err = settings_with_groups("flagged", Some("[news, flagged]")).unwrap_err();
+    assert!(err.contains("flagged"), "{err}");
+    let err = settings_with_groups("none", Some("[]")).unwrap_err();
+    assert!(err.contains("at least one group"), "{err}");
+}
+
+#[tokio::test]
+async fn an_unplaced_listing_asks_like_news_unless_the_policy_leaves_its_group_out() {
+    let db = TestDb::new().await;
+    soak(&db).await;
+    let karaoke_url = "https://thanhnien.vn/canh-sat-pccc-h-phuoc-185261108212236897.htm";
+    let listing = given(&db, KARAOKE, true, json!([article(karaoke_url)])).await;
+    sqlx::query("UPDATE pipeline.understandings SET category = 'classified/rental' WHERE raw_item_id = $1")
+        .bind(listing)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+
+    // Only news may ask: the listing asks nothing (no target row either).
+    let news_only = settings_with_groups("db-news", Some("[news]")).unwrap();
+    let t = tick(&db.pipeline, &news_only, now()).await.unwrap();
+    assert_eq!(t.items_asked, 0);
+    assert!(fates(&db, listing).await.is_empty());
+
+    // The repo's policy: it asks like a news item.
+    tick(&db.pipeline, &settings(), now()).await.unwrap();
+    assert_eq!(
+        fates(&db, listing).await,
+        [("article".into(), "requested".into(), Some("article".into()))]
+    );
+}

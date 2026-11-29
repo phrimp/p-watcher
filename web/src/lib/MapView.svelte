@@ -9,17 +9,18 @@
   // for it beside its own module and find nothing, and no GL data (areas, segments) would draw.
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import { mount, onDestroy, onMount, unmount } from 'svelte';
-  import { ApiError, api, type MapFeature, type PlaceProperties, type SegmentProperties } from './api';
+  import { ApiError, api, type Filter, type MapFeature, type PlaceProperties, type SegmentProperties } from './api';
+  import { categoryColour, categoryList } from './groups';
   import PlacePopup from './PlacePopup.svelte';
   import StoryPopup from './StoryPopup.svelte';
   import { locale, t } from './i18n';
 
   let {
-    categories,
+    filter,
     centre,
   }: {
-    /** The categories filter as the server takes it (undefined: all). */
-    categories: string | undefined;
+    /** The groups or categories asked for, as the server takes them. */
+    filter: Filter;
     /** Where the map opens, close up (from a link); null: the whole city. */
     centre: { lat: number; lng: number } | null;
   } = $props();
@@ -97,7 +98,10 @@
           map!.easeTo({ center: point, zoom: Math.min(map!.getZoom() + 2, 16) });
         });
       } else {
-        el.className = `pin ${p.kind} ${p.stories[0]?.category ?? ''}`;
+        // Its newest story's category's colour (the server's list).
+        el.className = `pin ${p.kind}`;
+        el.dataset.category = p.stories[0]?.category ?? '';
+        el.style.background = $categoryColour(p.stories[0]?.category);
         el.setAttribute('aria-label', p.name);
         el.title = `${p.name} · ${$t('place.stories', { count: p.story_count })}`;
         el.addEventListener('click', (e) => {
@@ -113,7 +117,7 @@
   }
 
   function openPlace(at: [number, number], p: PlaceProperties) {
-    openPopup(at, (target) => mount(PlacePopup, { target, props: { place: p } }));
+    openPopup(at, (target) => mount(PlacePopup, { target, props: { place: p, filter } }));
   }
 
   async function load() {
@@ -128,7 +132,7 @@
     ];
     status = 'loading';
     try {
-      const answer = await api.map(bbox, Math.floor(map.getZoom()), categories, controller.signal);
+      const answer = await api.map(bbox, Math.floor(map.getZoom()), filter, controller.signal);
       if (controller.signal.aborted) return;
       showFeatures(answer.features);
       status = 'ok';
@@ -193,14 +197,16 @@
 
   // Filters changed: the map asks again (once its layers are there; tiles needn't be).
   $effect(() => {
-    void categories;
+    void filter;
     if (ready) reload();
   });
 
-  // The language changed: the credit and the markers' labels follow.
+  // The language changed: the credit and the markers' labels follow; so do the pins'
+  // colours when the category list comes.
   $effect(() => {
     const credit = $t('map.attribution');
     void $locale;
+    void $categoryList;
     if (!map) return;
     if (attribution) map.removeControl(attribution);
     attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: credit });
@@ -240,10 +246,6 @@
     width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid white; background: #2563eb;
     cursor: pointer; box-shadow: 0 1px 3px #0006; padding: 0;
   }
-  :global(.pin.area) { background: #60a5fa; }
-  :global(.pin.traffic), :global(.pin.incident) { background: #dc2626; }
-  :global(.pin.weather), :global(.pin.utilities) { background: #d97706; }
-  :global(.pin.notice) { background: #7c3aed; }
-  :global(.pin.community) { background: #059669; }
+  :global(.pin.area) { opacity: 0.85; }
   :global(.popup) { max-height: 18rem; overflow-y: auto; }
 </style>

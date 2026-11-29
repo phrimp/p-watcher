@@ -227,6 +227,8 @@ pipeline: answers ◄── ledger ──► attach contexts, understand again |
 
   Also: no requests for items older than 24 h, and `max_depth` (default 1: one follow-up
   round). A resolver not in the policy is never used, even when the catalog has it.
+  Since slice K.4 (docs/specs/categories.md) `groups` lists whose unplaced items may ask
+  (news, whats_on, classified when left out); flagged items never ask.
 - **Assigning targets:** each target goes to the first resolver in the policy order that
   accepts it and whose conditions hold. Targets are grouped into one request per resolver.
 - **Recording:** every target's fate is recorded with the item's round: `requested
@@ -463,7 +465,9 @@ Decided while building:
 but switched off (`enabled: false`) until the operator chooses to spend the account
 budget; when on, every 15 minutes, 3 requests a run, 600 s.
 - **Reading:** the leased `facebook_page` account, through the page scraper's library setup
-  (session state, request counter, delay).
+  (session state, request counter, delay). Since F.4 (`docs/specs/facebook-anonymous.md`):
+  logged out first on the `facebook_anon` egress identity; a refusal (exit 3) defers the
+  requests left, and the context job runs them again on a `facebook_page` account.
 - **Comments:** a `post` target's comments are the post by its id, then up to 50
   top-level comments, read from the library's comment model data (`_data`): id, text,
   creation_time, reaction_count. Never the author.

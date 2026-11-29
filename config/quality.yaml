@@ -15,6 +15,12 @@ min_words: 6
 ad:
   min_signals: 2
   phone_is_signal: true
+  # true: min_signals signals quarantine the item as `ad`. Set to false only after
+  # understand/5 passes its eval (docs/specs/categories.md, "Quality gate"), and only after
+  # llm.yaml asks prompt '5' (else ads land in news: the gate logs a warning). The signals
+  # then go to understanding as a hint and lower no score. The categories backfill
+  # (`observe-pipeline backfill run`) refuses to run while this is true.
+  quarantine: true
   signals:
     - name: sale
       pattern: '\b(?:can ban|ban gap|minh ban|em ban|chinh chu|cho thue|can thue|sang nhuong|chuyen nhuong|gia chao|hoa hong)\b'
@@ -32,14 +38,22 @@ ad:
     - name: hiring
       pattern: '\b(?:nhan job|tuyen dung|can tuyen)\b'
 
-# Spam: any one of these.
+# Spam: an item matching any one of these is accepted as flagged, under the pattern's
+# category (a flagged/* id of config/categories.yaml; the first matching pattern's, in this
+# order), unless it fails another check (empty, too_short, stale, future_time,
+# out_of_scope). It goes no further: no duplicate detector, no understanding, never
+# published. Its contacts (phones, emails, Zalo, Telegram, links) are kept in the private
+# schema.
 spam:
   - name: giveaway
     pattern: '\b(?:nhan qua mien phi|qua tang mien phi)\b'
+    category: flagged/spam
   - name: click_bait
     pattern: '\b(?:click vao link|bam vao link|link trong bio)\b'
+    category: flagged/spam
   - name: easy_money
     pattern: '\b(?:kiem tien online|viec nhe luong cao)\b'
+    category: flagged/scam
 
 # Scope: an item from a national source (sources.yaml scope) must show one of these, or
 # name a ward, commune or old district of the city (the normalizer's admin_names).

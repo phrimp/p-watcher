@@ -8,7 +8,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thủ tướng nói về giá điện, giá xăng dầu và thu ngân sách
     mentions: []
     status: info
@@ -20,7 +20,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Đôn đốc ngân hàng giảm lãi suất thực chất
     mentions: []
     status: info
@@ -32,7 +32,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bạo lực học đường có dấu hiệu tội phạm phải chuyển cơ quan có thẩm quyền
     mentions: []
     status: info
@@ -44,7 +44,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Bộ trưởng Công an báo cáo về định danh điện tử trước Quốc hội
     mentions: []
     status: info
@@ -56,7 +56,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: utilities
+    category: news/utilities
     summary: Giá điện sinh hoạt giảm từ 6 bậc còn 5 bậc từ 1/11/2026
     mentions: []
     status: ongoing
@@ -68,7 +68,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thử nghiệm mũ chống đạn thế hệ mới
     mentions: []
     status: info
@@ -80,7 +80,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Quan hệ Việt Nam - Nhật Bản tiếp tục phát triển
     mentions: []
     status: info
@@ -92,7 +92,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Thuật toán mật mã Việt Nam được tích hợp vào chip
     mentions: []
     status: info
@@ -104,7 +104,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Giá xăng và dầu diesel giảm mạnh
     mentions: []
     status: info
@@ -116,7 +116,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Tạm giữ người không trả lại hơn 300 triệu đồng chuyển nhầm
     mentions: []
     status: info
@@ -128,7 +128,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Kế hoạch thi tuyển 50 công chức ngành Kiểm sát năm 2026
     mentions: []
     status: info
@@ -140,7 +140,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: community
+    category: news/community
     summary: Bác sĩ tuyến Trung ương khám bệnh tại xã Khuất Xá, Lạng Sơn
     mentions:
     - place: xã Khuất Xá
@@ -155,7 +155,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Phát trực tiếp gala trao giải cuộc thi "Tổ quốc bình yên"
     mentions: []
     status: info
@@ -167,7 +167,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: other
+    category: news/other
     summary: Công bố chip bảo mật VGC V1.0
     mentions: []
     status: info
@@ -179,7 +179,7 @@ items:
   human_checked: false
   in_hcmc: false
   label:
-    category: weather
+    category: news/weather
     summary: Tháng 11 nhiệt độ cao hơn trung bình, rét đậm đến muộn
     mentions: []
     status: planned

@@ -213,6 +213,42 @@ def worth_waiting_for(conn: psycopg.Connection, platform: str, *, now: datetime)
     return row[0]
 
 
+def unavailable_reason(conn: psycopg.Connection, platform: str, *, now: datetime) -> str:
+    """Why ``lease`` found nothing in this pool, for the record of a skipped attempt: "no account
+    registered", or each account's reason, distinct ones joined ("cooling until …", "out of
+    budget", "dead", "in use")."""
+    rows = conn.execute(
+        """
+        SELECT a.state, a.cooling_until,
+               a.hour_window_start IS NOT NULL AND a.hour_window_start > %(window)s
+                   AND a.requests_this_hour >= CASE WHEN a.fallback_until > %(now)s
+                                                    THEN a.fallback_hourly_budget
+                                                    ELSE a.hourly_budget END,
+               EXISTS (SELECT 1 FROM ingest.account_leases l
+                        WHERE l.account_id = a.id AND l.released_at IS NULL AND l.expires_at > %(now)s)
+          FROM ingest.accounts a WHERE a.platform = %(platform)s ORDER BY a.id
+        """,
+        {"platform": platform, "now": now, "window": now - HOUR},
+    ).fetchall()
+    if not rows:
+        return "no account registered"
+    reasons: list[str] = []
+    for state, cooling_until, spent, leased in rows:
+        if state == "dead":
+            reason = "dead"
+        elif state == "cooling" and cooling_until is not None and cooling_until > now:
+            reason = f"cooling until {cooling_until.isoformat()}"
+        elif spent:
+            reason = "out of budget"
+        elif leased:
+            reason = "in use"
+        else:
+            reason = "taken by another job"
+        if reason not in reasons:
+            reasons.append(reason)
+    return ", ".join(reasons)
+
+
 def report(
     conn: psycopg.Connection,
     held: Lease,

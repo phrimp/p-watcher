@@ -81,7 +81,7 @@ async fn a_confident_answer_understands_the_item_and_is_kept_as_an_example() {
             .unwrap();
     assert_eq!(
         (category.as_str(), decided_by.as_str()),
-        ("community", "llm:claude-opus-5-5@understand/1")
+        ("news/community", "llm:claude-opus-5-5@understand/1")
     );
     assert!((confidence - 0.9).abs() < 1e-6);
     assert_eq!(
@@ -180,7 +180,7 @@ async fn an_unsure_answer_goes_to_a_person_as_a_suggestion() {
         .fetch_one(&db.admin)
         .await
         .unwrap();
-    assert_eq!(suggestion["category"], "community");
+    assert_eq!(suggestion["category"], "news/community");
     assert_eq!(db.count("SELECT count(*) FROM pipeline.understandings").await, 0);
 }
 
@@ -464,6 +464,7 @@ async fn llm_settings_written_while_running_are_picked_up() {
         since: soak_now() - Duration::days(30),
         until: None,
         reason: "llm on",
+        selection: None,
     };
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
         .await
@@ -493,6 +494,7 @@ async fn a_replay_reuses_the_llms_answer_from_the_same_model_and_prompt() {
         since: soak_now() - Duration::days(30),
         until: None,
         reason: "replay",
+        selection: None,
     };
     observe_pipeline::replay::replay(&pipeline, &db.pipeline, &all, &clock)
         .await
@@ -535,4 +537,269 @@ async fn the_item_cannot_close_its_own_data_block_and_its_title_is_sent_once() {
     assert!(user.trim_end().ends_with("</item>"));
     let title = row["title"].as_str().unwrap();
     assert_eq!(user.matches(title).count(), 1, "{user}");
+}
+
+#[tokio::test]
+async fn contacts_leave_as_numbered_tokens_shared_by_the_item_and_its_contexts() {
+    let db = TestDb::new().await;
+    let path = common::corpus_dir().join("inbox/soak-20261109.jsonl");
+    let mut row: serde_json::Value = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["url"].as_str().unwrap().ends_with(DUC_NHUAN))
+        .unwrap();
+    // The real item, with the contact line of a Tuổi Trẻ page (corpus/articles, the VIP
+    // footer) added, its number replaced by a reserved one (+84 9000 000xx) and written
+    // two ways; and the page's mailbox.
+    row["text"] = serde_json::json!(format!(
+        "{}\nMọi thắc mắc vui lòng liên hệ hotline: 0900.000.001 (+84 900 000 001), email Hotro@Example.vn",
+        row["text"].as_str().unwrap()
+    ));
+    let item = db.insert_raw_item(&row).await;
+    // Its contexts: the page's footer (the same number written a third way) and a comment
+    // with another number and the same mailbox.
+    let mut context_ids = Vec::new();
+    for (n, (kind, text)) in [
+        (
+            "article",
+            "Mọi thắc mắc vui lòng liên hệ hotline: 0900.000.001 hoặc Zalo: 0900000001",
+        ),
+        (
+            "comment",
+            "Gọi số +84 9000 00002 hoặc gửi thư về hotro@example.vn nhé",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut context = row.clone();
+        context["external_id"] = serde_json::json!(format!("context-{n}"));
+        context["parent_external_id"] = row["external_id"].clone();
+        context["url"] = serde_json::json!(format!("https://tuoitre.vn/context-{n}"));
+        context["title"] = serde_json::Value::Null;
+        context["text"] = serde_json::json!(text);
+        context["content_hash"] = serde_json::json!(format!("context-{n}"));
+        context_ids.push((db.insert_raw_item(&context).await, kind));
+    }
+    let claude = FakeClaude::start(vec![Canned::ok(message(
+        "claude-opus-5-5",
+        &answer(0.9),
+        "end_turn",
+    ))])
+    .await;
+    let clock = clock();
+    let pipeline = Pipeline::with_config(&config_with_llm("tokens", &claude.url, 5.0, 2)).unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+    for (context, kind) in context_ids {
+        sqlx::query(
+            "INSERT INTO pipeline.item_contexts (raw_item_id, context_raw_item_id, kind, request_id, round, attached_at)
+             VALUES ($1, $2, $3, 0, 0, $4)",
+        )
+        .bind(item)
+        .bind(context)
+        .bind(kind)
+        .bind(soak_now())
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    }
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    let sent = claude.sent();
+    assert_eq!(sent.len(), 1);
+    let user = sent[0].1["messages"][0]["content"].as_str().unwrap();
+    let (item_part, context_part) = user.split_once("</item>").unwrap();
+    assert!(
+        item_part.contains("hotline: [số điện thoại 1] ([số điện thoại 1]), email [email 1]"),
+        "{user}"
+    );
+    assert!(
+        context_part.contains("hotline: [số điện thoại 1] hoặc Zalo: [số điện thoại 1]"),
+        "{user}"
+    );
+    assert!(
+        context_part.contains("Gọi số [số điện thoại 2] hoặc gửi thư về [email 1] nhé"),
+        "{user}"
+    );
+    assert!(
+        !user.contains("0900") && !user.contains("9000") && !user.contains("@"),
+        "{user}"
+    );
+}
+
+/// The real Đức Nhuận item with `extra` added to its text, in the inbox.
+async fn duc_nhuan_with(db: &TestDb, extra: &str) -> serde_json::Value {
+    let path = common::corpus_dir().join("inbox/soak-20261109.jsonl");
+    let mut row: serde_json::Value = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["url"].as_str().unwrap().ends_with(DUC_NHUAN))
+        .unwrap();
+    row["text"] = serde_json::json!(format!("{}\n{extra}", row["text"].as_str().unwrap()));
+    db.insert_raw_item(&row).await;
+    row
+}
+
+/// A context of `item` (stored in the inbox under it), attached at `at`.
+async fn attach(
+    db: &TestDb,
+    item: &serde_json::Value,
+    name: &str,
+    kind: &str,
+    text: &str,
+    reactions: i64,
+    at: chrono::DateTime<chrono::Utc>,
+) {
+    let mut context = item.clone();
+    context["external_id"] = serde_json::json!(name);
+    context["parent_external_id"] = item["external_id"].clone();
+    context["url"] = serde_json::json!(format!("https://tuoitre.vn/{name}"));
+    context["title"] = serde_json::Value::Null;
+    context["text"] = serde_json::json!(text);
+    context["engagement"] = serde_json::json!({ "reactions": reactions });
+    context["content_hash"] = serde_json::json!(name);
+    let id = db.insert_raw_item(&context).await;
+    sqlx::query(
+        "INSERT INTO pipeline.item_contexts (raw_item_id, context_raw_item_id, kind, request_id, round, attached_at)
+         SELECT s.raw_item_id, $2, $3, 0, 0, $4 FROM pipeline.item_states s
+           JOIN ingest.raw_items r ON r.id = s.raw_item_id WHERE r.external_id = $1",
+    )
+    .bind(item["external_id"].as_str().unwrap())
+    .bind(id)
+    .bind(kind)
+    .bind(at)
+    .execute(&db.admin)
+    .await
+    .unwrap();
+}
+
+/// The line of the request's context block that contains `marker`.
+fn line_with<'a>(user: &'a str, marker: &str) -> &'a str {
+    user.lines()
+        .find(|l| l.contains(marker))
+        .unwrap_or_else(|| panic!("{marker} not in {user}"))
+}
+
+#[tokio::test]
+async fn a_new_context_or_new_reactions_never_renumber_the_tokens_already_given() {
+    let db = TestDb::new().await;
+    // Reserved numbers in comments under the real item: anh Ba's (fewer reactions) came
+    // first, chị Tư's second.
+    let item = duc_nhuan_with(&db, "Liên hệ ban tổ chức: 0900 000 011").await;
+    let claude = FakeClaude::start(vec![
+        Canned::ok(message("claude-opus-5-5", &answer(0.9), "end_turn")),
+        Canned::ok(message("claude-opus-5-5", &answer(0.9), "end_turn")),
+    ])
+    .await;
+    let clock = clock();
+    let pipeline = Pipeline::with_config(&config_with_llm("stable", &claude.url, 5.0, 2)).unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+    let before = soak_now() - Duration::hours(1);
+    attach(
+        &db,
+        &item,
+        "c-ba",
+        "comment",
+        "Anh Ba: gọi 0900 000 012",
+        1,
+        before,
+    )
+    .await;
+    attach(
+        &db,
+        &item,
+        "c-tu",
+        "comment",
+        "Chị Tư: gọi 0900 000 013",
+        5,
+        before,
+    )
+    .await;
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    // Later: a comment with more reactions than both, repeating chị Tư's number; the item
+    // is understood again with it.
+    clock.advance(Duration::hours(1));
+    attach(
+        &db,
+        &item,
+        "c-nam",
+        "comment",
+        "Anh Năm: gọi 0900 000 014 hoặc 0900 000 013",
+        50,
+        soak_now() + Duration::minutes(30),
+    )
+    .await;
+    let again = observe_pipeline::replay::ReplayRange {
+        stage: "understand",
+        source_id: None,
+        since: soak_now() - Duration::days(30),
+        until: None,
+        reason: "context",
+        selection: None,
+    };
+    observe_pipeline::replay::replay(&pipeline, &db.pipeline, &again, &clock)
+        .await
+        .unwrap();
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    let sent = claude.sent();
+    assert_eq!(sent.len(), 2);
+    for (_, body) in &sent {
+        let user = body["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            line_with(user, "Liên hệ ban tổ chức").contains("[số điện thoại 1]"),
+            "{user}"
+        );
+        assert!(line_with(user, "Anh Ba").contains("[số điện thoại 2]"), "{user}");
+        assert!(line_with(user, "Chị Tư").contains("[số điện thoại 3]"), "{user}");
+    }
+    let user = sent[1].1["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        line_with(user, "Anh Năm").contains("[số điện thoại 4] hoặc [số điện thoại 3]"),
+        "{user}"
+    );
+}
+
+#[tokio::test]
+async fn a_phone_at_the_context_budget_is_dropped_whole_never_cut() {
+    let db = TestDb::new().await;
+    let item = duc_nhuan_with(&db, "").await;
+    // A linked page longer than the 4000 characters a page may show, with a reserved number
+    // straddling the cut: the real item's text repeated, then the number.
+    let sentence = item["text"].as_str().unwrap().trim().to_string() + " ";
+    let filler: String = sentence.chars().cycle().take(3990).collect();
+    let page = format!("{filler} 0900 000 015 là số đường dây nóng của phường.");
+    let claude = FakeClaude::start(vec![Canned::ok(message(
+        "claude-opus-5-5",
+        &answer(0.9),
+        "end_turn",
+    ))])
+    .await;
+    let clock = clock();
+    let pipeline = Pipeline::with_config(&config_with_llm("budget", &claude.url, 5.0, 2)).unwrap();
+    intake(&db.pipeline, &clock).await.unwrap();
+    attach(
+        &db,
+        &item,
+        "page",
+        "article",
+        &page,
+        0,
+        soak_now() - Duration::hours(1),
+    )
+    .await;
+    pipeline.run_until_idle(&db.pipeline, &clock).await.unwrap();
+
+    let sent = claude.sent();
+    let user = sent[0].1["messages"][0]["content"].as_str().unwrap();
+    assert!(!user.contains("0900"), "{user}");
+    let token = regex::Regex::new(r"\[số điện thoại \d+\]").unwrap();
+    assert_eq!(
+        user.matches("[số").count(),
+        token.find_iter(user).count(),
+        "{user}"
+    );
 }

@@ -3,7 +3,7 @@
 // role and loads the read-model snapshot with its times shifted to now. Tests only: the
 // runtime image holds observe-server alone.
 //
-//	observe-testdata seed --database e2e --snapshot /src/corpus/snapshots/read-20261113 \
+//	observe-testdata seed --database e2e --snapshot /src/corpus/snapshots/read-20261113-groups \
 //	    --role observe_server_e2e --password e2e
 //
 // DATABASE_ADMIN_URL names the server (a superuser); OBSERVE_MIGRATIONS_DIR the migrations.

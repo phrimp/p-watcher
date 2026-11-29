@@ -76,11 +76,13 @@ type changesAnswer struct {
 	Reset bool `json:"reset"`
 }
 
-// changes: GET /v1/changes[?cursor=c][&limit=n]. Without a cursor: where changes start
-// now (no changes); a client takes it before it loads. With one: the stories changed after
-// it, a page of `limit` recorded changes at a time; a story may come again (applying a
-// change twice is harmless). Expiries aren't recorded changes: clients drop a story once
-// its `expires_at` has passed.
+// changes: GET /v1/changes[?cursor=c][&limit=n][&groups=a,b]. Without a cursor: where
+// changes start now (no changes); a client takes it before it loads. With one: the stories
+// changed after it, a page of `limit` recorded changes at a time; a story may come again
+// (applying a change twice is harmless). Expiries aren't recorded changes: clients drop a
+// story once its `expires_at` has passed. A story outside the groups asked for (news
+// without `groups`) comes as `removed`: its group may have changed on a replay, and a
+// client that doesn't hold it ignores the removal.
 func (s *server) changes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, bad := parseLimit(q)
@@ -103,13 +105,23 @@ func (s *server) changes(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
+	sel, bad, err := s.parseSelection(ctx, q, false)
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
+	}
+	if bad != nil {
+		writeError(w, s.log, http.StatusBadRequest, bad.code, bad.message)
+		return
+	}
+	groups, _ := sel.params()
 	var (
 		highest, settled *int64
 		now              time.Time
 		batch            []batchRow
 		changes          json.RawMessage
 	)
-	err := s.db.QueryRow(ctx, `
+	err = s.db.QueryRow(ctx, `
 WITH `+livePlaces+`,
 visible AS MATERIALIZED (
     SELECT change_id, story_id, kind, changed_at FROM read.story_changes_v1 WHERE change_id IS NOT NULL),
@@ -125,8 +137,10 @@ SELECT (SELECT max(change_id) FROM visible),
                      'kind', CASE WHEN s.story_id IS NULL THEN 'removed' WHEN p.is_new THEN 'new' ELSE 'updated' END,
                      'story', CASE WHEN s.story_id IS NULL THEN NULL ELSE `+storyJSON+` END)
                    ORDER BY p.last)
-                   FROM per_story p LEFT JOIN ls s USING (story_id)), '[]'::jsonb)`,
-		after, limit, gapTimeout.Seconds()).Scan(&highest, &settled, &now, &batch, &changes)
+                   FROM per_story p
+                   LEFT JOIN ls s ON s.story_id = p.story_id
+                        AND `+groupOf(fullCategory("s.category"))+` = ANY($4::text[])), '[]'::jsonb)`,
+		after, limit, gapTimeout.Seconds(), groups).Scan(&highest, &settled, &now, &batch, &changes)
 	if err != nil {
 		s.unavailable(w, r, fmt.Errorf("changes query: %w", err))
 		return

@@ -14,6 +14,12 @@
 //!    the LLM (when llm.yaml has the task), else a person (the item waits in `in_review`).
 //! 4. The story's counts and lifecycle are worked out again from its members.
 //!
+//! Only news items share stories (docs/specs/categories.md, "Story assembly, lifetimes and
+//! publishing"): a `whats_on` or `classified` item founds a story of its own, with no
+//! candidates; its reposts (its duplicates) are its later reports, which the duplicate
+//! detector brings in ([`reposts_changed`]). A story's lifetime counts by its group
+//! ([`crate::stories::story_lifecycle`]).
+//!
 //! Stories are assembled one item at a time across workers (a transaction lock), so two
 //! reports of one happening can't each found a story.
 
@@ -32,7 +38,8 @@ use crate::stage::{Done, Item, Stage, StageError};
 use crate::state::State;
 use crate::stories::{Band, Member, StorySettings, similarity, trigrams};
 
-pub const ASSEMBLE_VERSION: &str = "assemble-1";
+/// `assemble-2`: stories by group (slice K.4).
+pub const ASSEMBLE_VERSION: &str = "assemble-2";
 const TASK: &str = "same_story";
 /// How many of a story's latest reports a same-story question shows.
 const REPORTS_SHOWN: i64 = 5;
@@ -124,6 +131,9 @@ fn judgement_id(key: &str) -> String {
 /// The item being assembled.
 struct Assembling<'a> {
     item: &'a Item,
+    /// The category list in force for this item, and the stage version that goes with it.
+    categories: std::sync::Arc<crate::categories::Categories>,
+    version: String,
     category: String,
     summary: String,
     folded: String,
@@ -159,6 +169,8 @@ enum Said {
 
 pub struct Assemble {
     settings: StorySettings,
+    /// Lifetimes and time windows per category.
+    categories: crate::categories::CategoryFile,
     sources: Reloading<crate::sources::Registry, crate::sources::SourcesError>,
     fallback: Fallback,
     version: String,
@@ -169,6 +181,10 @@ pub enum AssembleSetupError {
     #[error(transparent)]
     Settings(#[from] crate::stories::StoriesConfigError),
     #[error(transparent)]
+    Categories(#[from] crate::reload::LoadError<crate::categories::CategoriesError>),
+    #[error("{0}")]
+    Unlisted(String),
+    #[error(transparent)]
     Sources(#[from] crate::reload::LoadError<crate::sources::SourcesError>),
     #[error("cannot set up the HTTP client: {0}")]
     Http(#[from] reqwest::Error),
@@ -176,12 +192,13 @@ pub enum AssembleSetupError {
 
 /// The data of a same-story question for the LLM: the item and the story's latest reports,
 /// masked and escaped.
+/// `item_text` is already masked ([`excerpt`]); the summaries are masked here.
 pub fn story_block(item_summary: &str, item_text: &str, story_summary: &str, reports: &[Report]) -> String {
     let clean = |text: &str| crate::llm::escape_tags(&crate::normalize::mask_personal(text));
     let mut block = format!(
         "<item>\nsummary: {}\ntext: {}\n</item>\n<story>\nsummary: {}\n",
         clean(item_summary),
-        clean(item_text),
+        crate::llm::escape_tags(item_text),
         clean(story_summary)
     );
     for report in reports {
@@ -203,21 +220,43 @@ pub struct Report {
     pub summary: String,
 }
 
-/// The first `chars` characters of a text.
+/// What a same-story question (to the LLM, or a person) shows of an item's text: its first
+/// characters, masked first and cut before a token the limit would split, so no part of a
+/// phone number or email is left at the cut.
+pub fn shown_text(text: &str) -> String {
+    excerpt(text, TEXT_SHOWN)
+}
+
 fn excerpt(text: &str, chars: usize) -> String {
-    text.chars().take(chars).collect()
+    let masked = crate::normalize::mask_personal(text);
+    crate::normalize::truncate_masked(&masked, chars).to_string()
 }
 
 impl Assemble {
+    /// The stage version also carries the category list's hash (`+<hash>`, see
+    /// [`Stage::version`]): lifetimes and windows live there.
     pub fn load(
         stories_yaml: &std::path::Path,
+        categories_yaml: &std::path::Path,
         sources_yaml: &std::path::Path,
         llm_yaml: &std::path::Path,
     ) -> Result<Assemble, AssembleSetupError> {
         let settings = StorySettings::from_file(stories_yaml)?;
+        let categories = crate::categories::CategoryFile::load(categories_yaml)?;
+        if let Some(unlisted) = settings
+            .compatible_ids()
+            .find(|id| !categories.current().contains(id))
+        {
+            return Err(AssembleSetupError::Unlisted(format!(
+                "{}: compatible: {unlisted:?} is not in {}",
+                stories_yaml.display(),
+                categories_yaml.display()
+            )));
+        }
         let version = format!("{ASSEMBLE_VERSION}+{}", settings.hash);
         Ok(Assemble {
             settings,
+            categories,
             sources: Reloading::load(sources_yaml, crate::sources::Registry::from_bytes)?,
             fallback: Fallback::new(TASK, llm_yaml)?,
             version,
@@ -234,7 +273,7 @@ impl Assemble {
     ) -> Result<Vec<Candidate>, StageError> {
         type Row = (i64, String, String, DateTime<Utc>, DateTime<Utc>, DateTime<Utc>);
         let compatible = self.settings.compatible(&a.category);
-        let widest = self.settings.widest_window().num_seconds();
+        let widest = a.categories.widest_window().num_seconds();
         let rows: Vec<Row> = if places.is_empty() {
             sqlx::query_as(
                 "SELECT s.id, s.category, s.summary, s.first_seen, s.last_seen, s.expires_at
@@ -275,7 +314,7 @@ impl Assemble {
         let live: Vec<Row> = rows
             .into_iter()
             .filter(|(_, category, _, first, last, expires)| {
-                let window = self.settings.window(category);
+                let window = a.categories.window(category);
                 a.time >= *first - window && a.time <= *last + window && a.time < *expires
             })
             .collect();
@@ -465,7 +504,7 @@ impl Assemble {
         .bind(&a.category)
         .bind(&a.summary)
         .bind(a.time)
-        .bind(&self.version)
+        .bind(&a.version)
         .bind(a.item.now)
         .fetch_one(&mut *conn)
         .await?;
@@ -476,79 +515,10 @@ impl Assemble {
     async fn refresh(
         &self,
         conn: &mut PgConnection,
+        a: &Assembling<'_>,
         story_id: i64,
-        now: DateTime<Utc>,
     ) -> Result<(), StageError> {
-        type Row = (i64, DateTime<Utc>, String, String, String, String, String);
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT si.raw_item_id, si.item_time, si.source_id, si.trust, u.status, u.category, u.summary
-               FROM pipeline.story_items si
-               JOIN pipeline.understandings u ON u.raw_item_id = si.raw_item_id
-              WHERE si.story_id = $1
-              ORDER BY si.item_time, si.raw_item_id",
-        )
-        .bind(story_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        let Some((_, _, _, _, _, category, summary)) = rows.first().cloned() else {
-            let removed = sqlx::query("DELETE FROM pipeline.stories WHERE id = $1")
-                .bind(story_id)
-                .execute(&mut *conn)
-                .await?;
-            // A story the read model may have shown: clients drop it.
-            if removed.rows_affected() > 0 {
-                sqlx::query(
-                    "INSERT INTO pipeline.story_changes (story_id, kind, changed_at) VALUES ($1, 'removed', $2)",
-                )
-                .bind(story_id)
-                .bind(now)
-                .execute(&mut *conn)
-                .await?;
-            }
-            return Ok(());
-        };
-        let members: Vec<Member> = rows
-            .iter()
-            .map(|(raw_item_id, time, source_id, trust, status, ..)| Member {
-                raw_item_id: *raw_item_id,
-                time: *time,
-                source_id: source_id.clone(),
-                trust: trust.clone(),
-                status: status.clone(),
-            })
-            .collect();
-        let Some(life) = crate::stories::lifecycle(&members, self.settings.lifetime(&category)) else {
-            return Err(StageError::new("a story with members has no lifecycle"));
-        };
-        let ids: Vec<i64> = members.iter().map(|m| m.raw_item_id).collect();
-        sqlx::query(
-            "UPDATE pipeline.stories SET category = $2, summary = $3, state = $4,
-                 placed = EXISTS (SELECT 1 FROM pipeline.mentions m
-                                   WHERE m.raw_item_id = ANY($5) AND m.outcome = 'place' AND m.role <> 'reference'),
-                 first_seen = $6, last_seen = $7, confirmed_at = $8, resolving_since = $9, expires_at = $10,
-                 items = $11, sources = $12,
-                 spread = (SELECT count(*) FROM pipeline.duplicate_links d WHERE d.canonical_raw_item_id = ANY($5)),
-                 official = $13, stage_version = $14, updated_at = $15
-              WHERE id = $1",
-        )
-        .bind(story_id)
-        .bind(&category)
-        .bind(&summary)
-        .bind(life.state)
-        .bind(&ids)
-        .bind(life.first_seen)
-        .bind(life.last_seen)
-        .bind(life.confirmed_at)
-        .bind(life.resolving_since)
-        .bind(life.expires_at)
-        // Counts of one story's items: far below i32::MAX (saturating only guards the type).
-        .bind(i32::try_from(members.len()).unwrap_or(i32::MAX))
-        .bind(i32::try_from(life.sources).unwrap_or(i32::MAX))
-        .bind(life.official)
-        .bind(&self.version)
-        .bind(now)
-        .execute(&mut *conn)
-        .await?;
+        refresh_story(conn, &a.categories, Some(&a.version), story_id, a.item.now).await?;
         Ok(())
     }
 
@@ -573,12 +543,12 @@ impl Assemble {
         .bind(joined_by)
         // A similarity in [0, 1]: f32 keeps it to the column's precision.
         .bind(score.map(|s| s as f32))
-        .bind(&self.version)
+        .bind(&a.version)
         .bind(a.item.now)
         .execute(&mut *conn)
         .await?;
         if let Some(story_id) = story_id {
-            self.refresh(conn, story_id, a.item.now).await?;
+            self.refresh(conn, a, story_id).await?;
         }
         Ok(())
     }
@@ -591,7 +561,7 @@ impl Stage for Assemble {
     }
 
     fn version(&self) -> String {
-        self.version.clone()
+        format!("{}+{}", self.version, self.categories.current().hash)
     }
 
     fn input(&self) -> State {
@@ -605,9 +575,7 @@ impl Stage for Assemble {
     async fn process(&self, conn: &mut PgConnection, item: &Item) -> Result<Done, StageError> {
         // One item at a time across workers: the candidates must include the story an
         // item assembled a moment ago.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('pipeline.assemble'))")
-            .execute(&mut *conn)
-            .await?;
+        lock_stories(conn).await?;
         type Row = (String, String, String, String, String, DateTime<Utc>);
         let row: Option<Row> = sqlx::query_as(
             "SELECT u.category, u.summary, n.folded_text, n.display_text, r.source_id,
@@ -625,9 +593,21 @@ impl Stage for Assemble {
                 "no understanding or normalized text: replay from normalize",
             ));
         };
+        // Defence: a group never published (flagged) is never put in a story.
+        let Some(group) =
+            crate::categories::group_of(&crate::categories::from_legacy(&category)).filter(|g| g.published())
+        else {
+            return Err(StageError::new(format!(
+                "category {category}: its group is never published, so it is never assembled"
+            )));
+        };
         let trust = self.sources.get(item.now).trust(&source_id);
+        let categories = self.categories.get(conn, item.now).await;
+        let version = format!("{}+{}", self.version, categories.hash);
         let a = Assembling {
             item,
+            categories,
+            version,
             category,
             summary,
             folded,
@@ -643,7 +623,7 @@ impl Stage for Assemble {
                 .fetch_optional(&mut *conn)
                 .await?;
         if let Some(Some(story_id)) = previous {
-            self.refresh(conn, story_id, item.now).await?;
+            self.refresh(conn, &a, story_id).await?;
         }
         let mentions: Vec<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT role, outcome, place_id FROM pipeline.mentions WHERE raw_item_id = $1 AND role <> 'reference'",
@@ -656,7 +636,7 @@ impl Stage for Assemble {
         if elsewhere {
             self.join(conn, &a, None, "not_in_city", None).await?;
             crate::review::withdraw(conn, TASK, item.raw_item_id, item.now).await?;
-            return Ok(Done::new(State::Assembled, self.version.as_str()));
+            return Ok(Done::new(State::Assembled, a.version.as_str()));
         }
         let mut places: Vec<String> = mentions.into_iter().filter_map(|(_, _, place)| place).collect();
         places.sort();
@@ -666,7 +646,13 @@ impl Stage for Assemble {
         } else {
             self.settings.similarity.placed
         };
-        let candidates = self.candidates(conn, &a, &places).await?;
+        // Only news items share stories: a listing or something to go to is a story of its
+        // own (its reposts are its duplicates, which refresh it).
+        let candidates = if group.assembled() {
+            self.candidates(conn, &a, &places).await?
+        } else {
+            Vec::new()
+        };
         let (story_id, joined_by, score) = match candidates.first() {
             Some(best) if best.score >= band.same => {
                 (Some(best.story_id), "text".to_string(), Some(best.score))
@@ -690,7 +676,7 @@ impl Stage for Assemble {
                         suggestion: suggestion.as_ref(),
                     };
                     crate::review::ask(conn, ask, item.now).await?;
-                    return Ok(Done::new(State::InReview, self.version.as_str()));
+                    return Ok(Done::new(State::InReview, a.version.as_str()));
                 }
             },
             Some(best) => (None, "founded".to_string(), Some(best.score)),
@@ -702,6 +688,329 @@ impl Stage for Assemble {
         };
         self.join(conn, &a, Some(story_id), &joined_by, score).await?;
         crate::review::withdraw(conn, TASK, item.raw_item_id, item.now).await?;
-        Ok(Done::new(State::Assembled, self.version.as_str()))
+        Ok(Done::new(State::Assembled, a.version.as_str()))
     }
+}
+
+/// Works a story out again from its members (its category and summary are its earliest
+/// member's in the story's group: a story's group never changes, a member answered into
+/// another group leaves it when it is assembled again): deleted, and recorded as `removed`
+/// for clients, when it has none left. Outside news a member's duplicates (reposts) count
+/// as its reports ([`crate::stories::story_lifecycle`]). `version`: the assemble version to
+/// stamp it with, or `None` to keep its own (a member taken out by another stage). Whether
+/// the story still exists.
+pub async fn refresh_story(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    version: Option<&str>,
+    story_id: i64,
+    now: DateTime<Utc>,
+) -> Result<bool, StageError> {
+    type Row = (i64, DateTime<Utc>, String, String, String, String, String);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT si.raw_item_id, si.item_time, si.source_id, si.trust, u.status, u.category, u.summary
+           FROM pipeline.story_items si
+           JOIN pipeline.understandings u ON u.raw_item_id = si.raw_item_id
+          WHERE si.story_id = $1
+          ORDER BY si.item_time, si.raw_item_id",
+    )
+    .bind(story_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.is_empty() {
+        let removed = sqlx::query("DELETE FROM pipeline.stories WHERE id = $1")
+            .bind(story_id)
+            .execute(&mut *conn)
+            .await?;
+        // A story the read model may have shown: clients drop it.
+        if removed.rows_affected() > 0 {
+            sqlx::query(
+                "INSERT INTO pipeline.story_changes (story_id, kind, changed_at) VALUES ($1, 'removed', $2)",
+            )
+            .bind(story_id)
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+        }
+        return Ok(false);
+    }
+    let held: Option<(String, String)> =
+        sqlx::query_as("SELECT category, summary FROM pipeline.stories WHERE id = $1")
+            .bind(story_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let group_of = |category: &str| crate::categories::group_of(&crate::categories::from_legacy(category));
+    let held_group = held.as_ref().and_then(|(category, _)| group_of(category));
+    let in_group = rows
+        .iter()
+        .find(|row| held_group.is_none() || group_of(&row.5) == held_group)
+        .map(|row| (row.5.clone(), row.6.clone()));
+    // No member left in its group (each answered into another, waiting to be assembled
+    // again): it keeps what it holds.
+    let Some((category, summary)) = in_group.or(held) else {
+        return Err(StageError::new("a story with members has no category"));
+    };
+    let group = group_of(&category).unwrap_or(crate::categories::Group::News);
+    let members: Vec<Member> = rows
+        .iter()
+        .map(|(raw_item_id, time, source_id, trust, status, ..)| Member {
+            raw_item_id: *raw_item_id,
+            time: *time,
+            source_id: source_id.clone(),
+            trust: trust.clone(),
+            status: status.clone(),
+        })
+        .collect();
+    let member_ids: Vec<i64> = members.iter().map(|m| m.raw_item_id).collect();
+    let reposts: Vec<DateTime<Utc>> = if group.assembled() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar(
+            // Copies still accepted (being deduplicated) or duplicates: one quarantined on a
+            // replay is no repost.
+            "SELECT coalesce(r.published_at, r.fetched_at) FROM pipeline.duplicate_links d
+               JOIN ingest.raw_items r ON r.id = d.raw_item_id
+               JOIN pipeline.item_states cs ON cs.raw_item_id = d.raw_item_id
+              WHERE d.canonical_raw_item_id = ANY($1) AND cs.state IN ('accepted', 'duplicate')",
+        )
+        .bind(&member_ids)
+        .fetch_all(&mut *conn)
+        .await?
+    };
+    let Some(life) =
+        crate::stories::story_lifecycle(group, &members, &reposts, categories.lifetime(&category))
+    else {
+        return Err(StageError::new("a story with members has no lifecycle"));
+    };
+    let ids = member_ids;
+    sqlx::query(
+        "UPDATE pipeline.stories SET category = $2, summary = $3, state = $4,
+             placed = EXISTS (SELECT 1 FROM pipeline.mentions m
+                               WHERE m.raw_item_id = ANY($5) AND m.outcome = 'place' AND m.role <> 'reference'),
+             first_seen = $6, last_seen = $7, confirmed_at = $8, resolving_since = $9, expires_at = $10,
+             items = $11, sources = $12,
+             spread = (SELECT count(*) FROM pipeline.duplicate_links d WHERE d.canonical_raw_item_id = ANY($5)),
+             official = $13, stage_version = coalesce($14, stage_version), updated_at = $15
+          WHERE id = $1",
+    )
+    .bind(story_id)
+    .bind(&category)
+    .bind(&summary)
+    .bind(life.state)
+    .bind(&ids)
+    .bind(life.first_seen)
+    .bind(life.last_seen)
+    .bind(life.confirmed_at)
+    .bind(life.resolving_since)
+    .bind(life.expires_at)
+    // Counts of one story's items: far below i32::MAX (saturating only guards the type).
+    .bind(i32::try_from(members.len()).unwrap_or(i32::MAX))
+    .bind(i32::try_from(life.sources).unwrap_or(i32::MAX))
+    .bind(life.official)
+    .bind(version)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    Ok(true)
+}
+
+/// Takes an item out of its story and its publication (the gate flagged it on a replay):
+/// the story is worked out again from its other members, or removed when none is left;
+/// clients see it updated, or removed when nothing published is left in it.
+pub async fn withdraw_item(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    raw_item_id: i64,
+    now: DateTime<Utc>,
+) -> Result<(), StageError> {
+    lock_stories(conn).await?;
+    let published: Option<Option<i64>> =
+        sqlx::query_scalar("DELETE FROM pipeline.published_items WHERE raw_item_id = $1 RETURNING story_id")
+            .bind(raw_item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let member: Option<Option<i64>> =
+        sqlx::query_scalar("DELETE FROM pipeline.story_items WHERE raw_item_id = $1 RETURNING story_id")
+            .bind(raw_item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (member, published) = (member.flatten(), published.flatten());
+    let mut stories = vec![member, published];
+    stories.dedup();
+    for story_id in stories.into_iter().flatten() {
+        let exists = if Some(story_id) == member {
+            // Recorded as removed for clients when it is left with no member.
+            refresh_story(conn, categories, None, story_id, now).await?
+        } else {
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pipeline.stories WHERE id = $1)")
+                .bind(story_id)
+                .fetch_one(&mut *conn)
+                .await?
+        };
+        if !exists {
+            continue;
+        }
+        let still_shown: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pipeline.published_items WHERE story_id = $1)")
+                .bind(story_id)
+                .fetch_one(&mut *conn)
+                .await?;
+        // A shown story changed (a member left, published or not), or nothing of it is
+        // shown any more.
+        let kind = match (still_shown, Some(story_id) == published) {
+            (true, _) => "updated",
+            (false, true) => "removed",
+            (false, false) => continue,
+        };
+        record_change(conn, story_id, kind, now).await?;
+    }
+    Ok(())
+}
+
+/// A copy of `original` was linked to it or unlinked (the duplicate detector), or quarantined
+/// on a replay (the gate). Outside news a copy is a repost, a report of the original's
+/// story: that story is worked out again (its last report, its expiry), and clients see it
+/// `updated` when it is shown, live, and its last report or expiry changed. A news story is
+/// left as it is: its copies count as spread when it is next worked out.
+pub async fn reposts_changed(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    original: i64,
+    now: DateTime<Utc>,
+) -> Result<(), StageError> {
+    lock_stories(conn).await?;
+    type Row = (i64, String, DateTime<Utc>, DateTime<Utc>);
+    let story: Option<Row> = sqlx::query_as(
+        "SELECT s.id, s.category, s.last_seen, s.expires_at
+           FROM pipeline.story_items si JOIN pipeline.stories s ON s.id = si.story_id
+          WHERE si.raw_item_id = $1",
+    )
+    .bind(original)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((story_id, category, last_seen, expires_at)) = story else {
+        return Ok(());
+    };
+    let one_item = crate::categories::group_of(&crate::categories::from_legacy(&category))
+        .is_some_and(|g| !g.assembled());
+    if !one_item || !refresh_story(conn, categories, None, story_id, now).await? {
+        return Ok(());
+    }
+    let (shown, changed): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM pipeline.published_items WHERE story_id = s.id),
+                s.expires_at > $2 AND (s.last_seen <> $3 OR s.expires_at <> $4)
+           FROM pipeline.stories s WHERE s.id = $1",
+    )
+    .bind(story_id)
+    .bind(now)
+    .bind(last_seen)
+    .bind(expires_at)
+    .fetch_one(&mut *conn)
+    .await?;
+    if shown && changed {
+        record_change(conn, story_id, "updated", now).await?;
+    }
+    Ok(())
+}
+
+/// Stories are worked out one item at a time across workers (the assembler's lock), also
+/// by the stages that take an item out of its story or change its reposts. Lock order: the
+/// duplicate detector's lock, then this one; nothing takes them the other way round.
+async fn lock_stories(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('pipeline.assemble'))")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn record_change(
+    conn: &mut PgConnection,
+    story_id: i64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO pipeline.story_changes (story_id, kind, changed_at) VALUES ($1, $2, $3)")
+        .bind(story_id)
+        .bind(kind)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// `raw_item_id` was flagged (by the gate, or understanding), or understanding no longer
+/// flags it; its duplicate links go:
+/// - a copy no longer counts as spread on its original's story (worked out again, and
+///   `updated` for clients when shown);
+/// - an original's copies go back to the duplicate detector (reset as a replay from
+///   `dedupe` resets them, and logged as one with `reason`, which names the stage), so one
+///   of them becomes the original, or (its original still flagged) they are flagged as
+///   its copies.
+pub async fn release_duplicates(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    raw_item_id: i64,
+    reason: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StageError> {
+    lock_stories(conn).await?;
+    let original: Option<i64> = sqlx::query_scalar(
+        "DELETE FROM pipeline.duplicate_links WHERE raw_item_id = $1 RETURNING canonical_raw_item_id",
+    )
+    .bind(raw_item_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(original) = original {
+        let story: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT story_id FROM pipeline.story_items WHERE raw_item_id = $1")
+                .bind(original)
+                .fetch_optional(&mut *conn)
+                .await?;
+        if let Some(story_id) = story.flatten()
+            && refresh_story(conn, categories, None, story_id, now).await?
+        {
+            let shown: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pipeline.published_items WHERE story_id = $1)",
+            )
+            .bind(story_id)
+            .fetch_one(&mut *conn)
+            .await?;
+            if shown {
+                record_change(conn, story_id, "updated", now).await?;
+            }
+        }
+    }
+    let copies: Vec<i64> = sqlx::query_scalar(
+        "DELETE FROM pipeline.duplicate_links WHERE canonical_raw_item_id = $1 RETURNING raw_item_id",
+    )
+    .bind(raw_item_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !copies.is_empty() {
+        let reset: Vec<i64> = sqlx::query_scalar(
+            "UPDATE pipeline.item_states
+                SET state = 'accepted', attempts = 0, transient_failures = 0, retry_at = NULL, last_error = NULL,
+                    dead_stage = NULL,
+                    stage_versions = stage_versions - ARRAY['dedupe', 'understand', 'resolve', 'assemble', 'publish'],
+                    updated_at = $2
+              WHERE raw_item_id = ANY($1) AND state IN ('duplicate', 'flagged')
+          RETURNING raw_item_id",
+        )
+        .bind(&copies)
+        .bind(now)
+        .fetch_all(&mut *conn)
+        .await?;
+        sqlx::query(
+            "INSERT INTO pipeline.replays (stage, source_id, since, until, reason, items, replayed_at)
+             SELECT 'dedupe', r.source_id, r.first_seen_at, r.first_seen_at + interval '1 microsecond',
+                    $2, 1, $3
+               FROM ingest.raw_items r WHERE r.id = ANY($1)",
+        )
+        .bind(&reset)
+        .bind(reason)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }

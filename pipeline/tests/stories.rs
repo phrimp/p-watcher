@@ -1,9 +1,12 @@
 //! Seam 2 (slice 2.9): a story's lifecycle from its members (pipeline spec, "Story
-//! assembler": lifecycle and corroboration), on worked examples.
+//! assembler": lifecycle and corroboration), on worked examples; and (slice K.4) by its
+//! group: a listing's reposts keep it live, an event lives from its start
+//! (docs/specs/categories.md, "Story assembly, lifetimes and publishing").
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use observe_pipeline::stories::{Member, lifecycle};
+use observe_pipeline::categories::Group;
+use observe_pipeline::stories::{Member, lifecycle, story_lifecycle};
 
 fn at(hour: u32, minute: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 11, 3, hour, minute, 0).unwrap()
@@ -85,4 +88,38 @@ fn reports_that_it_is_over_make_it_resolving_until_a_lifetime_after_the_first_of
 #[test]
 fn no_members_no_lifecycle() {
     assert!(lifecycle(&[], LIFETIME).is_none());
+}
+
+fn on(day: u32, hour: u32) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 11, day, hour, 0, 0).unwrap()
+}
+
+const THREE_DAYS: Duration = Duration::hours(72);
+const A_DAY: Duration = Duration::hours(24);
+
+#[test]
+fn a_listing_reposted_lives_three_days_after_the_repost() {
+    // A room posted on the 8th at 06:00, reposted (a duplicate of it) on the 9th at 12:00.
+    let room = member(1, on(8, 6), "threads.recent-tphcm", "community", "info");
+    let life = story_lifecycle(Group::Classified, &[room], &[on(9, 12)], THREE_DAYS).unwrap();
+    assert_eq!((life.first_seen, life.last_seen), (on(8, 6), on(9, 12)));
+    assert_eq!(life.expires_at, on(12, 12));
+    assert_eq!((life.state, life.sources), ("emerging", 1));
+}
+
+#[test]
+fn an_event_lives_a_day_after_its_start_whatever_its_reposts() {
+    // An exhibition posted on the 8th at 06:00 (the answer gives no start: the post is its
+    // start), reposted at 20:00: the repost is its last report, the start doesn't move.
+    let exhibition = member(1, on(8, 6), "threads.recent-tphcm", "community", "planned");
+    let life = story_lifecycle(Group::WhatsOn, &[exhibition], &[on(8, 20)], A_DAY).unwrap();
+    assert_eq!(life.last_seen, on(8, 20));
+    assert_eq!(life.expires_at, on(9, 6));
+}
+
+#[test]
+fn a_news_storys_copies_count_as_spread_not_as_reports() {
+    let report = member(1, on(8, 6), "rss.tuoitre.thoi-su", "outlet", "info");
+    let life = story_lifecycle(Group::News, &[report], &[on(8, 20)], A_DAY).unwrap();
+    assert_eq!((life.last_seen, life.expires_at), (on(8, 6), on(9, 6)));
 }

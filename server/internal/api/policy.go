@@ -53,24 +53,28 @@ const (
 	maxCacheBytes   = 64 << 20
 )
 
-// params are the query parameters each path takes (a path with an {id} takes none);
+// params are the query parameters each path takes (paths with an {id}: idParams);
 // anything else is refused, so the cache can't be filled with junk variants.
 var params = map[string][]string{
-	"/v1/health":  nil,
-	"/v1/map":     {"bbox", "categories", "since", "zoom"},
-	"/v1/feed":    {"categories", "cursor", "limit"},
-	"/v1/hot":     {"bbox"},
-	"/v1/changes": {"cursor", "limit"},
+	"/v1/health":     nil,
+	"/v1/map":        {"bbox", "categories", "groups", "since", "zoom"},
+	"/v1/feed":       {"categories", "cursor", "groups", "limit"},
+	"/v1/hot":        {"bbox"},
+	"/v1/changes":    {"cursor", "groups", "limit"},
+	"/v1/categories": nil,
 }
+
+// idParams are the parameters of the paths ending in an {id}.
+var idParams = map[string][]string{"/v1/places/": {"groups"}, "/v1/stories/": nil}
 
 // paramsFor: the parameters a path takes, and whether it is a known path.
 func paramsFor(path string) ([]string, bool) {
 	if p, ok := params[path]; ok {
 		return p, true
 	}
-	for _, prefix := range []string{"/v1/places/", "/v1/stories/"} {
+	for prefix, p := range idParams {
 		if strings.HasPrefix(path, prefix) && len(path) > len(prefix) {
-			return nil, true
+			return p, true
 		}
 	}
 	return nil, false
@@ -130,7 +134,7 @@ func (p *policy) handler(next http.Handler) http.Handler {
 		if allowed {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", origin)
-			h.Set("Access-Control-Expose-Headers", "ETag, X-Request-Id, Retry-After")
+			h.Set("Access-Control-Expose-Headers", "ETag, X-Request-Id, Retry-After, Deprecation")
 		}
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 			if allowed {

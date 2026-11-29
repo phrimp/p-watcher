@@ -5,15 +5,19 @@
 1. read its config from sources.yaml (cron lines pass cron sync's accepted copy);
 2. take the per-source file lock (held → ``skipped_locked`` run);
 3. check it is due (not due → exit, no record; ``--force`` skips this check);
-4. lease an account if the platform needs one. While another job holds or is taking
-   one of the platform's accounts, wait for it (polling every ``LEASE_POLL_SECONDS``) for up to
-   ``lease_wait`` (the CLI uses ``LEASE_WAIT``): sources due on the same tick share one
-   account in turn. None after that, or none usable even when free (dead, cooling, out of
-   budget) →
+4. lease an account if the platform needs one, from its spec's pool. While another job holds
+   or is taking one of that pool's accounts, wait for it (polling every ``LEASE_POLL_SECONDS``)
+   for up to ``lease_wait`` (the CLI uses ``LEASE_WAIT``): sources due on the same tick share
+   one account in turn. None after that, or none usable even when free (dead, cooling, out of
+   budget): with a fallback pool (``ScraperSpec.fallback_pool``,
+   docs/specs/facebook-anonymous.md) go to attempt 2 on it, else (or none there either) →
    ``skipped_no_account`` run;
 5. run the scraper with a timeout (scraper contract below);
 6. ingest its output file (``observe.ingest.runner.ingest_output``);
-7. report the account outcome to the pool;
+7. report the account outcome to the pool. When attempt 1 exits 3 and the spec has a fallback
+   pool, lease from it (step 4) and run steps 5 to 7 again from the stored cursor; each
+   attempt is recorded in ``ingest.fetch_attempts``, and the run gets the last attempt's
+   outcome with the items and requests of both;
 8. update source state: next due time, failure counter, cursor;
 9. finish the fetch run;
 10. check alerts (``observe.ingest.alerts``): newly raised ones are logged once.
@@ -55,7 +59,7 @@ from pathlib import Path
 
 import psycopg
 
-from observe.ingest import accounts, alerts, registry
+from observe.ingest import accounts, alerts, refusals, registry
 from observe.ingest.locks import default_lock_dir, source_lock
 from observe.ingest.registry import Source
 from observe.ingest.runner import IngestResult, ingest_output
@@ -86,7 +90,9 @@ BACKOFF_MAX = timedelta(hours=6)
 # A lease outlives the scraper's timeout by this much, for ingest and bookkeeping.
 LEASE_MARGIN = timedelta(minutes=2)
 # A Facebook page run takes about 30 s, and ticks are 5 minutes apart: a few sources due
-# together get the account in turn, and a job never waits into the next tick.
+# together get the account in turn. The wait applies to each attempt's pool, so a job with a
+# fallback pool may wait up to twice this, into the next tick; the per-source lock then ends
+# that tick's job for the source as skipped_locked.
 LEASE_WAIT = timedelta(minutes=3)
 LEASE_POLL_SECONDS = 5.0
 # After the timeout the scraper's process group gets SIGTERM, then SIGKILL after this.
@@ -105,9 +111,19 @@ class ScraperSpec:
     # platform. Several platforms can share one pool (every Threads platform leases the one
     # egress identity, "threads"). Resolvers name theirs as account_platform, None meaning none.
     account_pool: str | None = None
+    # With needs_account: the pool attempt 2 leases from when attempt 1 exits 3 (refused or
+    # blocked) or its pool has nothing available (docs/specs/facebook-anonymous.md). None: one
+    # attempt only.
+    fallback_pool: str | None = None
 
     def pool(self, source: Source) -> str:
         return self.account_pool or source.platform
+
+    def pools(self, source: Source) -> list[str | None]:
+        """The pool of each attempt, in order; [None] for a scraper without an account."""
+        if not self.needs_account:
+            return [None]
+        return [self.pool(source)] + ([self.fallback_pool] if self.fallback_pool else [])
 
 
 # Scraper program per platform. facebook_group and web come with ticket 1.7.
@@ -117,10 +133,15 @@ SCRAPERS: dict[str, ScraperSpec] = {
         needs_account=False,
         timeout_seconds=120.0,
     ),
+    # Logged out first, on the egress identity every anonymous Facebook read shares; an account
+    # only when Facebook refuses that read (exit 3) or the egress is unavailable
+    # (docs/specs/facebook-anonymous.md). The leased file decides the scraper's mode.
     "facebook_page": ScraperSpec(
         command=(sys.executable, "-m", "observe.ingest.scrapers.facebook_page"),
         needs_account=True,
         timeout_seconds=300.0,
+        account_pool="facebook_anon",
+        fallback_pool="facebook_page",
     ),
     # Read logged out. The "account" is the egress identity (docs/research/threads-integration.md
     # B.4): one pool account every Threads source leases, so they share one hourly budget for
@@ -216,84 +237,65 @@ def _run_locked(
     interval = effective_interval(source, state.hot_until, now)
     run_id = _insert_run(conn, source.id, now)
 
-    held: accounts.Lease | None = None
-    if spec.needs_account:
-        try:
-            held = _lease_waiting(conn, source, spec, clock, now, lease_wait, sleep)
-        except accounts.CredentialPathError as exc:
-            result = JobResult("failed", run_id, error=str(exc))
-            _update_state(conn, source.id, state, now, interval, result)
-            _finish_run(conn, run_id, now, "failed", None, None, result.error, None)
-            result.alerts = alerts.check(conn, now=now)
-            return result
-        if held is None:
-            error = f"no {spec.pool(source)} account available within budget"
-            _finish_run(conn, run_id, now, "skipped_no_account", None, None, error, None)
-            # Not a source failure: try again after the normal interval.
-            conn.execute(
-                "UPDATE ingest.source_state SET next_due_at = %s, last_run_at = %s WHERE source_id = %s",
-                (_minute_of(now) + interval, now, source.id),
-            )
-            return JobResult("skipped_no_account", run_id, error=error)
+    ran: list[_Attempt] = []
+    unavailable: list[str] = []  # why each skipped attempt found no account
+    for number, pool in enumerate(spec.pools(source), start=1):
+        if ran and not ran[-1].refused:
+            break  # attempt 2 only after attempt 1 exits 3, or found no account
+        held: accounts.Lease | None = None
+        if pool is not None:
+            try:
+                lease_now = now if number == 1 else _aware(clock())
+                held = _lease_waiting(conn, source, pool, spec, clock, lease_now, lease_wait, sleep)
+            except accounts.CredentialPathError as exc:
+                attempt = _Attempt(number, pool, None, outcome="failed", error=str(exc))
+                _record_attempt(conn, run_id, attempt)
+                ran.append(attempt)
+                break
+            if held is None:
+                reason = accounts.unavailable_reason(conn, pool, now=_aware(clock()))
+                _record_attempt(conn, run_id, _Attempt(number, pool, None, skipped_reason=reason))
+                unavailable.append(f"no {pool} account available within budget ({reason})")
+                continue
+        attempt = _run_attempt(conn, source, spec, state.cursor, run_id, number, pool, held, clock)
+        _record_attempt(conn, run_id, attempt)
+        ran.append(attempt)
+        if attempt.failure is not None:
+            break
 
-    result = JobResult("failed", run_id)
-    failure: Exception | None = None
-    requests_used = 0
-    finished = now
-    try:
-        with tempfile.TemporaryDirectory(prefix="observe-job-") as tmp:
-            out_path = Path(tmp) / "output.jsonl"
-            requests_path = Path(tmp) / "requests"
-            run = _run_scraper(spec, source, state.cursor, held, out_path, requests_path)
-            finished = _aware(clock())
-            result.exit_code = run.exit_code
-            result.log.append(f"scraper exit={run.exit_code} timed_out={run.timed_out}")
-            problems: list[str] = []
-            if run.timed_out:
-                problems.append(f"scraper timed out after {spec.timeout_seconds:g}s and was killed")
-            elif run.exit_code != EXIT_OK:
-                reason = EXIT_REASONS.get(run.exit_code, "scraper error")
-                problems.append(f"{reason} (exit {run.exit_code})")
+    if not ran:
+        error = "; ".join(unavailable)
+        _finish_run(conn, run_id, now, "skipped_no_account", None, None, error, None)
+        # Not a source failure: try again after the normal interval.
+        conn.execute(
+            "UPDATE ingest.source_state SET next_due_at = %s, last_run_at = %s WHERE source_id = %s",
+            (_minute_of(now) + interval, now, source.id),
+        )
+        result = JobResult("skipped_no_account", run_id, error=error)
+        result.alerts = alerts.check(conn, now=now)
+        return result
 
-            if run.exit_code == EXIT_OK or out_path.exists():
-                try:
-                    result.ingest = ingest_output(conn, source, out_path, fetched_at=finished, run_id=run_id)
-                except ScraperOutputError as exc:
-                    problems.append(f"scraper output: {exc}")
-            all_invalid = result.ingest is not None and result.ingest.all_invalid
-            if all_invalid:
-                problems.append(f"all {result.ingest.seen} items invalid")
-            result.warnings = [
-                line for line in run.stderr_tail.splitlines() if line.startswith(SCRAPER_WARNING)
-            ]
-            if problems and run.stderr_tail:
-                problems.append(f"stderr: {run.stderr_tail}")
-            if held is not None:
-                requests_used = _requests_used(requests_path, held, result.log)
-            if not problems:
-                result.outcome = "ok"
-            else:
-                result.error = "; ".join(problems)
-                read_items = result.ingest is not None and result.ingest.seen > 0 and not all_invalid
-                result.outcome = "partial" if read_items else "failed"
-            account_outcome = (
-                "error" if run.timed_out else ACCOUNT_OUTCOMES.get(run.exit_code, "error")
-            )
-    except Exception as exc:  # recorded below, then re-raised
-        failure = exc
-        result.outcome = "failed"
-        result.error = f"job error: {type(exc).__name__}: {exc}"
-        account_outcome = "error"
-        if held is not None:
-            requests_used = held.request_budget  # unknown: count the whole budget
+    # One run: the last attempt's outcome and exit code, the items and requests of all.
+    last = ran[-1]
+    result = JobResult(last.outcome, run_id, exit_code=last.exit_code, error=last.error)
+    if len(ran) == 1 and unavailable and spec.fallback_pool and last.number == 1 and last.refused:
+        # Refused, and no account to fall back on: the error names both.
+        result.error = f"{last.error}; fallback: {'; '.join(unavailable)}"
+    elif last.number == 2 and len(ran) == 1:
+        result.log.append(f"attempt 1 skipped: {'; '.join(unavailable)}")
+    result.ingest = _sum_ingest([a.ingest for a in ran])
+    for attempt in ran:
+        result.log.extend(attempt.log)
+        result.warnings.extend(attempt.warnings)
+    with_account = [a for a in ran if a.account_id is not None]
+    requests_used = sum(a.requests_used or 0 for a in with_account) if with_account else None
+    finished = last.finished or now
+    failure = last.failure
 
     try:
-        if held is not None:
-            accounts.report(conn, held, account_outcome, requests_used, now=finished, error=result.error)
         _update_state(conn, source.id, state, now, interval, result)
-        counts = result.ingest
-        _finish_run(conn, run_id, finished, result.outcome, result.exit_code, counts, result.error,
-                    requests_used if held is not None else None)
+        _finish_run(conn, run_id, finished, result.outcome, result.exit_code, result.ingest, result.error,
+                    requests_used)
     except Exception as exc:
         if failure is None:
             raise
@@ -309,6 +311,175 @@ def _run_locked(
     except Exception as exc:
         print(f"observe-job: {source.id}: alert check failed: {exc}", file=sys.stderr)
     raise failure
+
+
+@dataclass
+class _Attempt:
+    """One run of the scraper on one pool's lease (docs/specs/facebook-anonymous.md,
+    "Recording attempts"), or an attempt skipped for want of an account."""
+
+    number: int
+    pool: str | None
+    account_id: int | None
+    skipped_reason: str | None = None
+    outcome: str = "failed"
+    exit_code: int | None = None
+    timed_out: bool = False
+    error: str | None = None
+    ingest: IngestResult | None = None
+    requests_used: int | None = None
+    warnings: list[str] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
+    finished: datetime | None = None
+    failure: Exception | None = None
+
+    @property
+    def refused(self) -> bool:
+        """Exit 3: the platform refused or blocked this pool's read, so the fallback pool may
+        do it. A timeout isn't, nor any other exit: an account wouldn't fix a missing page or
+        a local error, and a spent budget means wait."""
+        return self.exit_code == EXIT_RATE_LIMITED and not self.timed_out and self.failure is None
+
+
+def _run_attempt(
+    conn: psycopg.Connection,
+    source: Source,
+    spec: ScraperSpec,
+    cursor: str | None,
+    run_id: int,
+    number: int,
+    pool: str | None,
+    held: accounts.Lease | None,
+    clock: Callable[[], datetime],
+) -> _Attempt:
+    """Runs the scraper once with ``held`` (None: no account), ingests its output and reports
+    the lease. An unexpected exception is kept in ``failure`` after the lease is reported."""
+    attempt = _Attempt(number, pool, held.account_id if held is not None else None)
+    started = _aware(clock())
+    attempt.finished = started
+    account_outcome = "error"
+    try:
+        with tempfile.TemporaryDirectory(prefix="observe-job-") as tmp:
+            out_path = Path(tmp) / "output.jsonl"
+            requests_path = Path(tmp) / "requests"
+            run = _run_scraper(spec, source, cursor, held, out_path, requests_path)
+            finished = _aware(clock())
+            attempt.finished = finished
+            attempt.exit_code = run.exit_code
+            attempt.timed_out = run.timed_out
+            label = f"attempt {number}" + (f" ({pool})" if pool else "")
+            attempt.log.append(f"{label}: scraper exit={run.exit_code} timed_out={run.timed_out}")
+            problems: list[str] = []
+            if run.timed_out:
+                problems.append(f"scraper timed out after {spec.timeout_seconds:g}s and was killed")
+            elif run.exit_code != EXIT_OK:
+                reason = EXIT_REASONS.get(run.exit_code, "scraper error")
+                problems.append(f"{reason} (exit {run.exit_code})")
+
+            if run.exit_code == EXIT_OK or out_path.exists():
+                try:
+                    attempt.ingest = ingest_output(conn, source, out_path, fetched_at=finished, run_id=run_id)
+                except ScraperOutputError as exc:
+                    problems.append(f"scraper output: {exc}")
+            all_invalid = attempt.ingest is not None and attempt.ingest.all_invalid
+            if all_invalid:
+                problems.append(f"all {attempt.ingest.seen} items invalid")
+            attempt.warnings = [
+                line for line in run.stderr_tail.splitlines() if line.startswith(SCRAPER_WARNING)
+            ]
+            if problems and run.stderr_tail:
+                problems.append(f"stderr: {run.stderr_tail}")
+            if held is not None:
+                attempt.requests_used = _requests_used(requests_path, held, attempt.log)
+            if not problems:
+                attempt.outcome = "ok"
+            else:
+                attempt.error = "; ".join(problems)
+                read_items = attempt.ingest is not None and attempt.ingest.seen > 0 and not all_invalid
+                attempt.outcome = "partial" if read_items else "failed"
+            account_outcome = _account_outcome(run)
+    except Exception as exc:  # recorded by the caller, then re-raised
+        attempt.failure = exc
+        attempt.outcome = "failed"
+        attempt.error = f"job error: {type(exc).__name__}: {exc}"
+        account_outcome = "error"
+        if held is not None:
+            attempt.requests_used = held.request_budget  # unknown: count the whole budget
+    if held is not None:
+        try:
+            accounts.report(conn, held, account_outcome, attempt.requests_used or 0,
+                            now=attempt.finished, error=attempt.error)
+        except Exception as exc:
+            if attempt.failure is None:
+                raise
+            print(f"observe-job: {source.id}: could not report the account: {exc}", file=sys.stderr)
+    return attempt
+
+
+def _account_outcome(run: _ScraperRun) -> str:
+    """What the pool hears about a run. An exit 3 whose refusal warnings are all page-specific
+    (``observe.ingest.refusals``: this page isn't served logged out, others may be) is ``ok``,
+    so the egress identity isn't cooled for one page; it still falls back to an account."""
+    if run.timed_out:
+        return "error"
+    outcome = ACCOUNT_OUTCOMES.get(run.exit_code, "error")
+    if outcome == "rate_limited" and not refusals.cools_pool(run.stderr_tail):
+        return "ok"
+    return outcome
+
+
+def _record_attempt(conn: psycopg.Connection, run_id: int, attempt: _Attempt) -> None:
+    conn.execute(
+        """
+        INSERT INTO ingest.fetch_attempts (run_id, attempt, pool, account_id, skipped_reason, exit_code,
+                                           requests_used, items_seen, error)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (run_id, attempt.number, attempt.pool, attempt.account_id, attempt.skipped_reason,
+         attempt.exit_code, attempt.requests_used, attempt.ingest.seen if attempt.ingest else 0,
+         attempt.error),
+    )
+
+
+def record_attempt(
+    conn: psycopg.Connection,
+    run_id: int,
+    number: int,
+    pool: str | None,
+    *,
+    account_id: int | None = None,
+    skipped_reason: str | None = None,
+    exit_code: int | None = None,
+    requests_used: int | None = None,
+    items_seen: int = 0,
+    error: str | None = None,
+) -> None:
+    """One ``ingest.fetch_attempts`` row, for jobs that keep their own attempt state (the
+    context job)."""
+    attempt = _Attempt(number, pool, account_id, skipped_reason=skipped_reason, exit_code=exit_code,
+                       requests_used=requests_used, error=error)
+    attempt.ingest = IngestResult(seen=items_seen)
+    _record_attempt(conn, run_id, attempt)
+
+
+def _sum_ingest(results: list[IngestResult | None]) -> IngestResult | None:
+    """The items of every attempt, the cursor of the last one that read."""
+    present = [r for r in results if r is not None]
+    if not present:
+        return None
+    total = IngestResult()
+    for r in present:
+        total.seen += r.seen
+        total.new += r.new
+        total.versioned += r.versioned
+        total.refreshed += r.refreshed
+        total.unchanged += r.unchanged
+        total.invalid += r.invalid
+        total.nothing_to_read += r.nothing_to_read
+    last = results[-1]
+    if last is not None:
+        total.has_cursor, total.cursor = last.has_cursor, last.cursor
+    return total
 
 
 # --- schedule -----------------------------------------------------------------
@@ -390,6 +561,7 @@ def _update_state(
 def _lease_waiting(
     conn: psycopg.Connection,
     source: Source,
+    pool: str,
     spec: ScraperSpec,
     clock: Callable[[], datetime],
     now: datetime,
@@ -399,10 +571,10 @@ def _lease_waiting(
     deadline = now + lease_wait
     while True:
         held = accounts.lease(
-            conn, spec.pool(source), source.id, now=now,
+            conn, pool, source.id, now=now,
             duration=timedelta(seconds=spec.timeout_seconds) + LEASE_MARGIN,
         )
-        if held is not None or now >= deadline or not accounts.worth_waiting_for(conn, spec.pool(source), now=now):
+        if held is not None or now >= deadline or not accounts.worth_waiting_for(conn, pool, now=now):
             return held
         sleep(LEASE_POLL_SECONDS)
         now = _aware(clock())

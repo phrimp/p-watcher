@@ -146,6 +146,7 @@ async fn fake_batches() -> FakeBatches {
 fn understand(config: &std::path::Path) -> Understand {
     Understand::load(
         &config.join("engine.yaml"),
+        &config.join("categories.yaml"),
         &config.join("sources.yaml"),
         &config.join("llm.yaml"),
     )
@@ -159,6 +160,7 @@ fn range() -> ReplayRange<'static> {
         since: Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap(),
         until: None,
         reason: "understand/1 on the soak days",
+        selection: None,
     }
 }
 
@@ -316,10 +318,10 @@ async fn a_batch_replay_lands_its_answers_as_decisions_at_half_the_cost() {
     assert_eq!(decided.len(), 2);
     assert_eq!(
         (decided[0].0.as_str(), decided[0].1.as_str()),
-        ("community", "llm:claude-opus-5-5@understand/1")
+        ("news/community", "llm:claude-opus-5-5@understand/1")
     );
     assert!((decided[0].2 - 0.9).abs() < 1e-6);
-    assert_eq!(decided[1].0, "traffic");
+    assert_eq!(decided[1].0, "news/traffic");
     // Kept as examples for learning rules, as a live answer is.
     assert_eq!(
         db.count("SELECT count(*) FROM pipeline.examples WHERE decided_by LIKE 'llm:%'")
@@ -404,7 +406,7 @@ async fn a_batch_answer_below_the_threshold_goes_to_a_person_as_a_suggestion() {
     .await
     .unwrap();
     assert_eq!(reason, "unsure");
-    assert_eq!(suggestion["category"], "community");
+    assert_eq!(suggestion["category"], "news/community");
 }
 
 #[tokio::test]

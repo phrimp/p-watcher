@@ -10,8 +10,10 @@
 //!    expanded text, answer) and returns a rule in the rule language, scoped to the source.
 //!    Without the task, nothing is proposed (a person writes rule files by hand).
 //! 3. **Validating:** the rule must reproduce every one of its examples (the same
-//!    category, status, needs_location, places and roles), and on the golden items of its
-//!    source it matches it must give the golden category, status and needs_location.
+//!    category, status, needs_location, places and roles, and people), and on the golden
+//!    items of its source it matches it must give the golden category, status and
+//!    needs_location, and the golden people when the label lists them (categories slice
+//!    K.6). A template for a group whose answer lists people must extract them.
 //!    Passing puts it in `shadow`, where the understand stage tries it next to the
 //!    fallback; failing retires it with the reason. Both are recorded in `rule_events`.
 
@@ -68,7 +70,21 @@ pub struct Example {
     pub platform: String,
     pub folded: String,
     pub expanded: String,
+    /// The text as the understand stage masks it for the LLM (the normalizer's display
+    /// text): its tokens are the ones the example's answer names.
+    pub display: String,
     pub has_admin_names: bool,
+}
+
+impl Example {
+    /// Its contact tokens, numbered from the same text the understand stage numbers (its
+    /// display text): what a rule's `people` gives it, so a rule reproduces the answer's
+    /// tokens.
+    pub fn tokens(&self) -> crate::normalize::TokenMap {
+        let mut masker = crate::normalize::Masker::default();
+        masker.mask(&self.display);
+        masker.into_tokens()
+    }
 }
 
 /// The rule `write_rule` returns, before the learner gives it an id and scope.
@@ -140,11 +156,18 @@ pub fn examples_block(examples: &[Example]) -> String {
     for e in examples.iter().take(SHOWN) {
         // An Understanding is strings, booleans and lists of them: it always serializes.
         let output = serde_json::to_string(&e.output).unwrap_or_default();
+        // Masked before folding (the folded text is the expanded one folded): plates are
+        // found in their capitals, and both lines share the tokens. Numbered from the
+        // display text first, as the stage numbers the item, so the tokens shown are the
+        // answer's.
+        let mut masker = crate::normalize::Masker::default();
+        masker.mask(&e.display);
+        let expanded = masker.mask(&e.expanded);
         block.push_str(&format!(
             "<example>\nsource: {}\nfolded: {}\nexpanded: {}\nanswer: {}\n</example>\n",
             crate::llm::escape_tags(&e.source_id),
-            crate::llm::escape_tags(&crate::normalize::mask_personal(&e.folded)),
-            crate::llm::escape_tags(&crate::normalize::mask_personal(&e.expanded)),
+            crate::llm::escape_tags(&crate::normalize::fold(&expanded)),
+            crate::llm::escape_tags(&expanded),
             crate::llm::escape_tags(&output),
         ));
     }
@@ -161,12 +184,14 @@ pub fn validate(
     let compiled = CompiledRule::compile(rule)?;
     let mut missed = Vec::new();
     for e in examples {
+        let tokens = e.tokens();
         let input = RuleInput {
             source_id: &e.source_id,
             platform: &e.platform,
             folded_text: &e.folded,
             expanded_text: &e.expanded,
             has_admin_names: e.has_admin_names,
+            tokens: &tokens,
         };
         let ok = compiled.covers(&input) && compiled.apply(&input).is_some_and(|out| out.agrees(&e.output));
         if !ok {
@@ -186,12 +211,18 @@ pub fn validate(
         if !compiled.covers(&input) {
             continue;
         }
-        if let Some(out) = compiled.apply(&input)
-            && (out.category != label.category
-                || out.status != label.status
-                || out.needs_location != label.needs_location)
+        let Some(out) = compiled.apply(&input) else {
+            continue;
+        };
+        if out.category != label.category
+            || out.status != label.status
+            || out.needs_location != label.needs_location
         {
             wrong.push(format!("{} as {}/{}", label.summary, out.category, out.status));
+        } else if label.people.is_some() && !out.same_people(label) {
+            // A label of a group with people (categories slice K.6): a template that drops
+            // a contact or a person isn't promoted.
+            wrong.push(format!("{} with other people", label.summary));
         }
     }
     if !wrong.is_empty() {
@@ -212,6 +243,9 @@ pub struct RuleInputOwned {
     pub folded: String,
     pub expanded: String,
     pub has_admin_names: bool,
+    /// Its contact tokens, as the understand stage masks it (its text; golden items are
+    /// asked without contexts).
+    pub tokens: crate::normalize::TokenMap,
 }
 
 impl RuleInputOwned {
@@ -222,6 +256,7 @@ impl RuleInputOwned {
             folded_text: &self.folded,
             expanded_text: &self.expanded,
             has_admin_names: self.has_admin_names,
+            tokens: &self.tokens,
         }
     }
 }
@@ -241,6 +276,8 @@ pub fn golden_inputs(
                 published_at: g.row.published_at,
                 fetched_at: g.row.fetched_at,
             });
+            let mut masker = crate::normalize::Masker::default();
+            masker.mask(&normalized.display_text);
             (
                 RuleInputOwned {
                     source_id: g.row.source_id.clone(),
@@ -248,6 +285,7 @@ pub fn golden_inputs(
                     folded: normalized.folded_text,
                     expanded: normalized.expanded_text,
                     has_admin_names: !normalized.admin_names.is_empty(),
+                    tokens: masker.into_tokens(),
                 },
                 g.label.clone(),
             )
@@ -270,13 +308,14 @@ pub async fn candidates(
         String,
         String,
         serde_json::Value,
+        String,
     );
     // Each item's latest answer, unless it was given with context attached: its place may
     // come from a comment or an article, which a rule (reading the item's text) can't see.
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, raw_item_id, signature, output, source_id, folded_text, expanded_text, admin_names
+        "SELECT id, raw_item_id, signature, output, source_id, folded_text, expanded_text, admin_names, display_text
            FROM (SELECT DISTINCT ON (e.raw_item_id) e.id, e.raw_item_id, e.signature, e.output, e.created_at,
-                        r.source_id, n.folded_text, n.expanded_text, n.admin_names
+                        r.source_id, n.folded_text, n.expanded_text, n.admin_names, n.display_text
                    FROM pipeline.examples e
                    JOIN pipeline.normalized_items n ON n.raw_item_id = e.raw_item_id
                    JOIN ingest.raw_items r ON r.id = e.raw_item_id
@@ -289,7 +328,7 @@ pub async fn candidates(
     .fetch_all(pool)
     .await?;
     let mut groups: BTreeMap<String, Vec<Example>> = BTreeMap::new();
-    for (id, raw_item_id, signature, output, source_id, folded, expanded, admin) in rows {
+    for (id, raw_item_id, signature, output, source_id, folded, expanded, admin, display) in rows {
         let output = match Understanding::from_answer(&output) {
             Ok(output) => output,
             Err(err) => {
@@ -297,6 +336,12 @@ pub async fn candidates(
                 continue;
             }
         };
+        // An answer that proposes a category (K.6) is waiting on the operator: a rule
+        // learned from it would file such items under `other` for good, with no proposal,
+        // and the proposal would never reach the list.
+        if output.proposed_category.is_some() {
+            continue;
+        }
         groups.entry(signature).or_default().push(Example {
             id,
             raw_item_id,
@@ -305,6 +350,7 @@ pub async fn candidates(
             platform: String::new(),
             folded,
             expanded,
+            display,
             has_admin_names: admin.as_array().is_some_and(|a| !a.is_empty()),
         });
     }
@@ -374,12 +420,14 @@ pub async fn learn(
     groups.retain(|signature, examples| {
         let handled = existing.iter().find(|rule| {
             examples.iter().all(|e| {
+                let tokens = e.tokens();
                 let input = RuleInput {
                     source_id: &e.source_id,
                     platform: &e.platform,
                     folded_text: &e.folded,
                     expanded_text: &e.expanded,
                     has_admin_names: e.has_admin_names,
+                    tokens: &tokens,
                 };
                 rule.covers(&input) && rule.apply(&input).is_some()
             })

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 use crate::normalize::fold;
-use crate::understanding::{CATEGORIES, Mention, ROLES, STATUSES, Understanding};
+use crate::understanding::{Mention, ROLES, STATUSES, Understanding};
 
 /// The Messages API version this client speaks (checked against the API docs when written).
 pub const API_VERSION: &str = "2026-10-21";
@@ -200,6 +200,7 @@ impl LlmSettings {
             }
         }
         let understand_prompt = read_prompt(path, "understand", &understand.prompt)?;
+        check_understand_prompt(&understand.prompt, &understand_prompt).map_err(invalid)?;
         let mut optional = BTreeMap::new();
         for (name, task) in &file.tasks {
             if name == "understand" {
@@ -272,6 +273,7 @@ impl LlmSettings {
             return Ok(self.clone());
         }
         let understand_prompt = read_prompt(&self.path, "understand", &task.prompt)?;
+        check_understand_prompt(&task.prompt, &understand_prompt).map_err(invalid)?;
         let hash = settings_hash(&self.path, &(&self.hash, &task), &[understand_prompt.as_bytes()])?;
         Ok(LlmSettings {
             understand: task,
@@ -295,6 +297,14 @@ impl LlmSettings {
 
     pub fn understand_version(&self) -> String {
         format!("understand/{}", self.understand.prompt)
+    }
+
+    /// Whether the understand prompt lists the categories from config/categories.yaml
+    /// (it has [`CATEGORY_LIST`]; `understand/5` on): it then gets the groups' answer
+    /// schema and each item's ad-signal hint. Older prompts name the 8 news categories
+    /// themselves, by their bare ids.
+    pub fn lists_categories(&self) -> bool {
+        self.understand_prompt.contains(CATEGORY_LIST)
     }
 
     /// An optional task's settings, prompt and prompt version (`<task>/<prompt>`), when
@@ -404,6 +414,17 @@ impl LlmConfig {
         self.loaded
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// An understand prompt numbered 5 or above answers with the groups, so it must list the
+/// categories ([`CATEGORY_LIST`]): without it, it would get the old schema of bare news ids.
+fn check_understand_prompt(version: &str, prompt: &str) -> Result<(), String> {
+    match version.parse::<u32>() {
+        Ok(number) if number >= 5 && !prompt.contains(CATEGORY_LIST) => Err(format!(
+            "prompts/understand/{version}.md must list the categories with {CATEGORY_LIST}"
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -707,19 +728,67 @@ pub struct ItemForLlm<'a> {
     pub published_at: Option<chrono::DateTime<chrono::Utc>>,
     /// The normalizer's display text (the title is already its first line).
     pub text: &'a str,
+    /// The quality gate's ad signals for the item, a hint for prompts that list the
+    /// categories ([`LlmSettings::lists_categories`]); empty for older prompts.
+    pub ad_signals: &'a [String],
+}
+
+/// What the understand task sends about an item: its `<item>` block and its `<context>`
+/// block, masked with one set of contact tokens, and the token map (token → real value)
+/// the masking made. Deterministic: built again from the same item and contexts, it gives
+/// the same text and the same tokens, which is how an answer's tokens are read back.
+#[derive(Debug, Clone)]
+pub struct Masked {
+    pub text: String,
+    /// The item's own text, masked (what a reviewer is shown).
+    pub item_text: String,
+    pub tokens: crate::normalize::TokenMap,
+}
+
+/// The item block and its context block, masked together: a phone or email in a comment
+/// gets the token it has in the item. `contexts` in inbox order (as the stage loads them).
+///
+/// Tokens are numbered over the item first, then each context's whole text in that order,
+/// before comments are sorted by reactions and anything is cut to the budget: a context
+/// added later (a higher inbox id) only adds higher numbers, and new reactions renumber
+/// nothing. (A context whose own text changes can still shift the numbers after it.)
+pub fn understand_block(item: &ItemForLlm<'_>, contexts: &[ContextForLlm]) -> Masked {
+    let mut masker = crate::normalize::Masker::default();
+    let item_text = masker.mask(item.text);
+    let masked: Vec<ContextForLlm> = contexts
+        .iter()
+        .map(|c| ContextForLlm {
+            kind: c.kind.clone(),
+            text: masker.mask(&c.text),
+            reactions: c.reactions,
+        })
+        .collect();
+    let text = item_block(item, &item_text) + &context_block(&masked);
+    Masked {
+        text,
+        item_text,
+        tokens: masker.into_tokens(),
+    }
 }
 
 /// The `<item>` block: the item's content as data. The text can't open or close an
 /// `<item>` tag of its own (`<item` and `</item` in it, any case or spacing, get a `_`).
-pub fn item_block(item: &ItemForLlm<'_>) -> String {
+/// `masked_text` is the item's text, masked.
+fn item_block(item: &ItemForLlm<'_>, masked_text: &str) -> String {
     let published = item
         .published_at
         .map(|t| t.to_rfc3339())
         .unwrap_or_else(|| "unknown".into());
+    // The gate's signal names: ours, not the item's words.
+    let hint = if item.ad_signals.is_empty() {
+        String::new()
+    } else {
+        format!("ad signals: {}\n", item.ad_signals.join(", "))
+    };
     format!(
-        "<item>\nsource: {}\npublished: {published}\ntext:\n{}\n</item>",
+        "<item>\nsource: {}\npublished: {published}\n{hint}text:\n{}\n</item>",
         escape_tags(item.source_id),
-        escape_tags(&crate::normalize::mask_personal(item.text))
+        escape_tags(masked_text)
     )
 }
 
@@ -738,8 +807,9 @@ const CONTEXT_PIECE_CHARS: usize = 4000;
 const CONTEXT_CHARS: usize = 8000;
 
 /// The `<context>` block after the item: comments (most reacted first) and linked pages,
-/// masked and escaped like the item, labelled by what they are; empty without contexts.
-pub fn context_block(contexts: &[ContextForLlm]) -> String {
+/// already masked (with the item's tokens), cut to the budget (never inside a token) and
+/// escaped, labelled by what they are; empty without contexts.
+fn context_block(contexts: &[ContextForLlm]) -> String {
     if contexts.is_empty() {
         return String::new();
     }
@@ -748,11 +818,8 @@ pub fn context_block(contexts: &[ContextForLlm]) -> String {
     let pages = contexts.iter().filter(|c| c.kind != "comment");
     let mut out = String::from("\n<context>\n");
     let mut used = 0usize;
-    let clean = |text: &str, limit: usize| -> String {
-        escape_tags(&crate::normalize::mask_personal(
-            &text.chars().take(limit).collect::<String>(),
-        ))
-    };
+    let clean =
+        |text: &str, limit: usize| -> String { escape_tags(crate::normalize::truncate_masked(text, limit)) };
     for page in pages {
         if used >= CONTEXT_CHARS {
             break;
@@ -808,44 +875,128 @@ pub fn escape_tags(text: &str) -> String {
     out
 }
 
-/// The understand answer's JSON schema (structured output).
-pub fn understand_schema() -> serde_json::Value {
+/// Where a prompt lists the categories (`understand/5` on): replaced by one line per
+/// category of config/categories.yaml, in the file's order.
+pub const CATEGORY_LIST: &str = "{{categories}}";
+
+/// The understand prompt as sent: with [`CATEGORY_LIST`] replaced by the list in force,
+/// `  - <id> (<English label>): <definition>` (a list inside the prompt's `category`
+/// item). The same bytes for every item while the list
+/// and the prompt don't change, so it stays the cached prefix.
+pub fn understand_system(settings: &LlmSettings, categories: &crate::categories::Categories) -> String {
+    if !settings.lists_categories() {
+        return settings.understand_prompt.clone();
+    }
+    let list = categories
+        .all()
+        .iter()
+        .map(|c| {
+            if c.definition.is_empty() {
+                format!("  - {} ({})", c.id, c.label_en)
+            } else {
+                format!("  - {} ({}): {}", c.id, c.label_en, c.definition)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    settings.understand_prompt.replace(CATEGORY_LIST, &list)
+}
+
+/// The understand answer's JSON schema (structured output). A prompt that lists the
+/// categories (`understand/5` on) gets the groups' answer: group, a category of the list in
+/// force, proposed_category and people. Older prompts name the news categories by their
+/// bare ids (`traffic`), which the answer's check reads as `news/traffic`.
+pub fn understand_schema(listed: Option<&crate::categories::Categories>) -> serde_json::Value {
+    let mention = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "place": {"type": "string"},
+            "role": {"type": "string", "enum": ROLES},
+            "district": {"type": "string"}
+        },
+        "required": ["place", "role", "district"],
+        "additionalProperties": false
+    });
+    let Some(categories) = listed else {
+        return serde_json::json!({
+            "type": "object",
+            "properties": {
+                "category": {"type": "string", "enum": crate::categories::LEGACY_IDS},
+                "summary": {"type": "string"},
+                "mentions": {"type": "array", "items": mention},
+                "status": {"type": "string", "enum": STATUSES},
+                "needs_location": {"type": "boolean"},
+                "confidence": {"type": "number"}
+            },
+            "required": ["category", "summary", "mentions", "status", "needs_location", "confidence"],
+            "additionalProperties": false
+        });
+    };
+    let groups: Vec<&str> = crate::categories::Group::ALL.iter().map(|g| g.id()).collect();
+    let ids: Vec<&str> = categories.all().iter().map(|c| c.id.as_str()).collect();
     serde_json::json!({
         "type": "object",
         "properties": {
-            "category": {"type": "string", "enum": CATEGORIES},
+            "group": {"type": "string", "enum": groups},
+            "category": {"type": "string", "enum": ids},
+            "proposed_category": {"anyOf": [
+                {"type": "null"},
+                {
+                    "type": "object",
+                    "properties": {
+                        "slug": {"type": "string"},
+                        "label_vi": {"type": "string"},
+                        "label_en": {"type": "string"}
+                    },
+                    "required": ["slug", "label_vi", "label_en"],
+                    "additionalProperties": false
+                }
+            ]},
             "summary": {"type": "string"},
-            "mentions": {"type": "array", "items": {
-                "type": "object",
-                "properties": {
-                    "place": {"type": "string"},
-                    "role": {"type": "string", "enum": ROLES},
-                    "district": {"type": "string"}
-                },
-                "required": ["place", "role", "district"],
-                "additionalProperties": false
-            }},
+            "mentions": {"type": "array", "items": mention},
             "status": {"type": "string", "enum": STATUSES},
             "needs_location": {"type": "boolean"},
+            "people": {"type": "array", "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "role": {"type": "string", "enum": crate::people::ROLES},
+                    "contacts": {"type": "array", "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {"type": "string", "enum": crate::people::KINDS},
+                            "value": {"type": "string"}
+                        },
+                        "required": ["kind", "value"],
+                        "additionalProperties": false
+                    }}
+                },
+                "required": ["name", "role", "contacts"],
+                "additionalProperties": false
+            }},
             "confidence": {"type": "number"}
         },
-        "required": ["category", "summary", "mentions", "status", "needs_location", "confidence"],
+        "required": ["group", "category", "proposed_category", "summary", "mentions", "status",
+                     "needs_location", "people", "confidence"],
         "additionalProperties": false
     })
 }
 
-/// The Messages request for one item. The system block (the prompt) is the same bytes for
-/// every item, marked for caching; `retry` adds the previous answer and what was wrong.
+/// The Messages request for one item. The system block (the prompt, with the category list
+/// when it lists them) is the same bytes for every item, marked for caching; `retry` adds
+/// the previous answer and what was wrong.
 pub fn understand_request(
     settings: &LlmSettings,
+    categories: &crate::categories::Categories,
     item: &str,
     retry: Option<(&str, &str)>,
 ) -> serde_json::Value {
+    let listed = settings.lists_categories().then_some(categories);
     task_request(
         settings,
         &settings.understand,
-        &settings.understand_prompt,
-        understand_schema(),
+        &understand_system(settings, categories),
+        understand_schema(listed),
         item,
         retry,
     )

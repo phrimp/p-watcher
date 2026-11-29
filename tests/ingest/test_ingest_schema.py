@@ -286,6 +286,7 @@ def test_pipeline_reads_the_inbox_and_writes_only_its_two_signals(ingest, role_c
         "SELECT * FROM ingest.accounts",
         "SELECT * FROM ingest.account_leases",
         "SELECT * FROM ingest.fetch_runs",
+        "SELECT * FROM ingest.fetch_attempts",
         "SELECT * FROM ingest.ingest_errors",
         "INSERT INTO ingest.ingest_errors (source_id, raw_content, reason) VALUES ('a', 'b', 'c')",
     ],
@@ -300,7 +301,7 @@ def test_pipeline_is_denied_everything_else_in_ingest(ingest, role_conn, stateme
     "table",
     [
         "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-        "fetch_runs", "context_requests", "context_resolvers", "alerts",
+        "fetch_runs", "fetch_attempts", "context_requests", "context_resolvers", "alerts",
     ],
 )
 def test_server_role_cannot_read_any_ingest_table(clean_ingest, role_conn, table):
@@ -339,7 +340,7 @@ def test_the_ingest_migration_rolls_back_and_forward_on_a_clean_database(migrate
                 }
             assert tables == {
                 "raw_items", "ingest_errors", "source_state", "accounts", "account_leases",
-                "fetch_runs", "context_requests", "context_resolvers", "alerts",
+                "fetch_runs", "fetch_attempts", "context_requests", "context_resolvers", "alerts",
             }
         finally:
             admin.execute(

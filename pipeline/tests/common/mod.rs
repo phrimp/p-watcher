@@ -276,6 +276,32 @@ impl TestDb {
         .unwrap()
     }
 
+    /// Runs dbmate on this database (`rollback` undoes the newest migration, `up` applies
+    /// what is missing), as an operator would.
+    pub fn dbmate(&self, command: &str) {
+        let out = Command::new("dbmate")
+            .args([
+                "--url",
+                &with_database(&admin_url(), &self.name),
+                "--migrations-dir",
+            ])
+            .arg(migrations_dir())
+            .args(["--no-dump-schema", command])
+            .output()
+            .expect("dbmate must be installed (the rust dev image has it)");
+        assert!(
+            out.status.success(),
+            "dbmate {command} failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// A pool acting as another group role (`admin_reader`, `ingest_writer`), on demand.
+    pub async fn as_role(&self, role: &'static str) -> PgPool {
+        role_pool(&self.name, role).await
+    }
+
     pub async fn count(&self, sql: &str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.admin).await.unwrap()
     }

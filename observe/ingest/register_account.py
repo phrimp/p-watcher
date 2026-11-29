@@ -6,6 +6,9 @@
 ``--platform threads`` registers the Threads egress identity
 (docs/research/threads-integration.md B.4): the one "account" every Threads source leases,
 its credential file ``/secrets/threads/FILE.json`` holding ``{"egress": "direct"}``.
+``--platform facebook_anon`` registers the Facebook egress identity the same way
+(docs/specs/facebook-anonymous.md): ``/secrets/facebook_anon/FILE.json``, the "account" every
+logged-out Facebook read leases before falling back to a ``facebook_page`` account.
 
 Adds an account to the pool, or refreshes an existing one (same platform + label): new
 credential path and budget, state back to ``active``. So after replacing an expired
@@ -33,7 +36,7 @@ from observe.ingest.egress import load_egress
 SECRETS_ROOT = Path("/secrets")
 # A platform's account pool → its folder under the secrets root (see CHECKS below for each
 # pool's file check).
-CREDENTIAL_FOLDERS = {"facebook_page": "facebook", "threads": "threads"}
+CREDENTIAL_FOLDERS = {"facebook_page": "facebook", "facebook_anon": "facebook_anon", "threads": "threads"}
 
 
 class CredentialFileError(ValueError):
@@ -91,7 +94,7 @@ def check_egress_file(credentials: str) -> None:
 
 
 # Each pool's credential check, by the pool's platform (CREDENTIAL_FOLDERS has the same keys).
-CHECKS = {"facebook_page": check_cookie_file, "threads": check_egress_file}
+CHECKS = {"facebook_page": check_cookie_file, "facebook_anon": check_egress_file, "threads": check_egress_file}
 
 def _positive(text: str) -> int:
     try:
@@ -111,15 +114,17 @@ def main(argv: Sequence[str] | None = None, *, secrets_root: Path = SECRETS_ROOT
     parser.add_argument("--label", required=True, help="the account's name, unique per platform")
     parser.add_argument("--credentials", required=True,
                         help="the credential file's path in this container: a cookie file under"
-                             " /secrets/facebook/, or an egress file under /secrets/threads/")
+                             " /secrets/facebook/, or an egress file under /secrets/threads/ or"
+                             " /secrets/facebook_anon/")
     parser.add_argument("--hourly-budget", required=True, type=_positive,
                         help="requests per hour all jobs together may make with this account")
     parser.add_argument("--fallback-budget", type=_positive,
                         help="a lower budget (typically the old one) the account drops to for an"
                              " hour after the platform warns or blocks it, instead of stopping")
     parser.add_argument("--platform", default="facebook_page", choices=sorted(CREDENTIAL_FOLDERS),
-                        help="the account pool: facebook_page (cookies), or threads (the egress"
-                             " identity every Threads source shares) (default: %(default)s)")
+                        help="the account pool: facebook_page (cookies), threads (the egress"
+                             " identity every Threads source shares) or facebook_anon (the egress"
+                             " identity logged-out Facebook reads share) (default: %(default)s)")
     args = parser.parse_args(argv)
 
     from observe.db import MissingDsnError, connect

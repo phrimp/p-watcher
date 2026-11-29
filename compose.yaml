@@ -104,6 +104,16 @@ x-threads-secrets-mount: &threads-secrets-mount
   bind:
     create_host_path: false
 
+# The Facebook egress identity's file (docs/specs/facebook-anonymous.md): the facebook_anon
+# pool's one "account", {"egress": "direct"}; logged-out Facebook reads lease it first.
+x-facebook-anon-secrets-mount: &facebook-anon-secrets-mount
+  type: bind
+  source: ${OBSERVE_FACEBOOK_ANON_SECRETS_DIR:-./secrets/facebook_anon}
+  target: /secrets/facebook_anon
+  read_only: true
+  bind:
+    create_host_path: false
+
 services:
   postgres:
     image: postgis/postgis:17-3.5
@@ -152,6 +162,7 @@ services:
       - observe_ingest_password
       - observe_pipeline_password
       - observe_server_password
+      - observe_admin_password
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -201,6 +212,7 @@ services:
       - *config-mount
       - *facebook-secrets-mount
       - *threads-secrets-mount
+      - *facebook-anon-secrets-mount
       - cron-state:/var/lib/observe/cron-state
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
@@ -237,6 +249,7 @@ services:
       - *config-mount
       - *facebook-secrets-mount
       - *threads-secrets-mount
+      - *facebook-anon-secrets-mount
       - cron-state:/var/lib/observe/cron-state:ro
       - job-locks:/var/lib/observe/job-locks
       - scraper-state:/var/lib/observe/scraper-state
@@ -270,8 +283,11 @@ services:
     restart: "no"
     # Besides the settings: the committed corpus (the golden set, read-only) and
     # docs/evals/, where `llm eval --report /app/reports/<name>.md` writes its report.
+    # The settings are writable here only (the workers' mount stays read-only):
+    # `categories approve` writes config/categories.yaml (docs/specs/categories.md, "Built
+    # so far (slice K.6)"). The host folder must be writable by OBSERVE_UID:OBSERVE_GID.
     volumes:
-      - *config-mount
+      - {<<: *config-mount, read_only: false}
       - {type: bind, source: ./corpus, target: /app/corpus, read_only: true}
       - {type: bind, source: ./docs/evals, target: /app/reports}
 
@@ -410,6 +426,8 @@ secrets:
     file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_pipeline_password
   observe_server_password:
     file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_server_password
+  observe_admin_password:
+    file: ${OBSERVE_DB_SECRETS_DIR:-./secrets/db}/observe_admin_password
   # A Google service-account key file with the Places API enabled on its project. .env's
   # GOOGLE_SERVICE_ACCOUNT_FILE names it (a path on the host); without it, an empty file.
   google_service_account:

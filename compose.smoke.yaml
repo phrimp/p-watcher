@@ -44,3 +44,5 @@ secrets:
     file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_pipeline_password
   observe_server_password:
     file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_server_password
+  observe_admin_password:
+    file: ${OBSERVE_CHECK_SECRETS_DIR:-./db/dev-secrets}/observe_admin_password

@@ -67,6 +67,8 @@ tasks:
     confidence_threshold:
   # Optional: the learner's rule writing (observe-pipeline rules learn). Without it, rules
   # are written by hand. The same fields; prompts in config/prompts/write_rule/<prompt>.md.
+  # Prompt '2' writes the people of a listing, event or flagged format (categories slice
+  # K.6): a template for those groups without them fails validation.
   write_rule:
     model:
     effort:

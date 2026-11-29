@@ -33,6 +33,12 @@ class FakeLibrary:
     class InvalidIdTypeError(FacebookGqlScraperException, ValueError):
         pass
 
+    class RateLimitExceededError(FacebookGqlScraperException):
+        pass
+
+    class LoginRequiredError(FacebookAccessException):
+        pass
+
     def __init__(self, posts: dict[str, dict], fail: dict[str, Exception] | None = None):
         lib = self
         self.calls: list[tuple[str, str]] = []
@@ -135,6 +141,14 @@ def test_an_expired_session_or_a_spent_budget_stops_the_run_without_an_answer():
     assert code == 0 and lines == [{"defer": 1, "reason": "request budget spent: 20 requests used"}]
 
 
+def test_a_rate_limit_the_library_reports_itself_stops_the_run_without_an_answer():
+    # aee8650 raises its own error for a "Rate limit exceeded" message the request counter
+    # doesn't know by code.
+    lib = FakeLibrary({}, fail={"1482540164081850": FakeLibrary.RateLimitExceededError("Rate limit exceeded")})
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}])
+    assert code == EXIT_RATE_LIMITED and [list(line) for line in lines] == [["defer", "reason"]]
+
+
 def test_a_stop_the_library_swallows_while_paging_comments_defers_the_request():
     # Facebook limits the account after the first page of comments; the library catches
     # the stop and just ends the comments. The partial answer must not settle the request.
@@ -158,3 +172,117 @@ def test_a_stop_the_library_swallows_while_paging_comments_defers_the_request():
 ])
 def test_post_keys(url, key):
     assert facebook.post_key(url) == key
+
+
+# --- logged out (docs/specs/facebook-anonymous.md, "`facebook` resolver") -------------------
+
+
+def anonymous_counter(**kwargs):
+    return types.SimpleNamespace(stopped=None, anonymous=True, **kwargs)
+
+
+def test_logged_out_a_post_needing_a_login_exits_3_with_a_warning_and_defers(capfd):
+    lib = FakeLibrary({}, fail={"1482540164081850": FakeLibrary.LoginRequiredError("Login required")})
+
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}], anonymous_counter())
+
+    assert code == EXIT_RATE_LIMITED and [list(line) for line in lines] == [["defer", "reason"]]
+    [warning] = [l for l in capfd.readouterr().err.splitlines() if l.startswith("observe-warning:")]
+    # One post needing a login is that post's refusal: a kind that doesn't cool the egress.
+    assert warning.startswith("observe-warning: facebook resolver: anonymous read refused (post_login_required): ")
+
+
+def test_logged_in_login_required_is_still_a_private_post():
+    lib = FakeLibrary({}, fail={"1482540164081850": FakeLibrary.LoginRequiredError("Login required")})
+
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}])
+
+    assert code == 0 and lines[-1]["targets"][0]["result"] == "private"
+
+
+def test_logged_out_a_refusal_the_counter_saw_names_its_kind_and_facebooks_words(capfd):
+    counter = anonymous_counter()
+    lib = FakeLibrary({"1482540164081850": {"comments": [comment(1, "ở cầu Sài Gòn")]}})
+
+    def get_comments(post):
+        counter.stopped = RateLimited("logged-out rate limit", "rate_limit", "Rate limit exceeded (code 1675004)")
+        raise counter.stopped
+
+    lib.Post.get_comments = get_comments
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}], counter)
+
+    assert code == EXIT_RATE_LIMITED and "defer" in lines[0]
+    assert ("anonymous read refused (rate_limit): Rate limit exceeded (code 1675004)"
+            in capfd.readouterr().err)
+
+
+def test_an_egress_file_reads_comments_logged_out(tmp_path, monkeypatch):
+    # The reconstructed logged-out answer: about 20 comments a post (research, tamnd). A short
+    # list is an answer like any other, not a refusal.
+    import facebook_gql_scraper as fgs
+
+    comments = [comment(i, f"bình luận {i}") for i in range(20)]
+    lib = FakeLibrary({"1482540164081850": {"comments": comments}})
+    context_args = {}
+
+    class Context:
+        def __init__(self, **kwargs):
+            context_args.update(kwargs)
+            self.session = types.SimpleNamespace(send=lambda request, **kw: None)
+
+    monkeypatch.setattr(fgs, "FacebookContext", Context)
+    monkeypatch.setattr(fgs, "Post", lib.Post)
+    monkeypatch.setenv("OBSERVE_SCRAPER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("OBSERVE_REQUESTS_FILE", str(tmp_path / "requests"))
+    egress = tmp_path / "egress-default.json"
+    egress.write_text('{"egress": "direct"}')
+    requests_in = tmp_path / "in.jsonl"
+    requests_in.write_text(json.dumps({"request": 7, "targets": [{"target": POST, "produces": "comments"}]}) + "\n")
+    out = tmp_path / "out.jsonl"
+
+    code = facebook.main(["--resolve", str(requests_in), "--output", str(out), "--credentials", str(egress)])
+
+    assert code == 0
+    assert context_args.get("cookies_file") is None
+    assert context_args["state_file"] == str(tmp_path / "state" / "anonymous-egress-default.state.json")
+    lines = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len([l for l in lines if "item" in l]) == 20
+    assert lines[-1]["targets"][0]["result"] == "found"
+
+
+def test_logged_out_a_request_the_counter_saw_refused_names_request_refused(capfd):
+    counter = anonymous_counter()
+    lib = FakeLibrary({"1482540164081850": {"comments": []}})
+
+    def get_comments(post):
+        counter.stopped = RateLimited("request refused", "request_refused", "Your request couldn't be processed")
+        raise counter.stopped
+
+    lib.Post.get_comments = get_comments
+    code, _ = run(lib, [{"target": POST, "produces": "comments"}], counter)
+
+    assert code == EXIT_RATE_LIMITED
+    assert "anonymous read refused (request_refused): Your request couldn't be processed" in capfd.readouterr().err
+
+
+def test_logged_out_a_budget_spent_before_any_answer_falls_back(capfd):
+    lib = FakeLibrary({}, fail={"1482540164081850": BudgetSpent("30 requests used")})
+
+    code, lines = run(lib, [{"target": POST, "produces": "comments"}], anonymous_counter())
+
+    assert code == EXIT_RATE_LIMITED and [list(line) for line in lines] == [["defer", "reason"]]
+    assert "anonymous read refused (budget_spent): " in capfd.readouterr().err
+
+
+def test_logged_out_a_budget_spent_after_an_answer_is_a_normal_stop():
+    lib = FakeLibrary({"1482540164081850": {"comments": [comment(1, "ở cầu Sài Gòn")]}},
+                      fail={"999": BudgetSpent("30 requests used")})
+    second = {"post": {"platform": "facebook_page", "external_id": "999", "url": "u"}}
+    out = io.StringIO()
+    code = facebook.resolve(lib, object(), anonymous_counter(), [
+        {"request": 1, "targets": [{"target": POST, "produces": "comments"}]},
+        {"request": 2, "targets": [{"target": second, "produces": "comments"}]},
+    ], out)
+
+    assert code == 0
+    assert [list(json.loads(l))[0] for l in out.getvalue().splitlines()] == ["item", "answer", "defer"]

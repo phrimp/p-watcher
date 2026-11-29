@@ -13,6 +13,12 @@ test) instead of talking to a source. Test-only knobs:
   --wait-for PATH     block until PATH exists (keeps the job running for lock tests)
   --sleep SECONDS     sleep after writing (timeout tests)
   --stderr LINE       print a line on stderr
+  --runs PATH         append one JSON line per run: the contract arguments (for jobs that run
+                      the scraper more than once, as a fallback does)
+  --egress-OPTION     with an egress credential file (``{"egress": ...}``, a logged-out read),
+                      this instead of --OPTION, for exit, lines, requests, replay and stderr:
+                      the attempt on the egress pool and the fallback attempt on an account
+                      behave differently
 """
 
 from __future__ import annotations
@@ -40,7 +46,23 @@ def main() -> int:
     p.add_argument("--wait-for")
     p.add_argument("--sleep", type=float, default=0.0)
     p.add_argument("--stderr", help="a line to print on stderr")
+    p.add_argument("--runs")
+    for name in ("exit", "lines", "requests"):
+        p.add_argument(f"--egress-{name}", type=int)
+    p.add_argument("--egress-replay")
+    p.add_argument("--egress-stderr")
     args = p.parse_args()
+
+    if args.credentials and _is_egress(args.credentials):
+        for name in ("exit", "lines", "requests", "replay", "stderr"):
+            value = getattr(args, f"egress_{name}")
+            if value is not None:
+                setattr(args, name, value)
+    if args.runs:
+        with open(args.runs, "a", encoding="utf-8") as runs:
+            runs.write(json.dumps({"ref": args.ref[0] if len(args.ref) == 1 else args.ref,
+                                   "cursor": args.cursor, "credentials": args.credentials,
+                                   "request_budget": os.environ.get("OBSERVE_REQUEST_BUDGET")}) + "\n")
 
     if args.stderr:
         print(args.stderr, file=sys.stderr)
@@ -77,6 +99,14 @@ def main() -> int:
     if args.sleep:
         time.sleep(args.sleep)
     return args.exit
+
+
+def _is_egress(path: str) -> bool:
+    try:
+        value = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(value, dict) and "egress" in value
 
 
 if __name__ == "__main__":

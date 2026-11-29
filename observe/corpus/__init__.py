@@ -32,7 +32,7 @@ from pathlib import Path
 import yaml
 
 from observe.corpus.golden import (  # noqa: F401  (re-exported)
-    CATEGORIES,
+    LEGACY_CATEGORIES,
     ROLES,
     STATUSES,
     GoldenError,

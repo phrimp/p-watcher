@@ -40,6 +40,8 @@ pub enum EvalError {
     Settings(#[from] crate::llm::LlmConfigError),
     #[error(transparent)]
     Normalizer(#[from] crate::normalize::ConfigError),
+    #[error("{0}")]
+    Config(String),
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
     #[error("the API refused the key; nothing more is called: {0}")]
@@ -286,6 +288,17 @@ pub struct ItemResult {
     pub cost_usd: f64,
     pub latency_ms: i64,
     pub error: Option<String>,
+    /// The item's phone and email tokens as it was masked (`[số điện thoại 1]`): the
+    /// contacts an answer of a non-news item should assign to someone.
+    pub contact_tokens: Vec<String>,
+}
+
+/// The settings files an evaluation reads besides llm.yaml: the item is normalized,
+/// assessed by the gate (for its ad signals) and asked about as the pipeline would.
+pub struct EvalConfig {
+    pub normalizer: Normalizer,
+    pub categories: crate::categories::Categories,
+    pub gate: crate::quality::Gate,
 }
 
 /// What every item's evaluation shares.
@@ -293,7 +306,7 @@ struct Run<'a> {
     pool: &'a PgPool,
     client: &'a ClaudeClient,
     settings: &'a LlmSettings,
-    normalizer: &'a Normalizer,
+    config: &'a EvalConfig,
     now: DateTime<Utc>,
     /// `understand/<version>`, as recorded on each call.
     prompt_version: String,
@@ -340,7 +353,7 @@ pub async fn run(
     pool: &PgPool,
     client: &ClaudeClient,
     settings: &LlmSettings,
-    normalizer: &Normalizer,
+    config: &EvalConfig,
     items: &[GoldenItem],
     options: &EvalOptions,
     now: DateTime<Utc>,
@@ -353,7 +366,7 @@ pub async fn run(
         pool,
         client,
         settings,
-        normalizer,
+        config,
         now,
         prompt_version: settings.understand_version(),
         spent: std::sync::Mutex::new(crate::llm::spent_today(pool, now).await?),
@@ -384,19 +397,37 @@ pub async fn run(
 
 async fn evaluate(run: &Run<'_>, index: usize, item: &GoldenItem) -> Result<ItemResult, EvalError> {
     let settings = run.settings;
-    let normalized = run.normalizer.normalize(&Input {
+    let normalized = run.config.normalizer.normalize(&Input {
         title: item.row.title.as_deref(),
         text: item.row.text.as_deref(),
         published_at: item.row.published_at,
         fetched_at: item.row.fetched_at,
     });
     // The item as the understand stage sends it: the display text, masked in item_block,
-    // and the same texts for the place check.
-    let block = crate::llm::item_block(&ItemForLlm {
-        source_id: &item.row.source_id,
-        published_at: item.row.published_at,
-        text: &normalized.display_text,
+    // with the gate's ad signals as a hint (for a prompt that lists the categories), and
+    // the same texts for the place check.
+    let flags = normalized.flag_names();
+    let verdict = run.config.gate.assess(&crate::quality::GateInput {
+        folded_text: &normalized.folded_text,
+        flags: &flags,
+        names_city_units: !normalized.admin_names.is_empty(),
+        scope: crate::quality::Scope::City,
     });
+    let no_signals: Vec<String> = Vec::new();
+    let masked = crate::llm::understand_block(
+        &ItemForLlm {
+            source_id: &item.row.source_id,
+            published_at: item.row.published_at,
+            text: &normalized.display_text,
+            ad_signals: if settings.lists_categories() {
+                &verdict.ad_signals
+            } else {
+                &no_signals
+            },
+        },
+        &[],
+    );
+    let block = masked.text;
     let display_folded = fold(&normalized.display_text);
     let texts = [display_folded.as_str(), normalized.folded_text.as_str()];
     let mut result = ItemResult {
@@ -407,6 +438,12 @@ async fn evaluate(run: &Run<'_>, index: usize, item: &GoldenItem) -> Result<Item
         cost_usd: 0.0,
         latency_ms: 0,
         error: None,
+        contact_tokens: masked
+            .tokens
+            .iter()
+            .map(|(token, _)| token.to_string())
+            .filter(|t| !t.starts_with(&format!("[{}", crate::normalize::PLATE_TOKEN)))
+            .collect(),
     };
     let mut retry: Option<(String, String)> = None;
     loop {
@@ -416,6 +453,7 @@ async fn evaluate(run: &Run<'_>, index: usize, item: &GoldenItem) -> Result<Item
         }
         let body = crate::llm::understand_request(
             settings,
+            &run.config.categories,
             &block,
             retry.as_ref().map(|(t, p)| (t.as_str(), p.as_str())),
         );
@@ -438,7 +476,12 @@ async fn evaluate(run: &Run<'_>, index: usize, item: &GoldenItem) -> Result<Item
         let cost = settings.cost_of(&response);
         result.cost_usd += cost;
         *run.spent() += cost;
-        match crate::llm::parse_understanding(&response.body, &texts) {
+        match crate::stages::checked(
+            crate::llm::parse_understanding(&response.body, &texts),
+            &response.body,
+            &run.config.categories,
+            &masked.tokens,
+        ) {
             Reply::Answer(answer, confidence) => {
                 let sure = confidence >= settings.understand.confidence_threshold;
                 let outcome = if sure { "ok" } else { "unsure" };
@@ -526,6 +569,18 @@ pub struct Report {
     pub category_in_city: Share,
     /// Only the answers at or above the threshold (those the pipeline uses unseen).
     pub category_accepted: Share,
+    /// Only the items labelled news: what `understand/5` must not do worse on than
+    /// `understand/4` (docs/specs/categories.md, "Testing Decisions").
+    pub category_news: Share,
+    /// Group and category on the items labelled whats_on, classified or flagged (the
+    /// spec's gates: group at least 90%, category at least 80%).
+    pub group_new: Share,
+    pub category_new: Share,
+    /// The group, every item.
+    pub group: Share,
+    /// The phone and email tokens of the items labelled whats_on, classified or flagged
+    /// that the answer gives to some person (the spec's gate: at least 90%).
+    pub contacts_recall: Share,
     pub status: Share,
     pub needs_location: Share,
     /// Answer places that match a labelled place.
@@ -605,6 +660,11 @@ impl Report {
             category_checked: Share::default(),
             category_in_city: Share::default(),
             category_accepted: Share::default(),
+            category_news: Share::default(),
+            group_new: Share::default(),
+            category_new: Share::default(),
+            group: Share::default(),
+            contacts_recall: Share::default(),
             status: Share::default(),
             needs_location: Share::default(),
             place_precision: Share::default(),
@@ -637,6 +697,7 @@ impl Report {
                     "answer": result.answer,
                     "confidence": result.confidence,
                     "category_agrees": result.answer.as_ref().map(|a| a.category == item.label.category),
+                    "group_agrees": result.answer.as_ref().map(|a| a.group == item.label.group),
                 }));
             }
             let label = &item.label;
@@ -651,6 +712,25 @@ impl Report {
                 .as_ref()
                 .is_some_and(|a| a.category == label.category);
             report.category.add(right);
+            let group_right = result.answer.as_ref().is_some_and(|a| a.group == label.group);
+            report.group.add(group_right);
+            if label.group == crate::categories::Group::News {
+                report.category_news.add(right);
+            } else {
+                report.group_new.add(group_right);
+                report.category_new.add(right);
+                let given: BTreeSet<&str> = result
+                    .answer
+                    .iter()
+                    .flat_map(|a| a.people.iter().flatten())
+                    .flat_map(|p| p.contacts.iter().map(|c| c.value.as_str()))
+                    .collect();
+                for token in &result.contact_tokens {
+                    report
+                        .contacts_recall
+                        .add(given.iter().any(|value| value.contains(token.as_str())));
+                }
+            }
             if item.human_checked {
                 report.category_checked.add(right);
             }
@@ -762,6 +842,20 @@ impl Report {
             (
                 "Category, answers at or above the threshold",
                 self.category_accepted.to_string(),
+            ),
+            ("Category, items labelled news", self.category_news.to_string()),
+            ("Group, every item", self.group.to_string()),
+            (
+                "Group, items labelled what's-on, classified or flagged",
+                self.group_new.to_string(),
+            ),
+            (
+                "Category, items labelled what's-on, classified or flagged",
+                self.category_new.to_string(),
+            ),
+            (
+                "Contacts recall (their tokens given to someone)",
+                self.contacts_recall.to_string(),
             ),
             ("Status (answers)", self.status.to_string()),
             ("needs_location (answers)", self.needs_location.to_string()),
@@ -885,7 +979,13 @@ pub async fn command(
         options.effort.as_deref(),
         options.prompt.as_deref(),
     )?;
-    let normalizer = Normalizer::from_file(&config_dir.join("normalizer.yaml"))?;
+    let config = EvalConfig {
+        normalizer: Normalizer::from_file(&config_dir.join("normalizer.yaml"))?,
+        categories: crate::categories::Categories::from_file(&config_dir.join("categories.yaml"))
+            .map_err(|e| EvalError::Config(e.to_string()))?,
+        gate: crate::quality::Gate::from_file(&config_dir.join("quality.yaml"))
+            .map_err(|e| EvalError::Config(e.to_string()))?,
+    };
     let mut items = load_golden(&corpora.public, false)?;
     if let Some(private) = corpora.private.as_deref().filter(|p| p.exists()) {
         items.extend(load_golden(private, true)?);
@@ -910,6 +1010,6 @@ pub async fn command(
     if !confirmed {
         return Ok(Outcome::Estimated(estimate));
     }
-    let report = run(pool, client, &settings, &normalizer, &items, options, now).await?;
+    let report = run(pool, client, &settings, &config, &items, options, now).await?;
     Ok(Outcome::Ran(estimate, Box::new(report)))
 }

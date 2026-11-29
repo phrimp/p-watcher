@@ -26,6 +26,9 @@ pub struct Given<'a> {
     pub mentions: &'a [Placed<'a>],
     /// The understanding's summary; by default "Tóm tắt tin <url>".
     pub summary: Option<&'a str>,
+    /// Store the category exactly as given, even an old bare id (as a pipeline built before
+    /// the groups would); by default an old bare id is stored as its news category.
+    pub as_given: bool,
 }
 
 impl<'a> Given<'a> {
@@ -43,6 +46,7 @@ impl<'a> Given<'a> {
             status: "ongoing",
             mentions,
             summary: None,
+            as_given: false,
         }
     }
 }
@@ -101,7 +105,8 @@ pub async fn places(db: &TestDb) {
     ] {
         sqlx::query(
             "INSERT INTO pipeline.places (id, kind, geom, name, created_at, updated_at)
-             VALUES ($1, 'point', ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, $4, now(), now())",
+             VALUES ($1, 'point', ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, $4, now(), now())
+             ON CONFLICT DO NOTHING",
         )
         .bind(id)
         .bind(lon)
@@ -139,7 +144,12 @@ pub async fn assemble(db: &TestDb, clock: &FakeClock, pipeline: &Pipeline, items
              VALUES ($1, $2, $3, $4, $5, false, 'human:test', 1, 'sig', 'test', $6)",
         )
         .bind(id)
-        .bind(given.category)
+        // As the understand stage stores it: an old bare id as its news category.
+        .bind(if given.as_given {
+            given.category.to_string()
+        } else {
+            observe_pipeline::categories::from_legacy(given.category)
+        })
         .bind(given.summary.map_or_else(|| format!("Tóm tắt tin {}", given.url), str::to_string))
         .bind(serde_json::Value::Array(mentions))
         .bind(given.status)
