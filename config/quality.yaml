@@ -61,6 +61,10 @@ spam:
 scope_hints:
   - '\bthanh pho ho chi minh\b'
   - '\bsai gon\b'
+  # As people write it on social media (found missing on the 2026-11-30 Threads posts):
+  # tphcm, hcm and hcmc, saigon in one word.
+  - '\b(?:tp)?hcmc?\b'
+  - '\bsaigon\b'
   - '\b(?:thu duc|thu thiem|tan son nhat|ben thanh|binh duong|vung tau|con dao|can gio)\b'
   # Landmarks with no namesake elsewhere, found missing on live posts. The place
   # resolver's gazetteer (slice 2.8) is the real answer; this list stays short.

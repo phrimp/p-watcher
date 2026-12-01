@@ -340,3 +340,68 @@
       - {kind: phone, value: '+84900000019'}
       - {kind: phone, value: '+84900000020'}
       - {kind: phone, value: '+842838291234'}
+
+# How people write the city on Threads (found missing on the 2026-11-30 run; the texts are
+# made up, in the shape of the posts the gate let slip).
+- name: tphcm written as one word is a city hint
+  source: format (a question as posted on threads.search.city)
+  text: Cho em hỏi có ai bán phim máy ảnh ở tphcm không ạ
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: HCM alone is a city hint
+  source: format (a question as posted on threads.search.city)
+  text: Mọi người ơi thi TOEIC ở IIG HCM thì thi ở điểm nào vậy ạ
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: HCMC is a city hint
+  source: format (an English caption)
+  text: Best coffee spots I found this week in HCMC, thread below
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: saigon written as one word is a city hint
+  source: format (an English caption)
+  text: a little van gogh magic in saigon tonight with friends
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: a numbered district written short is a city hint
+  source: format (a request; only the city has numbered districts)
+  text: Có bạn nào ở gần SECC Q7 không, mình cần make up hôm 12/12
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: a numbered district written out is a city hint
+  source: format (a request)
+  text: Mình cần tìm chỗ trọ ở quận 1 gần phố đi bộ trong tuần này
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: accepted
+    reasons: []
+
+- name: a quarter written Q1 is no district
+  source: format (business news)
+  text: Doanh thu Q1/2026 của doanh nghiệp tăng mạnh so với cùng kỳ năm trước
+  fetched_at: 2026-11-30T09:00:00Z
+  scope: national
+  expect:
+    verdict: quarantined
+    reasons: [out_of_scope]

@@ -794,6 +794,16 @@ expires_at, at)`, which gives `closed` (it was resolving) or `expired` past the 
    after the last report or after resolving started. A replayed item leaves its story
    first (a story left empty is deleted).
 
+Since `assemble-3` (2026-11-30) an edited article or post (a new item version: same source
+and external id) updates its story instead of founding a second one: the newest version
+assembled stands for the post. It takes over the story of the latest earlier version in a
+story of its group (no candidates compared), else it is assembled as any item; the earlier
+versions leave their story and their publication and stay in `story_items` with no story,
+`joined_by = 'superseded'` (`publish-2` publishes nothing of them). A version assembled
+after a newer one is `superseded` straight away, so a retry or a replay of an old version
+changes nothing. A newer version that never reaches assembly (quarantined, a copy) leaves
+the earlier one as it is.
+
 Since slice K.4 (`assemble-2`; docs/specs/categories.md, "Built so far (slice K.4)") only
 news items share stories: a `whats_on` or `classified` item founds a story of its own, its
 duplicates (reposts) count as its later reports, and its lifetime counts by its group.

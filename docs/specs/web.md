@@ -148,7 +148,8 @@ never reaches browsers and the site needs no CORS. The site:
 - **The web key's allowance:** every visitor uses the one key nginx adds, so
   `OBSERVE_SERVER_RATE_PER_KEY` must fit all web traffic. The per-address limit is per
   visitor.
-- **Dev:** the overlay publishes the site on `127.0.0.1:8088` (`OBSERVE_WEB_PORT`).
+- **Dev:** the overlay publishes the site on `127.0.0.1:8088` (`OBSERVE_WEB_PORT`);
+  `OBSERVE_WEB_ADDR=0.0.0.0` in `.env` publishes it on every address, the LAN included.
 
 ### Containers
 

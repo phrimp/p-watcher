@@ -305,6 +305,77 @@ async fn a_story_filed_under_an_old_bare_id_keeps_its_lifetime_and_takes_its_new
     assert_eq!(s.expires_at - s.last_seen, Duration::days(3));
 }
 
+/// What is published of the story, as (raw item, story) pairs.
+async fn published(db: &TestDb) -> Vec<(i64, Option<i64>)> {
+    sqlx::query_as("SELECT raw_item_id, story_id FROM pipeline.published_items ORDER BY raw_item_id")
+        .fetch_all(&db.admin)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_edited_article_takes_over_its_earlier_versions_story() {
+    // Thanh Niên edits a headline: ingestion stores version 2, understood under another
+    // news category than the first.
+    let db = TestDb::new().await;
+    let config = scratch_config("edited");
+    let clock = soak_clock();
+    let pipeline = pipeline(&config);
+    let first = Given::public(GOLDEN, "185261105162650056.htm", "news/other", NO_PLACE);
+    let ids = assemble(&db, &clock, &pipeline, std::slice::from_ref(&first)).await;
+    let story_id = stories_of(&db, &ids).await[0].unwrap();
+
+    let second = Given::public(GOLDEN, "185261105162650056.htm", "news/community", NO_PLACE);
+    let v2 = assemble_rows(
+        &db,
+        &clock,
+        &pipeline,
+        std::slice::from_ref(&second),
+        &[edition(&second, 2)],
+    )
+    .await[0];
+
+    // One story, now told by the new version; the first left it and its publication.
+    assert_eq!(stories_of(&db, &[ids[0], v2]).await, [None, Some(story_id)]);
+    assert_eq!(joined_by(&db, ids[0]).await, "superseded");
+    assert_eq!(joined_by(&db, v2).await, "version");
+    assert_eq!(published(&db).await, [(v2, Some(story_id))]);
+    assert_eq!(db.count("SELECT count(*) FROM pipeline.stories").await, 1);
+    let (category, items): (String, i32) =
+        sqlx::query_as("SELECT category, items FROM pipeline.stories WHERE id = $1")
+            .bind(story_id)
+            .fetch_one(&db.admin)
+            .await
+            .unwrap();
+    assert_eq!((category.as_str(), items), ("news/community", 1));
+}
+
+#[tokio::test]
+async fn an_earlier_version_assembled_after_the_edited_one_is_neither_in_a_story_nor_published() {
+    // Version 1 retried, or replayed, after version 2 went through.
+    let db = TestDb::new().await;
+    let config = scratch_config("edited-late");
+    let clock = soak_clock();
+    let pipeline = pipeline(&config);
+    let given = Given::public(GOLDEN, "185261105162650056.htm", "news/other", NO_PLACE);
+    let v2 = assemble_rows(
+        &db,
+        &clock,
+        &pipeline,
+        std::slice::from_ref(&given),
+        &[edition(&given, 2)],
+    )
+    .await[0];
+    let v1 = assemble(&db, &clock, &pipeline, std::slice::from_ref(&given)).await[0];
+
+    let story_id = stories_of(&db, &[v2]).await[0];
+    assert!(story_id.is_some());
+    assert_eq!(stories_of(&db, &[v1]).await, [None]);
+    assert_eq!(joined_by(&db, v1).await, "superseded");
+    assert_eq!(published(&db).await, [(v2, story_id)]);
+    assert_eq!(item_state(&db, v1).await, "published");
+}
+
 #[test]
 fn a_phone_at_the_cut_of_the_text_a_same_story_question_shows_is_dropped_whole() {
     // The real first An Phú post, repeated to past the 600 characters a question shows,

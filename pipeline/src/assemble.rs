@@ -14,6 +14,12 @@
 //!    the LLM (when llm.yaml has the task), else a person (the item waits in `in_review`).
 //! 4. The story's counts and lifecycle are worked out again from its members.
 //!
+//! Versions of one post (an edited article or post: same source and external id): the newest
+//! one assembled stands for the post. It takes over the story of the latest earlier version
+//! in a story of its group (whatever its text or places say now), else it is assembled as
+//! above; the earlier versions leave their story and their publication (`superseded`, in no
+//! story). A version assembled after a newer one is `superseded` straight away.
+//!
 //! Only news items share stories (docs/specs/categories.md, "Story assembly, lifetimes and
 //! publishing"): a `whats_on` or `classified` item founds a story of its own, with no
 //! candidates; its reposts (its duplicates) are its later reports, which the duplicate
@@ -38,9 +44,12 @@ use crate::stage::{Done, Item, Stage, StageError};
 use crate::state::State;
 use crate::stories::{Band, Member, StorySettings, similarity, trigrams};
 
-/// `assemble-2`: stories by group (slice K.4).
-pub const ASSEMBLE_VERSION: &str = "assemble-2";
+/// `assemble-2`: stories by group (slice K.4). `assemble-3`: the newest version of a post
+/// takes over its earlier version's story; an earlier one is `superseded` (in no story).
+pub const ASSEMBLE_VERSION: &str = "assemble-3";
 const TASK: &str = "same_story";
+/// `story_items.joined_by` of an item version a newer version of its post stands in for.
+pub const SUPERSEDED: &str = "superseded";
 /// How many of a story's latest reports a same-story question shows.
 const REPORTS_SHOWN: i64 = 5;
 /// How much of the item's text a question shows.
@@ -552,6 +561,19 @@ impl Assemble {
         }
         Ok(())
     }
+
+    /// The item (joined already) stands for its post: its earlier versions leave.
+    async fn supersede_older(
+        &self,
+        conn: &mut PgConnection,
+        a: &Assembling<'_>,
+        older: &[(i64, Option<i64>, Option<String>)],
+    ) -> Result<(), StageError> {
+        for (raw_item_id, ..) in older {
+            supersede(conn, &a.categories, *raw_item_id, a.item.now).await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -576,10 +598,10 @@ impl Stage for Assemble {
         // One item at a time across workers: the candidates must include the story an
         // item assembled a moment ago.
         lock_stories(conn).await?;
-        type Row = (String, String, String, String, String, DateTime<Utc>);
+        type Row = (String, String, String, String, String, DateTime<Utc>, String, i32);
         let row: Option<Row> = sqlx::query_as(
             "SELECT u.category, u.summary, n.folded_text, n.display_text, r.source_id,
-                    coalesce(r.published_at, r.fetched_at)
+                    coalesce(r.published_at, r.fetched_at), r.external_id, r.version
                FROM pipeline.understandings u
                JOIN pipeline.normalized_items n ON n.raw_item_id = u.raw_item_id
                JOIN ingest.raw_items r ON r.id = u.raw_item_id
@@ -588,7 +610,8 @@ impl Stage for Assemble {
         .bind(item.raw_item_id)
         .fetch_optional(&mut *conn)
         .await?;
-        let Some((category, summary, folded, display, source_id, time)) = row else {
+        let Some((category, summary, folded, display, source_id, time, external_id, post_version)) = row
+        else {
             return Err(StageError::new(
                 "no understanding or normalized text: replay from normalize",
             ));
@@ -625,6 +648,38 @@ impl Stage for Assemble {
         if let Some(Some(story_id)) = previous {
             self.refresh(conn, &a, story_id).await?;
         }
+        // Other versions of the same post (an edited article or post): the newest one
+        // assembled stands for the post. One already assembled after this one leaves this
+        // one out of date: in no story, never published.
+        let newer: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pipeline.story_items si JOIN ingest.raw_items r ON r.id = si.raw_item_id
+                             WHERE r.source_id = $1 AND r.external_id = $2 AND r.version > $3)",
+        )
+        .bind(&a.source_id)
+        .bind(&external_id)
+        .bind(post_version)
+        .fetch_one(&mut *conn)
+        .await?;
+        if newer {
+            self.join(conn, &a, None, SUPERSEDED, None).await?;
+            crate::review::withdraw(conn, TASK, item.raw_item_id, item.now).await?;
+            return Ok(Done::new(State::Assembled, a.version.as_str()));
+        }
+        // Earlier versions in a story or published: this one takes over (below).
+        let older: Vec<(i64, Option<i64>, Option<String>)> = sqlx::query_as(
+            "SELECT si.raw_item_id, si.story_id, s.category
+               FROM pipeline.story_items si
+               JOIN ingest.raw_items r ON r.id = si.raw_item_id
+               LEFT JOIN pipeline.stories s ON s.id = si.story_id
+              WHERE r.source_id = $1 AND r.external_id = $2 AND r.version < $3 AND si.joined_by <> $4
+              ORDER BY r.version DESC",
+        )
+        .bind(&a.source_id)
+        .bind(&external_id)
+        .bind(post_version)
+        .bind(SUPERSEDED)
+        .fetch_all(&mut *conn)
+        .await?;
         let mentions: Vec<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT role, outcome, place_id FROM pipeline.mentions WHERE raw_item_id = $1 AND role <> 'reference'",
         )
@@ -635,6 +690,7 @@ impl Stage for Assemble {
             !mentions.is_empty() && mentions.iter().all(|(_, outcome, _)| outcome == "not_in_city");
         if elsewhere {
             self.join(conn, &a, None, "not_in_city", None).await?;
+            self.supersede_older(conn, &a, &older).await?;
             crate::review::withdraw(conn, TASK, item.raw_item_id, item.now).await?;
             return Ok(Done::new(State::Assembled, a.version.as_str()));
         }
@@ -648,12 +704,20 @@ impl Stage for Assemble {
         };
         // Only news items share stories: a listing or something to go to is a story of its
         // own (its reposts are its duplicates, which refresh it).
-        let candidates = if group.assembled() {
+        // The story of the latest earlier version, when it is of this item's group: the
+        // new version takes it over, whatever its text or places say now.
+        let taken_over = older.iter().find_map(|(_, story_id, category)| {
+            let story_group =
+                crate::categories::group_of(&crate::categories::from_legacy(category.as_deref()?));
+            story_id.filter(|_| story_group == Some(group))
+        });
+        let candidates = if taken_over.is_none() && group.assembled() {
             self.candidates(conn, &a, &places).await?
         } else {
             Vec::new()
         };
         let (story_id, joined_by, score) = match candidates.first() {
+            _ if taken_over.is_some() => (taken_over, "version".to_string(), None),
             Some(best) if best.score >= band.same => {
                 (Some(best.story_id), "text".to_string(), Some(best.score))
             }
@@ -687,6 +751,7 @@ impl Stage for Assemble {
             None => self.found(conn, &a).await?,
         };
         self.join(conn, &a, Some(story_id), &joined_by, score).await?;
+        self.supersede_older(conn, &a, &older).await?;
         crate::review::withdraw(conn, TASK, item.raw_item_id, item.now).await?;
         Ok(Done::new(State::Assembled, a.version.as_str()))
     }
@@ -834,7 +899,49 @@ pub async fn withdraw_item(
             .bind(raw_item_id)
             .fetch_optional(&mut *conn)
             .await?;
-    let (member, published) = (member.flatten(), published.flatten());
+    left_stories(conn, categories, member.flatten(), published.flatten(), now).await
+}
+
+/// A newer version of the post (`raw_item_id`'s, same source and external id) is assembled:
+/// the older one leaves its story and its publication, and stays a member of no story as
+/// `superseded` (so a replay of it, which finds the newer one, puts it nowhere again).
+/// Under the assembler's lock.
+async fn supersede(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    raw_item_id: i64,
+    now: DateTime<Utc>,
+) -> Result<(), StageError> {
+    let published: Option<Option<i64>> =
+        sqlx::query_scalar("DELETE FROM pipeline.published_items WHERE raw_item_id = $1 RETURNING story_id")
+            .bind(raw_item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let member: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT story_id FROM pipeline.story_items WHERE raw_item_id = $1")
+            .bind(raw_item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    sqlx::query(
+        "UPDATE pipeline.story_items SET story_id = NULL, joined_by = 'superseded', similarity = NULL
+          WHERE raw_item_id = $1",
+    )
+    .bind(raw_item_id)
+    .execute(&mut *conn)
+    .await?;
+    left_stories(conn, categories, member.flatten(), published.flatten(), now).await
+}
+
+/// An item left `member` (the story it was in) and `published` (the story it was published
+/// under): each is worked out again, and clients see it updated, or removed when nothing
+/// published is left in it.
+async fn left_stories(
+    conn: &mut PgConnection,
+    categories: &crate::categories::Categories,
+    member: Option<i64>,
+    published: Option<i64>,
+    now: DateTime<Utc>,
+) -> Result<(), StageError> {
     let mut stories = vec![member, published];
     stories.dedup();
     for story_id in stories.into_iter().flatten() {

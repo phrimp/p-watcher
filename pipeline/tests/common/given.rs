@@ -122,12 +122,45 @@ pub async fn places(db: &TestDb) {
 /// and runs the pipeline with the stages before assembling let through (the normalizer
 /// real). Their ids, in order.
 pub async fn assemble(db: &TestDb, clock: &FakeClock, pipeline: &Pipeline, items: &[Given<'_>]) -> Vec<i64> {
+    let rows: Vec<serde_json::Value> = items.iter().map(row).collect();
+    assemble_rows(db, clock, pipeline, items, &rows).await
+}
+
+/// The item's row as ingestion stores a later version of it: its title and text edited
+/// (the headline gains "TP.HCM: "), first seen `version` hours after the first.
+pub fn edition(given: &Given, version: i64) -> serde_json::Value {
+    let mut row = row(given);
+    let first: DateTime<Utc> = serde_json::from_value(row["first_seen_at"].clone()).unwrap();
+    let title = row["title"].as_str().unwrap_or_default().to_string();
+    let text = row["text"].as_str().unwrap_or_default().to_string();
+    row["title"] = serde_json::json!(format!("TP.HCM: {title}"));
+    row["text"] = serde_json::json!(format!("{text} (cập nhật)"));
+    row["version"] = serde_json::json!(version);
+    row["content_hash"] = serde_json::json!(format!("test-{}-v{version}", given.url));
+    row["first_seen_at"] = serde_json::json!(first + Duration::hours(version));
+    row
+}
+
+/// [`assemble`] with the inbox rows given (`rows[i]` is `items[i]`'s, as [`edition`] makes).
+pub async fn assemble_rows(
+    db: &TestDb,
+    clock: &FakeClock,
+    pipeline: &Pipeline,
+    items: &[Given<'_>],
+    rows: &[serde_json::Value],
+) -> Vec<i64> {
     places(db).await;
     let mut ids = Vec::new();
-    for given in items {
-        let id = db.insert_raw_item(&row(given)).await;
+    for row in rows {
+        let id = db.insert_raw_item(row).await;
         ids.push(id);
     }
+    // Corpus rows were first seen long before the test clock: a later call's would fall
+    // before the previous intake. Every intake here takes the whole inbox, as a first does.
+    sqlx::query("DELETE FROM pipeline.intake")
+        .execute(&db.admin)
+        .await
+        .unwrap();
     observe_pipeline::intake::intake(&db.pipeline, clock)
         .await
         .unwrap();

@@ -619,7 +619,7 @@ async fn the_backfill_puts_the_fortnight_through_understand_5_and_the_groups_rul
     .fetch_one(&db.admin)
     .await
     .unwrap();
-    assert!(stamp.starts_with("assemble-2+"), "{stamp}");
+    assert!(stamp.starts_with("assemble-3+"), "{stamp}");
     assert_eq!(story_of(&db, items.room).await, ("classified".into(), 1));
     // Untouched: the flood (news/traffic, understand/1's answer), the old and the short sale.
     assert_eq!(

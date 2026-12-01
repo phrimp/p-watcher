@@ -5,7 +5,7 @@
 
 use sqlx::PgPool;
 
-pub const REQUIRED_MIGRATION: &str = "20261128230000";
+pub const REQUIRED_MIGRATION: &str = "20261130100000";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchemaError {

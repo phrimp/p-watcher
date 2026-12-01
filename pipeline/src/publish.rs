@@ -29,7 +29,8 @@ use crate::reload::Reloading;
 use crate::stage::{Done, Item, Stage, StageError};
 use crate::state::State;
 
-pub const PUBLISH_VERSION: &str = "publish-1";
+/// `publish-2`: a version of a post a newer one stands for (`superseded`) is not published.
+pub const PUBLISH_VERSION: &str = "publish-2";
 
 pub struct Publish {
     sources: Reloading<crate::sources::Registry, crate::sources::SourcesError>,
@@ -160,10 +161,11 @@ impl Stage for Publish {
             DateTime<Utc>,
             Option<i64>,
             String,
+            Option<String>,
         );
         let row: Option<Row> = sqlx::query_as(
             "SELECT u.summary, r.title, r.url, r.author_label, r.source_id, coalesce(r.published_at, r.fetched_at),
-                    si.story_id, u.category
+                    si.story_id, u.category, si.joined_by
                FROM pipeline.understandings u
                JOIN ingest.raw_items r ON r.id = u.raw_item_id
                LEFT JOIN pipeline.story_items si ON si.raw_item_id = u.raw_item_id
@@ -172,7 +174,9 @@ impl Stage for Publish {
         .bind(item.raw_item_id)
         .fetch_optional(&mut *conn)
         .await?;
-        let Some((summary, title, url, author_label, source_id, item_time, story_id, category)) = row else {
+        let Some((summary, title, url, author_label, source_id, item_time, story_id, category, joined_by)) =
+            row
+        else {
             return Err(StageError::new("no understanding: replay from understand"));
         };
         // Defence: a group never published (flagged) is never published.
@@ -228,6 +232,10 @@ impl Stage for Publish {
             change(old, if still_shown { "updated" } else { "removed" })
                 .execute(&mut *conn)
                 .await?;
+        }
+        // A newer version of its post stands for it: nothing of it is published.
+        if joined_by.as_deref() == Some(crate::assemble::SUPERSEDED) {
+            return Ok(Done::new(State::Published, PUBLISH_VERSION));
         }
         if let Some(story_id) = story_id {
             change(story_id, if shown_before { "updated" } else { "new" })
