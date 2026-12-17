@@ -50,7 +50,7 @@ async fn every_soak_item_is_normalized_once_with_the_stage_version_recorded() {
             .await
     );
     let version = pipeline.stage("normalize").unwrap().version().to_string();
-    assert!(version.starts_with("normalize-2+config-"), "{version}");
+    assert!(version.starts_with("normalize-3+config-"), "{version}");
     let recorded = db
         .count(&format!(
             "SELECT count(*) FROM pipeline.item_states s JOIN pipeline.normalized_items n USING (raw_item_id)

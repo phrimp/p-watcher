@@ -27,7 +27,7 @@ You need Docker with Compose, `make`, and this repo. Then:
 ```sh
 mkdir -p secrets/facebook secrets/threads secrets/facebook_anon   # needed by `make cron` and `make ops`, even if empty
 make test                   # the whole suite, in a throwaway stack
-make up                     # the dev stack: database, migrations, login users, backups
+make up                     # every service: database, migrations, login users, backups, scheduler, pipeline, server, website
 make ops CMD=observe-status
 ```
 
@@ -62,7 +62,7 @@ sets each service's environment, so no part reads a `.env` for settings or datab
 
 | Command | Does |
 |---|---|
-| `make up` | build images, start the database, migrate it (`STACK=base` also starts the scheduler and the pipeline) |
+| `make up` | build images, then start or restart every service: the database (migrated), backups, the scheduler, the pipeline, the Go server and the website; containers are recreated, volumes kept |
 | `make cron` | start the scheduler in the dev stack: it polls the real sources in `config/sources.yaml` |
 | `make psql` | a superuser `psql` on the `observe` database, in the container |
 | `make test` | run every test (Python and Rust) in throwaway test stacks |

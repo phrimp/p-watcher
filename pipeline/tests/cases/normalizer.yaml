@@ -175,6 +175,13 @@
   expect:
     flags: []
 
+- name: dates, times, amounts and counts written in groups are not phones
+  source: format (dates and times as posts write them, amounts in groups of three, a year range)
+  text: Hẹn 07-11-2026 09:30 hoặc 08.11.2026 lúc 0930, giá 035 000 000 đồng, 2025 - 2050, 05 12 2026, mã 0912 34
+  fetched_at: 2026-11-10T09:15:16Z
+  expect:
+    flags: []
+
 - name: car and motorbike plates
   source: 'format (plates as printed and written in the news: car 51K-123.45, motorbike 59-H1 234.56)'
   text: Xe ô tô biển số 51K-123.45 va chạm xe máy 59-H1 234.56 trên đường

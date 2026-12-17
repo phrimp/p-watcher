@@ -274,9 +274,12 @@ give them.
     with round brackets before masking, so only the masker's tokens look like tokens.
   - Emails are masked before phones (`0900…@gmail.com` stays an email), and phones written
     `84…` without the plus, or grouped with hyphens, are phones (the normalizer's flag
-    too: `normalize-2`). A space, dot or hyphen counts only between the groups numbers are
-    written in (`0912 345 678`, `091 234 5678`, `028 3829 1234`, `+84 9123 45678`), so
-    dates (`07-11-2026 09:30`, `08.11.2026`) aren't phones. The learner masks an example's expanded text and folds that, so plates
+    too: `normalize-2`). A mobile's first three digits are written together; after them a
+    single space, dot or hyphen may come between any two digits, as people group numbers
+    on social media (`0912 345 678`, `033 4230 831`, `0344 31 31 63`, `09333.22232`,
+    `+84 9123 45678`; `normalize-3`), so dates (`07-11-2026 09:30`, `08.11.2026`) aren't
+    phones. Landlines keep their groups (`028 3829 1234`). North American numbers
+    (`778-555-0100`) are phones too, as `+1…` (`normalize-3`). The learner masks an example's expanded text and folds that, so plates
     are found in their capitals. The published summary keeps plain placeholders
   (`[số điện thoại]`): a numbered token would mean nothing to a reader, and one a summary
   echoes back is turned into the plain placeholder. Batch answers

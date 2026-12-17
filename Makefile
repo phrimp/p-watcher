@@ -19,15 +19,19 @@ TEST_COMPOSE_FILES = -f compose.yaml -f compose.test.yaml \
 build:
 	$(COMPOSE) --profile tools build
 
-## Build, start the stack, migrate the database, create the login users, start nightly backups.
-## The dev stack stops there, since the scheduler polls real sources: `make cron` starts it,
-## and `make pipeline-up` the pipeline. STACK=base starts both. Nothing waits on backup: its health needs a first dump, which
-## can take a while on a big database; `docker compose ps` shows it once there.
+## Build, then start or restart every long-running service: the database (migrated, login
+## users set), nightly backups, the scheduler (it polls the real sources in
+## config/sources.yaml), the pipeline, the Go server and the website. Every container is
+## recreated, so this is also the restart; volumes are kept. Nothing waits on backup: its
+## health needs a first dump, which can take a while on a big database; `docker compose ps`
+## shows it once there.
 up: build secrets-folders
-	$(COMPOSE) up -d --wait postgres
+	$(COMPOSE) up -d --wait --force-recreate --remove-orphans postgres
 	$(COMPOSE) run --rm db-init
-	$(COMPOSE) up -d backup
-	$(if $(filter dev,$(STACK)),,$(COMPOSE) up -d --wait ingest-cron pipeline)
+	$(COMPOSE) run --rm volume-init
+	$(COMPOSE) up -d --force-recreate --no-deps backup
+	$(COMPOSE) up -d --wait --force-recreate --no-deps ingest-cron pipeline server
+	$(COMPOSE) up -d --wait --force-recreate --no-deps web
 
 ## Start the scheduler: real ticks, polling the sources in config/sources.yaml.
 cron: secrets-folders

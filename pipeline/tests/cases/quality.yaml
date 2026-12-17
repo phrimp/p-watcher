@@ -266,6 +266,37 @@
       - {kind: phone, value: '+84900000007'}
       - {kind: phone, value: '+84900000008'}
 
+- name: mobiles grouped the way people write them on social media are phones
+  source: 'format (reserved numbers in the groupings found unmasked in the 2026-12 understand answers: 033 4230 831, 0344 31 31 63, 0906 0906 98, 09333.22232, 0325.5252.86)'
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gọi 090 0000 010, 0900 00 00 11, 0900 0000 12, 09000.00013 hoặc 0900.0000.14
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: [phone]
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+84900000010'}
+      - {kind: phone, value: '+84900000011'}
+      - {kind: phone, value: '+84900000012'}
+      - {kind: phone, value: '+84900000013'}
+      - {kind: phone, value: '+84900000014'}
+
+- name: a North American number is a phone
+  source: 'format (a reserved 555 number written as the 2026-12-05 Threads post wrote 778-966-5335)'
+  text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gọi 778-555-0100 hoặc 604.555.0101
+  fetched_at: 2026-11-10T09:15:16Z
+  scope: national
+  expect:
+    verdict: flagged
+    reasons: []
+    ad_signals: [phone]
+    category: flagged/spam
+    contacts:
+      - {kind: phone, value: '+17785550100'}
+      - {kind: phone, value: '+16045550101'}
+
 - name: an email whose name is a phone number stays an email
   source: format (a reserved number used as a mailbox name)
   text: Nhận quà miễn phí ở Thành phố Hồ Chí Minh, gửi thư về 0900000009@example.com

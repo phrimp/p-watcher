@@ -31,8 +31,9 @@ use crate::admin::{AdminError, AdminName, AdminUnits, Expect};
 use crate::config::{ConfigFileError, decode_yaml, settings_hash};
 
 /// 2: phones written `84…` or with hyphens, and an email's name is no phone (categories
-/// slice K.2).
-pub const CODE_VERSION: &str = "normalize-2";
+/// slice K.2). 3: mobiles grouped any way after their first three digits, and North
+/// American numbers.
+pub const CODE_VERSION: &str = "normalize-3";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Flag {
@@ -188,17 +189,20 @@ static HASHTAG: LazyLock<Regex> =
 static EMOJI_DEBRIS: LazyLock<Regex> = LazyLock::new(|| compile(r"[\x{FE0F}\x{200D}]"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| compile(r"[^\S\n]+"));
 static BLANK_LINES: LazyLock<Regex> = LazyLock::new(|| compile(r"\n\s*\n\s*"));
-/// Mobiles (03/05/07/08/09 + 8 digits, or +84 or 84 + 9 digits), 02x landlines (11 digits)
-/// and 1800/1900 hotlines. A space, dot or hyphen counts only between the groups numbers
-/// are written in (0912 345 678, 091 234 5678, 0912.345678, +84 912 345 678,
-/// +84 9123 45678, 028 3829 1234, 0283 829 1234), never between pairs of digits: a date
-/// (07-11-2026 09:30, 08.11.2026) is no phone.
+/// Mobiles (03/05/07/08/09 + 8 digits, or +84 or 84 + 9 digits), 02x landlines (11 digits),
+/// 1800/1900 hotlines, and North American numbers (778-555-0100, 604.555.0101). A mobile's
+/// first three digits are written together (091, 0912, 09123); after them a single space,
+/// dot or hyphen may come between any two digits, as people group numbers on social media
+/// (0912 345 678, 033 4230 831, 0344 31 31 63, 0906 0906 98, 09333.22232, 0325.5252.86,
+/// +84 912 345 678). A date (07-11-2026 09:30, 08.11.2026, 05 12 2026) has a separator
+/// after its second digit, so it is no phone; nor is an amount (035 000 000: nine digits).
 static PHONE: LazyLock<Regex> = LazyLock::new(|| {
     compile(concat!(
-        r"\b0[35789](?:\d{8}|\d{2}[ .-]\d{3}[ .-]\d{3}|\d[ .-]\d{3}[ .-]\d{4}|\d{2}[ .-]\d{6})\b",
-        r"|(?:\+84[ .-]?|\b84)[35789](?:\d{8}|\d{2}[ .-]\d{3}[ .-]\d{3}|\d{3}[ .-]\d{5}|\d[ .-]\d{3}[ .-]\d{4})\b",
+        r"\b0[35789]\d(?:[ .-]?\d){7}\b",
+        r"|(?:\+84[ .-]?|\b84)[35789]\d(?:[ .-]?\d){7}\b",
         r"|\b02\d(?:\d{8}|[ .-]\d{4}[ .-]\d{4}|\d[ .-]\d{3}[ .-]\d{4}|\d[ .-]\d{7})\b",
         r"|\b1[89]00(?:[ .]?\d){4,6}\b",
+        r"|\b[2-9]\d{2}[.-]\d{3}[.-]\d{4}\b",
     ))
 });
 /// Plates: province code, series (letter, optional letter or digit), then 3 + 2 digits, or
@@ -587,7 +591,8 @@ impl Masker {
 }
 
 /// A phone number as `+84` and its digits (a 0 prefix dropped; `84…` written without the
-/// plus gains it); a 1800/1900 hotline as its digits.
+/// plus gains it); a North American number as `+1` and its digits; a 1800/1900 hotline as
+/// its digits.
 pub fn normalise_phone(written: &str) -> String {
     let digits: String = written.chars().filter(char::is_ascii_digit).collect();
     if written.trim_start().starts_with('+') {
@@ -596,6 +601,8 @@ pub fn normalise_phone(written: &str) -> String {
         format!("+84{rest}")
     } else if digits.len() == 11 && digits.starts_with("84") {
         format!("+{digits}")
+    } else if digits.len() == 10 && matches!(digits.as_bytes()[0], b'2'..=b'9') {
+        format!("+1{digits}")
     } else {
         digits
     }
